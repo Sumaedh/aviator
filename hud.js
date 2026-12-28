@@ -20,7 +20,7 @@ export function createHud(canvas, camera, lens) {
     out.x = (0.5 + cx) * W; out.y = (0.5 - cy) * H; out.on = Math.abs(cx) < 0.5 && Math.abs(cy) < 0.5; return out;
   }
   const P = { x: 0, y: 0, on: false }, P2 = { x: 0, y: 0, on: false };
-  const font = (px, weight = 600) => { x.font = `${weight} ${Math.round(px * S)}px Rajdhani, "Arial Narrow", Arial, sans-serif`; };
+  const font = (px, weight = 600) => { x.font = `${weight >= 650 ? 700 : 400} ${Math.round(px * S * 0.82)}px "B612 Mono", ui-monospace, Menlo, Consolas, monospace`; };   // B612 Mono: the face drawn for cockpit screens; wider than the old condensed type, so set smaller
   const text = (t, px, py, align = 'left') => { x.textAlign = align; x.fillText(t, px, py); };
   const line = (...p) => { x.beginPath(); x.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) x.lineTo(p[i], p[i + 1]); x.stroke(); };
   const circle = (cx, cy, r) => { x.beginPath(); x.arc(cx, cy, r, 0, 6.2832); x.stroke(); };
