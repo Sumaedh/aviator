@@ -1,0 +1,139 @@
+// The world's shape, as one height function written twice: in JavaScript for physics and AI, and in GLSL so the
+// graphics card can draw it without the page computing a single vertex. The two must stay line-for-line the same.
+// World space: metres, +x east, +y up, -z north. Heading 0 = north.
+
+export const BRIDGE = { ax: -6500, bx: -4300, z: -7800, deck: 78 }; // spans two headlands west of the home base
+export const LANDS = [ // cx, cz, radius, shore, relief: soft discs roughened by noise; shore = how far inland the mountains start (small = cliffs from the sea); relief scales mountain height
+  [0, 9000, 15000, 0.14, 1],      // home island, with a coastal plain
+  [4000, -42000, 11000, 0.03, 1], // enemy island: fjords and sea cliffs
+  [-17000, -21000, 3800, 0.02, 1],
+  [16000, -23000, 4800, 0.02, 1],
+  [BRIDGE.ax - 500, BRIDGE.z, 760, 0.02, 0.012], // bridge headlands: low and rocky
+  [BRIDGE.bx + 500, BRIDGE.z, 760, 0.02, 0.012]
+];
+export const FLATS = [ // cx, cz, halfX, halfZ, elevation, margin: ground levelled for airfields
+  [0, -3200, 900, 1900, 18, 1500],     // home base
+  [4000, -33500, 800, 1700, 22, 1400]  // enemy base
+];
+export const HOME = { x: 0, z: -3200, elev: 18, halfLen: 1250 };            // runway along z, centred here
+export const ENEMY_BASE = { x: 4000, z: -33500, elev: 22, halfLen: 1100 };
+export const CARRIER = { x: 7000, z: -15000, deck: 20, halfLen: 150, halfW: 34 }; // anchored, bow to the north
+
+const imul = Math.imul;
+function hash(ix, iz) {
+  let h = imul(ix, 0x27d4eb2d) ^ imul(iz, 0x165667b1);
+  h = imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+function vnoise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+export function fbm(x, z) { // 4 octaves, 0..1
+  let s = 0, a = 0.5;
+  for (let i = 0; i < 4; i++) { s += a * vnoise(x, z); x = x * 2.03 + 17.1; z = z * 2.03 + 9.7; a *= 0.5; }
+  return s / 0.9375;
+}
+const ND = [0, 0, 0];
+function noised(x, z) { // value and its gradient
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz), du = 6 * fx * (1 - fx), dv = 6 * fz * (1 - fz);
+  const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1), k1 = b - a, k2 = c - a, k3 = a - b - c + d;
+  ND[0] = a + k1 * u + k2 * v + k3 * u * v; ND[1] = du * (k1 + k3 * v); ND[2] = dv * (k2 + k3 * u);
+}
+// Erosion noise: each octave is damped where the slope built up so far is steep. That carves branching valleys
+// and leaves sharp ridges, instead of the even lumps plain noise gives.
+function erosion(x, z) {
+  let s = 0, a = 0.5, dx = 0, dz = 0;
+  for (let i = 0; i < 6; i++) {
+    noised(x, z); dx += ND[1]; dz += ND[2];
+    s += a * ND[0] / (1 + dx * dx + dz * dz);
+    const nx = 1.6 * x - 1.2 * z; z = 1.2 * x + 1.6 * z; x = nx; a *= 0.5;
+  }
+  return s;
+}
+function ridge(x, z) { // 4 octaves of sharp ridges, 0..1
+  let s = 0, a = 0.5;
+  for (let i = 0; i < 4; i++) { const n = 1 - Math.abs(2 * vnoise(x, z) - 1); s += a * n * n; x = x * 2.1 + 31.3; z = z * 2.1 + 4.9; a *= 0.5; }
+  return s / 0.9375;
+}
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+export function terrainHeight(x, z) {
+  let c = -9, shore = 0.1, relief = 1;
+  for (const L of LANDS) { const v = 1 - Math.hypot(x - L[0], z - L[1]) / L[2]; if (v > c) { c = v; shore = L[3]; relief = L[4]; } }
+  c += (fbm(x / 6000, z / 6000) - 0.5) * 0.5;
+  let h;
+  if (c > 0) {
+    const m = smooth(shore, shore + 0.42, c);
+    h = 70 * c + (1500 * ridge(x / 4200, z / 4200) + 2600 * erosion(x / 5200, z / 5200)) * m * (0.25 + 0.75 * m) * relief;
+  } else h = Math.max(-300, c * 900);
+  for (const F of FLATS) {
+    const dx = Math.max(Math.abs(x - F[0]) - F[2], 0), dz = Math.max(Math.abs(z - F[1]) - F[3], 0);
+    const t = smooth(0, F[5], Math.hypot(dx, dz));
+    h = F[4] + (h - F[4]) * t;
+  }
+  return h;
+}
+
+// What an aircraft's wheels or belly would meet at (x, z): height and kind.
+export function surface(x, z) {
+  const C = CARRIER;
+  if (Math.abs(x - C.x) < C.halfW && Math.abs(z - C.z) < C.halfLen) return { h: C.deck, kind: 'deck' };
+  for (const B of [HOME, ENEMY_BASE]) {
+    if (Math.abs(x - B.x) < 30 && Math.abs(z - B.z) < B.halfLen) return { h: B.elev, kind: 'runway' };
+    if (x - B.x > 30 && x - B.x < 420 && Math.abs(z - B.z) < 700) return { h: B.elev, kind: 'runway' }; // taxiway and apron
+  }
+  const h = terrainHeight(x, z);
+  return h <= 0 ? { h: 0, kind: 'water' } : { h, kind: 'ground' };
+}
+
+const vec = (a, n) => a.map(v => `vec${n}(${v.map(x => x.toFixed(1)).join(', ')})`).join(', ');
+export const TERRAIN_GLSL = `
+const vec4 LANDS[${LANDS.length}] = vec4[](${vec(LANDS.map(l => l.slice(0, 3).concat(l[3] * 1000)), 4)}); // shore x1000
+const float RELIEF[${LANDS.length}] = float[](${LANDS.map(l => l[4].toFixed(3)).join(', ')});
+const vec4 FLAT_A[${FLATS.length}] = vec4[](${vec(FLATS.map(f => f.slice(0, 4)), 4)});
+const vec2 FLAT_B[${FLATS.length}] = vec2[](${vec(FLATS.map(f => f.slice(4)), 2)});
+float tHash(int ix, int iz) {
+  uint h = (uint(ix) * 0x27d4eb2dU) ^ (uint(iz) * 0x165667b1U);
+  h = (h ^ (h >> 15)) * 0x2c1b3c6dU;
+  h = (h ^ (h >> 12)) * 0x297a2d39U;
+  return float(h ^ (h >> 15)) / 4294967296.0;
+}
+float tNoise(vec2 p) {
+  vec2 i = floor(p), f = p - i; ivec2 q = ivec2(i);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = tHash(q.x, q.y), b = tHash(q.x + 1, q.y), c = tHash(q.x, q.y + 1), d = tHash(q.x + 1, q.y + 1);
+  return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
+}
+float tFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * tNoise(p); p = p * 2.03 + vec2(17.1, 9.7); a *= 0.5; } return s / 0.9375; }
+vec3 tNoiseD(vec2 p) {
+  vec2 i = floor(p), f = p - i; ivec2 q = ivec2(i);
+  vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+  float a = tHash(q.x, q.y), b = tHash(q.x + 1, q.y), c = tHash(q.x, q.y + 1), d = tHash(q.x + 1, q.y + 1), k1 = b - a, k2 = c - a, k3 = a - b - c + d;
+  return vec3(a + k1 * u.x + k2 * u.y + k3 * u.x * u.y, du.x * (k1 + k3 * u.y), du.y * (k2 + k3 * u.x));
+}
+float tErosion(vec2 p) {
+  float s = 0.0, a = 0.5; vec2 d = vec2(0.0);
+  for (int i = 0; i < 6; i++) { vec3 n = tNoiseD(p); d += n.yz; s += a * n.x / (1.0 + dot(d, d)); p = vec2(1.6 * p.x - 1.2 * p.y, 1.2 * p.x + 1.6 * p.y); a *= 0.5; }
+  return s;
+}
+float tRidge(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { float n = 1.0 - abs(2.0 * tNoise(p) - 1.0); s += a * n * n; p = p * 2.1 + vec2(31.3, 4.9); a *= 0.5; } return s / 0.9375; }
+float terrainH(vec2 p) {
+  float c = -9.0, shore = 0.1, relief = 1.0;
+  for (int i = 0; i < ${LANDS.length}; i++) { float v = 1.0 - distance(p, LANDS[i].xy) / LANDS[i].z; if (v > c) { c = v; shore = LANDS[i].w * 0.001; relief = RELIEF[i]; } }
+  c += (tFbm(p / 6000.0) - 0.5) * 0.5;
+  float h;
+  if (c > 0.0) {
+    float m = smoothstep(shore, shore + 0.42, c);
+    h = 70.0 * c + (1500.0 * tRidge(p / 4200.0) + 2600.0 * tErosion(p / 5200.0)) * m * (0.25 + 0.75 * m) * relief;
+  } else h = max(-300.0, c * 900.0);
+  for (int i = 0; i < ${FLATS.length}; i++) {
+    vec2 d = max(abs(p - FLAT_A[i].xy) - FLAT_A[i].zw, 0.0);
+    h = mix(FLAT_B[i].x, h, smoothstep(0.0, FLAT_B[i].y, length(d)));
+  }
+  return h;
+}`;

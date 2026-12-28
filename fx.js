@@ -1,0 +1,101 @@
+// Things that burn, smoke, streak and splash.
+import * as THREE from 'three';
+import { AIR, AIR_GLSL } from './gfx.js';
+import { terrainHeight } from './terrain.js';
+
+const VERT = `attribute vec3 aCol; attribute vec2 aSA; uniform float uScale; varying vec3 vCol; varying float vA; varying vec3 vWp;
+  void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vWp = position; vCol = aCol; vA = aSA.y; gl_Position = projectionMatrix * mv; gl_PointSize = min(aSA.x * uScale / max(1.0, -mv.z), 900.0); }`;
+const FRAG = lit => `varying vec3 vCol; varying float vA; varying vec3 vWp;\n${AIR_GLSL}
+  void main(){ float d = 1.0 - 2.0 * length(gl_PointCoord - 0.5); if (d <= 0.0) discard; float a = d * d * (3.0 - 2.0 * d) * vA;
+    ${lit ? 'vec3 c = applyAir(vCol * (uSunCol * 0.55 + uZenith * 1.3 + uHaze * 0.4), vWp); gl_FragColor = vec4(c, a);' : 'gl_FragColor = vec4(vCol * a, 1.0);'} }`;
+class Particles {
+  constructor(scene, max, additive, uScale) {
+    this.max = max; this.i = 0;
+    this.p = new Float32Array(max * 3); this.v = new Float32Array(max * 3); this.col = new Float32Array(max * 3); this.sa = new Float32Array(max * 2);
+    this.life = new Float32Array(max); this.span = new Float32Array(max).fill(1); this.size = new Float32Array(max); this.grow = new Float32Array(max); this.drag = new Float32Array(max); this.grav = new Float32Array(max); this.alpha = new Float32Array(max);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', this.pa = new THREE.BufferAttribute(this.p, 3)); g.setAttribute('aCol', this.ca = new THREE.BufferAttribute(this.col, 3)); g.setAttribute('aSA', this.sat = new THREE.BufferAttribute(this.sa, 2));
+    const m = new THREE.ShaderMaterial({ uniforms: { ...AIR, uScale }, vertexShader: VERT, fragmentShader: FRAG(!additive), transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+    this.points = new THREE.Points(g, m); this.points.frustumCulled = false; this.points.renderOrder = additive ? 3 : 2; scene.add(this.points);
+  }
+  emit(x, y, z, vx, vy, vz, size, life, r, g, b, grow = 2, drag = 1, grav = 0, alpha = 1) {
+    const i = this.i++ % this.max, o = i * 3;
+    this.p[o] = x; this.p[o + 1] = y; this.p[o + 2] = z; this.v[o] = vx; this.v[o + 1] = vy; this.v[o + 2] = vz; this.col[o] = r; this.col[o + 1] = g; this.col[o + 2] = b;
+    this.life[i] = this.span[i] = life; this.size[i] = size; this.grow[i] = grow; this.drag[i] = drag; this.grav[i] = grav; this.alpha[i] = alpha;
+  }
+  update(dt) {
+    const { p, v, sa, life, span } = this;
+    for (let i = 0; i < this.max; i++) {
+      if (life[i] <= 0) { sa[i * 2 + 1] = 0; continue; }
+      life[i] -= dt; const o = i * 3, a = Math.max(0, life[i] / span[i]), k = Math.max(0, 1 - this.drag[i] * dt);
+      v[o] *= k; v[o + 1] = v[o + 1] * k - this.grav[i] * dt; v[o + 2] *= k;
+      p[o] += v[o] * dt; p[o + 1] += v[o + 1] * dt; p[o + 2] += v[o + 2] * dt;
+      sa[i * 2] = this.size[i] * (1 + this.grow[i] * (1 - a)); sa[i * 2 + 1] = Math.min(1, a * 2.5) * Math.min(1, (1 - a) * 12) * this.alpha[i];
+    }
+    this.pa.needsUpdate = this.sat.needsUpdate = this.ca.needsUpdate = true;
+  }
+  clear() { this.life.fill(0); }
+}
+
+const R = (s = 1) => (Math.random() * 2 - 1) * s;
+const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
+
+export function createFx(scene, camera, renderer) {
+  const uScale = { value: 1 };
+  const smoke = new Particles(scene, 7000, false, uScale), fire = new Particles(scene, 3500, true, uScale);
+  const tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 1), new THREE.MeshBasicMaterial({ fog: false }), 3000); tracers.frustumCulled = false; tracers.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(tracers);
+  const rounds = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.11, 2.8, 8).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd8d8d2, roughness: 0.5 }), 96); rounds.frustumCulled = false; scene.add(rounds);
+  rounds.material.onBeforeCompile = sh => Object.assign(sh.uniforms, AIR);
+  const fires = []; // long-burning wrecks: { pos, until, size }
+
+  function explosion(pos, size, water) {
+    const n = Math.min(70, 14 + size * 1.5);
+    for (let i = 0; i < n; i++) { const s = size * (0.5 + Math.random()); fire.emit(pos.x + R(size * 0.2), pos.y + R(size * 0.2) + size * 0.2, pos.z + R(size * 0.2), R(s * 1.6), Math.abs(R(s * 1.6)), R(s * 1.6), size * (0.5 + Math.random() * 0.6), 0.35 + Math.random() * 0.6, 3.2, 1.5 + Math.random(), 0.35, 2.2, 2.5); }
+    for (let i = 0; i < n; i++) { const s = size * (0.4 + Math.random()), g = 0.03 + Math.random() * 0.07; smoke.emit(pos.x + R(size * 0.3), pos.y + R(size * 0.3) + size * 0.3, pos.z + R(size * 0.3), R(s), Math.abs(R(s)) + 2, R(s), size * (0.7 + Math.random() * 0.7), 2.5 + Math.random() * 4, g, g, g, 2.5, 1.2, -1.5, 0.85); }
+    for (let i = 0; i < 16; i++) fire.emit(pos.x, pos.y, pos.z, R(size * 5), Math.abs(R(size * 5)), R(size * 5), 0.9, 0.6 + Math.random() * 0.9, 4, 2.4, 0.8, 0, 0.6, 14); // sparks
+    if (water) for (let i = 0; i < 40; i++) smoke.emit(pos.x + R(size * 0.4), 1, pos.z + R(size * 0.4), R(size * 0.5), size * (0.8 + Math.random() * 2), R(size * 0.5), size * 0.5, 1.5 + Math.random() * 1.5, 0.9, 0.93, 0.95, 2, 0.8, 16, 0.8);
+  }
+  function update(dt, battle, crafts) {
+    uScale.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan(camera.fov * Math.PI / 360));
+    // Tracers: every round in the air, stretched along its flight.
+    const B = battle.b; let n = Math.min(battle.nb, 3000);
+    for (let i = 0; i < n; i++) {
+      const o = i * 3; v1.set(B.v[o], B.v[o + 1], B.v[o + 2]); const sp = v1.length(); v1.divideScalar(sp); q.setFromUnitVectors(Z, v1);
+      v2.set(B.p[o], B.p[o + 1], B.p[o + 2]); const far = Math.max(1, v2.distanceTo(camera.position) / 250);
+      tracers.setMatrixAt(i, m4.compose(v2, q, v3.set(far, far, sp * 0.022))); tracers.setColorAt(i, B.team[i] ? col.setRGB(7, 1.6, 0.9) : col.setRGB(7, 4.2, 1.2));
+    }
+    tracers.count = n; tracers.instanceMatrix.needsUpdate = true; if (tracers.instanceColor) tracers.instanceColor.needsUpdate = true;
+    // Missiles, rockets and bombs, with their smoke.
+    n = 0;
+    for (const m of battle.missiles) {
+      if (n >= 96) break; v1.copy(m.vel).normalize(); q.setFromUnitVectors(Z, v1.negate()); const k = m.kind === 'bomb' ? 2.2 : m.kind === 'rocket' ? 0.55 : 1;
+      rounds.setMatrixAt(n++, m4.compose(m.pos, q, v3.set(k, k, m.kind === 'bomb' ? 0.8 : k)));
+      if (m.burn > 0) { fire.emit(m.pos.x, m.pos.y, m.pos.z, m.vel.x * 0.9, m.vel.y * 0.9, m.vel.z * 0.9, 2.2, 0.06, 4, 2.6, 1.2, 0, 0); for (let j = 0; j < 2; j++) smoke.emit(m.pos.x - m.vel.x * dt * j * 0.5, m.pos.y - m.vel.y * dt * j * 0.5, m.pos.z - m.vel.z * dt * j * 0.5, R(2), R(2), R(2), 1.6, 2.2 + Math.random() * 1.6, 0.8, 0.8, 0.8, 4, 0.5, 0, 0.5); }
+      else if (m.kind !== 'bomb' && Math.random() < 0.3) smoke.emit(m.pos.x, m.pos.y, m.pos.z, 0, 0, 0, 1, 1.2, 0.7, 0.7, 0.7, 3, 0.5, 0, 0.25);
+    }
+    rounds.count = n; rounds.instanceMatrix.needsUpdate = true;
+    for (const f of battle.flares) { fire.emit(f.pos.x, f.pos.y, f.pos.z, f.vel.x, f.vel.y, f.vel.z, 7, 0.07, 5, 4, 2.4, 0, 0); if (Math.random() < 0.5) smoke.emit(f.pos.x, f.pos.y, f.pos.z, R(2), 1, R(2), 1.5, 1.6, 0.85, 0.85, 0.85, 3, 0.6, 0, 0.35); }
+    // Aircraft: battle damage smoke, fire on the way down, vapour off the wingtips, contrails, spray off the sea.
+    for (const { ac, group } of crafts) {
+      const p = ac.pos, s = ac.spec, sc = s.scale || 1, P = group.userData;
+      if (!ac.alive) { if (!ac.crashed) { fire.emit(p.x + R(2), p.y + R(2), p.z + R(2), ac.vel.x * 0.6, ac.vel.y * 0.6, ac.vel.z * 0.6, 7 * sc, 0.3, 3.5, 1.4, 0.3, 1.5, 1); smoke.emit(p.x, p.y, p.z, R(4), R(4) + 2, R(4), 6 * sc, 5 + Math.random() * 3, 0.04, 0.04, 0.04, 3, 0.6, -1, 0.9); } continue; }
+      const hurt = 1 - ac.hp / s.hp;
+      if (hurt > 0.35 && Math.random() < 0.7) { const g = hurt > 0.65 ? 0.05 : 0.4; smoke.emit(p.x, p.y, p.z, ac.vel.x * 0.15 + R(2), ac.vel.y * 0.15 + R(2), ac.vel.z * 0.15 + R(2), 2.5 * sc, 2.5 + Math.random() * 2, g, g, g, 3.5, 0.8, -0.5, 0.7); }
+      if (hurt > 0.65 && Math.random() < 0.5) fire.emit(p.x + R(1), p.y + R(1), p.z + R(1), ac.vel.x * 0.8, ac.vel.y * 0.8, ac.vel.z * 0.8, 3 * sc, 0.2, 3, 1.2, 0.3, 1, 1);
+      const speed = ac.vel.length();
+      if (ac.g > 5.2 && speed > 110) for (const t of P.tips) { v1.copy(t).multiplyScalar(sc).applyQuaternion(ac.quat).add(p); smoke.emit(v1.x, v1.y, v1.z, ac.vel.x * 0.05, ac.vel.y * 0.05, ac.vel.z * 0.05, 0.7, 0.5 + Math.random() * 0.4, 1, 1, 1, 2.5, 0.5, 0, Math.min(0.5, (ac.g - 5.2) * 0.2)); }
+      if (p.y > 7000 && !s.power) for (const t of P.nozzles) { v1.copy(t).multiplyScalar(sc).applyQuaternion(ac.quat).add(p); smoke.emit(v1.x, v1.y, v1.z, 0, 0, 0, 2.5, 9, 1, 1, 1, 5, 0, 0, 0.45); }
+      if (ac.agl < 28 && speed > 60 && p.y < 30 && terrainHeight(p.x, p.z) < 0) for (let j = 0; j < 3; j++) smoke.emit(p.x + R(6) - ac.vel.x * 0.05, 0.5, p.z + R(6) - ac.vel.z * 0.05, ac.vel.x * 0.25 + R(8), 6 + Math.random() * 10 * (1 - ac.agl / 28), ac.vel.z * 0.25 + R(8), 5, 1.2 + Math.random(), 0.92, 0.95, 0.97, 2.5, 1.2, 9, 0.5 * (1 - ac.agl / 30));
+      if (ac.onGround && speed > 20 && ac.input.brake) smoke.emit(p.x, p.y - s.gearH, p.z, R(2), 1, R(2), 2, 1, 0.6, 0.6, 0.6, 3, 1, 0, 0.3);
+    }
+    for (let i = fires.length - 1; i >= 0; i--) { const f = fires[i]; if (battle.time > f.until) { fires.splice(i, 1); continue; }
+      if (Math.random() < 0.6) smoke.emit(f.pos.x + R(f.size * 0.3), f.pos.y + 2, f.pos.z + R(f.size * 0.3), R(1.5) + 3, 7 + Math.random() * 5, R(1.5), f.size * 0.5, 7 + Math.random() * 5, 0.03, 0.03, 0.03, 4, 0.15, 0, 0.85);
+      if (Math.random() < 0.5) fire.emit(f.pos.x + R(f.size * 0.25), f.pos.y + 1, f.pos.z + R(f.size * 0.25), R(1), 4 + Math.random() * 4, R(1), f.size * 0.4, 0.6, 3, 1.1, 0.25, 1, 0.5); }
+    smoke.update(dt); fire.update(dt);
+  }
+  return { update, explosion, clear() { smoke.clear(); fire.clear(); fires.length = 0; },
+    burn(pos, size, until) { fires.push({ pos: pos.clone(), size, until }); },
+    muzzle(pos, vel) { fire.emit(pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, 3.2, 0.05, 5, 3, 1, 0, 0); },
+    puff(pos, water) { const c = water ? 0.92 : 0.45; for (let i = 0; i < 3; i++) smoke.emit(pos.x, pos.y + 0.5, pos.z, R(2), 5 + Math.random() * 6, R(2), 2.2, 0.9 + Math.random() * 0.5, c, c, water ? 0.95 : 0.38, 2.5, 1, 9, 0.7); },
+    spark(pos) { for (let i = 0; i < 4; i++) fire.emit(pos.x, pos.y, pos.z, R(25), R(25), R(25), 1.6, 0.16 + Math.random() * 0.2, 5, 3.5, 1.2, 0, 0.5, 6); } };
+}
