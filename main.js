@@ -67,6 +67,7 @@ function attract() { // behind the menu: the chosen aircraft and two wingmen cir
   player = lead; stage.setTime(ui.tab === 'campaign' ? level().time : ui.time); populate();
 }
 function fly(o = {}) {
+  { const ir = $('iris'); ir.classList.remove('opening'); void ir.offsetWidth; ir.classList.add('opening'); }   // the view opens through a growing circle
   const def = level(); gen++;
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn, name: save.name || 'You' });
   player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;
@@ -126,7 +127,7 @@ function netStep(dt) {
 }
 
 // ---------------------------------------------------------------- input
-const keys = new Set(), pressed = new Set(), mouse = { l: false, r: false, wheel: 0 }; let padWas = [];
+const keys = new Set(), pressed = new Set(), mouse = { l: false, r: false, wheel: 0 }; let padWas = [], stickLever = null;
 const typing = e => e.target instanceof HTMLInputElement;
 addEventListener('keydown', e => { if (typing(e)) return; if (!e.repeat) { keys.add(e.code); pressed.add(e.code); } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.code) && mode === 'fly') e.preventDefault(); audio.wake(); });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.l = mouse.r = false; });
@@ -156,16 +157,24 @@ const wingV = new THREE.Vector3(), kb = { p: 0, r: 0, y: 0 };
 function wingGuard(p) { // Assisted, close to the ground: no more bank than keeps the low wingtip clear of it. (Flying toward a point, the aircraft would otherwise roll 50 degrees for a turn of 6.)
   if (!p.assist || p.onGround || p.agl > 60) return; const bank = -wingV.set(1, 0, 0).applyQuaternion(p.quat).y, cap = clamp((p.agl - 3) / 45, 0.06, 1.2);
   if (bank > cap) p.input.roll = Math.min(p.input.roll, (cap - bank) * 4); else if (bank < -cap) p.input.roll = Math.max(p.input.roll, (-cap - bank) * 4); }
+// A flight stick (a Logitech Extreme 3D Pro or any other stick the browser does not lay out as a standard gamepad): stick, twist rudder, throttle lever, trigger.
+// Axis numbers differ between browsers, so the twist and the throttle are looked for where each browser puts them.
+const getPad = () => [...(navigator.getGamepads?.() ?? [])].find(g => g) || null;
+const isStick = pad => !!pad && (pad.mapping !== 'standard' || /stick|extreme 3d|hotas|flight|t\.16000|x5[26]/i.test(pad.id));
+const stickAxes = pad => ({ twist: pad.axes.length > 5 ? 5 : 2, lever: pad.axes.length > 6 ? 6 : 3 });
+const curve = v => { const a = Math.abs(v); return a < 0.04 ? 0 : Math.sign(v) * (a - 0.04) / 0.96 * (0.4 + 0.6 * a * a); };   // fine near the middle, full travel at the stops
+const BTN = { pad: { gun: [0], fire: [1, 2], flare: [4], weapon: 5, target: 3, gear: 13, flaps: 12, brake: 10, pause: 9 }, stick: { gun: [0], fire: [1], flare: [2], weapon: 3, target: 4, view: 5, gear: 6, flaps: 7, brake: 8, pause: 11 } };
 function control(dt) { // the player's hands on the aircraft, once per rules step
   const p = player; if (!p.alive || p.ai.mode !== 'player') return;
-  const pad = [...(navigator.getGamepads?.() ?? [])].find(g => g), ax = i => { const v = pad?.axes[i] ?? 0; return Math.abs(v) > 0.12 ? v : 0; }, btn = i => pad?.buttons[i]?.pressed ?? false;
+  const pad = getPad(), stick = isStick(pad), SA = stick ? stickAxes(pad) : null, B = BTN[stick ? 'stick' : 'pad'], ax = i => { const v = pad?.axes[i] ?? 0; return stick ? curve(v) : Math.abs(v) > 0.12 ? v : 0; }, btn = i => [].concat(i).some(k => pad?.buttons[k]?.pressed);
   const kp = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp'), kr = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), ky = down('KeyE') - down('KeyQ');
   kb.p += (kp - kb.p) * Math.min(1, dt * (kp ? 4.5 : 10)); kb.r += (kr - kb.r) * Math.min(1, dt * (kr ? 6 : 12)); kb.y += (ky - kb.y) * Math.min(1, dt * (ky ? 5 : 10));   // a key is all or nothing, a hand is not: a tap is a nudge, a held key builds to full travel in a quarter of a second
-  let pitchK = (Math.abs(kb.p) > 0.02 ? kb.p : 0) + ax(1) * (save.invert ? -1 : 1), rollK = (Math.abs(kb.r) > 0.02 ? kb.r : 0) + ax(0), yawK = kb.y + ax(2);
+  let pitchK = (Math.abs(kb.p) > 0.02 ? kb.p : 0) + ax(1) * (save.invert ? -1 : 1), rollK = (Math.abs(kb.r) > 0.02 ? kb.r : 0) + ax(0), yawK = kb.y + ax(stick ? SA.twist : 2);
+  const easy = p.assist && !stick && (!!(pitchK || rollK) || (!mouseAim && !onScreen()));   // Assisted, on keys or a gamepad: you point, the aircraft banks, pulls and levels itself. A flight stick always flies the controls directly
   const sch = scheme(), up = save.invert ? -1 : 1, dz = v => Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92;
-  const sx = sch === 'touch' ? thumb.x : sch === 'pointer' ? dz(cur.x) : 0, sy = sch === 'touch' ? thumb.y : sch === 'pointer' ? dz(cur.y) : 0;
+  const sx = easy ? clamp(rollK, -1, 1) : sch === 'touch' ? thumb.x : sch === 'pointer' ? dz(cur.x) : 0, sy = easy ? clamp(-pitchK * up, -1, 1) : sch === 'touch' ? thumb.y : sch === 'pointer' ? dz(cur.y) : 0;
   if (mouseAim && !pitchK && !rollK) { aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); aimAt(p, aimDir, dt); wingGuard(p); }
-  else if (onScreen() && !pitchK && !rollK) { // thumb stick or free pointer: the aircraft is flown toward where the stick points
+  else if (easy || (onScreen() && !pitchK && !rollK)) { // thumb stick or free pointer: the aircraft is flown toward where the stick points
     p.forward(aimDir); const cap = p.assist ? Math.asin(clamp((p.ias / p.spec.vStall - 1.25) * (p.spec.power ? 0.45 : 0.9), 0.06, 0.93)) : 1.2;                     // Assisted: no steeper a climb than the speed can pay for
     const low = p.assist && !p.onGround ? clamp(p.agl / 160, 0.2, 1) : 1;                                                                                             // Assisted: no steep dives while close to the ground
     aim.yaw = Math.atan2(aimDir.x, -aimDir.z) + sx * 0.9; aim.pitch = clamp(-sy * up * 0.95, low < 1 ? -0.25 * low : -1.2, cap);                                                           // sideways: turn that way. Up and down: climb or dive that steeply. Centred: straight and level
@@ -173,26 +182,27 @@ function control(dt) { // the player's hands on the aircraft, once per rules ste
     if (p.onGround && Math.abs(sx) > 0.3) p.input.yaw = sx * Math.min(1, 15 / (p.ias * p.ias + 1)); }                                                              // on the wheels a firm push steers: full lock at a walk, less with speed (a tight turn at 30 kt rolls it over), nothing on the takeoff run
   else { p.input.pitch = clamp(pitchK, -1, 1); p.input.roll = clamp(rollK, -1, 1); p.input.yaw = 0; p.forward(aimDir); aim.yaw = Math.atan2(aimDir.x, -aimDir.z); aim.pitch = Math.asin(clamp(aimDir.y, -1, 1)); }
   p.input.yaw = clamp(p.input.yaw + yawK, -1, 1);
-  p.input.throttle = clamp(p.input.throttle + (down('ShiftLeft', 'ShiftRight') - down('KeyZ') + (pad ? (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0) : 0)) * 0.7 * dt + mouse.wheel, 0, 1); mouse.wheel = 0; if (thumb.thr != null) p.input.throttle = thumb.thr;
-  p.input.brake = down('KeyB') || btn(10) ? 1 : 0;
+  p.input.throttle = clamp(p.input.throttle + (down('ShiftLeft', 'ShiftRight') - down('KeyZ') + (pad && !stick ? (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0) : 0)) * 0.7 * dt + mouse.wheel, 0, 1); mouse.wheel = 0; if (thumb.thr != null) p.input.throttle = thumb.thr;
+  if (stick) { const lv = (1 - (pad.axes[SA.lever] ?? 1)) / 2; if (stickLever == null || Math.abs(lv - stickLever) > 0.015) { if (stickLever != null) p.input.throttle = lv; stickLever = lv; } }   // the lever sets the throttle outright, once it has been moved
+  p.input.brake = down('KeyB') || btn(B.brake) ? 1 : 0;
   p.aimHelp = p.assist ? (sch === 'touch' ? 0.04 : mouseAim ? 0.014 : 0.03) : 0;                                   // Assisted: the guns are laid on the firing solution once the nose is nearly on it. More help where the controls are coarser
-  p.trigger.gun = !!(down('Space') || (mouse.l && (mouseAim || sch === 'pointer')) || btn(0)); p.trigger.fire = !!(down('Enter') || (mouse.r && (mouseAim || sch === 'pointer')) || btn(1) || btn(2)); p.trigger.flare = !!(down('KeyX') || btn(4));
+  p.trigger.gun = !!(down('Space') || (mouse.l && (mouseAim || sch === 'pointer')) || btn(B.gun)); p.trigger.fire = !!(down('Enter') || (mouse.r && (mouseAim || sch === 'pointer')) || btn(B.fire)); p.trigger.flare = !!(down('KeyX') || btn(B.flare));
   if (!p.target || !p.target.alive) { if ((hintT += dt) > 0.5) { hintT = 0; battle.cycleTarget(p, false); } }
 }
 const BUILD = (v => v ? `Version of ${new Date(v * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : '')(+new URL(import.meta.url).searchParams.get('v'));   // deploy.sh stamps the release time into the address this file is loaded from
 const WEAPON = { aam: 'Missiles', rocket: 'Rockets', bomb: 'Bombs' }, weaponBtn = document.querySelector('#pad [data-key="KeyR"]');
 function switches() { // key and button presses that toggle something: handled once per frame, not once per rules step
-  const p = player, pad = [...(navigator.getGamepads?.() ?? [])].find(g => g), tap = i => (pad?.buttons[i]?.pressed ?? false) && !padWas[i];
+  const p = player, pad = getPad(), B = BTN[isStick(pad) ? 'stick' : 'pad'], tap = i => i != null && (pad?.buttons[i]?.pressed ?? false) && !padWas[i];
   if (p.alive && p.ai.mode === 'player') {
-    if (hit('KeyG') || tap(13)) { p.gearDown = !p.gearDown; audio.gear(); } if (hit('KeyF') || tap(12)) p.flapsDown = !p.flapsDown;
-    const list = ['aam', 'rocket', 'bomb'].filter(k => p.spec.stores[k]); let pick = hit('KeyR') || tap(5) ? list[(list.indexOf(p.weapon) + 1) % list.length] : null;
+    if (hit('KeyG') || tap(B.gear)) { p.gearDown = !p.gearDown; audio.gear(); } if (hit('KeyF') || tap(B.flaps)) p.flapsDown = !p.flapsDown;
+    const list = ['aam', 'rocket', 'bomb'].filter(k => p.spec.stores[k]); let pick = hit('KeyR') || tap(B.weapon) ? list[(list.indexOf(p.weapon) + 1) % list.length] : null;
     list.forEach((k, i) => { if (hit('Digit' + (i + 1))) pick = k; });                                // R steps through the weapons, the number keys pick one outright
     if (pick) { p.weapon = pick; hud.say(`${WEAPON[pick]}: ${p.stores[pick]} left. ${onScreen() ? 'Fire' : mouseAim ? 'Right mouse button or Enter' : 'Enter'} launches, ${onScreen() ? 'Guns' : 'Space'} is the cannon`, '#9fe0ff', 3.5); }
     if (weaponBtn.textContent !== WEAPON[p.weapon]) weaponBtn.textContent = WEAPON[p.weapon];           // the on-screen button always names what Fire will launch
-    if (hit('KeyT', 'Tab') || tap(3)) battle.cycleTarget(p, true);
-    if (hit('KeyC')) { save.view = viewMode = viewMode === 'chase' ? 'cockpit' : 'chase'; keep(); }   // the view you last flew in is the view the next flight starts in
+    if (hit('KeyT', 'Tab') || tap(B.target)) battle.cycleTarget(p, true);
+    if (hit('KeyC') || tap(B.view)) { save.view = viewMode = viewMode === 'chase' ? 'cockpit' : 'chase'; keep(); }   // the view you last flew in is the view the next flight starts in
   }
-  if ((hit('KeyP', 'Escape') || tap(9)) && $('panel').hidden) pause(true);
+  if ((hit('KeyP', 'Escape') || tap(B.pause)) && $('panel').hidden) pause(true);
   if (hit('KeyM')) hud.say(audio.toggle() ? 'SOUND OFF' : 'SOUND ON');
   padWas = pad ? pad.buttons.map(x => x.pressed) : [];
 }
@@ -340,12 +350,13 @@ function drawMenu() {
     brief = `${s.role}. Stalls at ${(s.vStall * KT).toFixed(0)} knots, pulls ${s.gMax} g, ${s.power ? (s.power / 745.7).toFixed(0) + ' horsepower' : (s.tAb / 1000).toFixed(0) + ' kN of thrust with afterburner'}, ${(s.mass / 1000).toFixed(1)} tonnes.`;
   } else if (ui.tab === 'help') {
     const dev = ui.dev || (touchOn ? 'touch' : 'kbm'), how = el('div', 'how'), k = s => `<kbd>${s}</kbd>`;
-    chips('I play with', () => dev, v => { ui.dev = v; }, [['kbm', 'Mouse and keyboard'], ['pad', 'Touchpad or mouse only'], ['touch', 'Touchscreen'], ['keys', 'Keyboard only'], ['gamepad', 'Gamepad']]);
+    chips('I play with', () => dev, v => { ui.dev = v; }, [['kbm', 'Mouse and keyboard'], ['pad', 'Touchpad or mouse only'], ['touch', 'Touchscreen'], ['keys', 'Keyboard only'], ['gamepad', 'Gamepad'], ['stick', 'Flight stick']]);
     const rest = [['Next weapon, next target', `${k('R')} and ${k('T')}`], ['Flares', `${k('X')} when the missile warning sounds`], ['Gear, flaps, brakes', `${k('G')}, ${k('F')}, hold ${k('B')}`], ['Cockpit view, watch target', `${k('C')}, hold ${k('V')}`], ['Pause, sound', `${k('P')}, ${k('M')}`]];
     const sets = { kbm: [['Steer', 'Click the view once, then move the mouse. The aircraft flies to where you point.'], ['Throttle', `${k('Shift')} more, ${k('Z')} less, or the mouse wheel`], ['Guns', `Left click or ${k('Space')}`], ['Missile, rocket, bomb', `Right click or ${k('Enter')}`], ['Rudder', `${k('Q')} and ${k('E')}`], ...rest],
       pad: [['Set it up', 'Settings, then Controls: <b>Point to fly</b>'], ['Steer', 'Move the pointer away from the middle of the screen. The further out, the harder the turn. No clicking, no holding.'], ['Throttle', 'Drag the yellow bar at the left edge, or scroll with two fingers'], ['Guns', `Click the view, tap ${k('Space')}, or hold the Guns button`], ['Everything else', 'Fire, Flares, Gear, Flaps, Brake, Weapon, Target, View and Pause are buttons on the screen. The keyboard keys still work if you have them.']],
       touch: [['Steer', 'Left thumb on the round stick. Push it toward where you want to go: sideways turns, up climbs.'], ['Throttle', 'Slide the yellow bar at the left edge. The orange part at the top is the afterburner.'], ['Shoot', 'Right thumb: hold Guns, tap Fire for a missile, rocket or bomb'], ['Everything else', 'Flares, Gear, Flaps, Brake, Weapon, Target, View and Pause are buttons on the screen'], ['Tip', 'Hold the device sideways and tap ⛶ at the top right for full screen']],
       keys: [['Set it up', 'Settings, then Controls: <b>Keyboard</b>'], ['Steer', `${k('W')} ${k('A')} ${k('S')} ${k('D')} or the arrow keys. ${k('S')} pulls the nose up.`], ['Throttle', `${k('Shift')} more, ${k('Z')} less`], ['Guns', k('Space')], ['Missile, rocket, bomb', k('Enter')], ['Rudder', `${k('Q')} and ${k('E')}`], ...rest],
+      stick: [['Steer', 'The stick flies the aircraft directly: back to climb, sideways to roll. Twist it for the rudder.'], ['Throttle', 'The lever on the base'], ['Guns', 'Trigger'], ['Missile, rocket, bomb', 'Thumb button (2)'], ['Flares', 'Button 3'], ['Next weapon, next target', 'Buttons 4 and 5'], ['View, gear, flaps, brakes', 'Buttons 6, 7, 8 and 9'], ['Pause', 'Button 12'], ['If an axis is wrong', 'Browsers number a stick’s axes differently. Chrome or Edge on Windows match a Logitech Extreme 3D Pro; tell me what is off and I will remap it.']],
       gamepad: [['Steer', 'Left stick. Right stick left and right is the rudder.'], ['Throttle', 'Right trigger more, left trigger less'], ['Guns', 'A'], ['Missile, rocket, bomb', 'B or X'], ['Flares', 'Left bumper'], ['Next weapon, next target', 'Right bumper, Y'], ['Gear, flaps, brakes', 'D-pad down, D-pad up, press the left stick'], ['Pause', 'Start']] };
     how.append(el('dl', 'kv', sets[dev].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')));
     how.append(el('h3', '', 'Your first five minutes'), el('ol', '', ['<b>Take off.</b> Full throttle. When the speed on the left passes the number in the hint, ease the nose up, then raise the gear.', '<b>Fly.</b> Point where you want to go. Let go and the aircraft levels itself. Speed is life: do not climb until you are fast.',

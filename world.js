@@ -163,6 +163,7 @@ export function createSea(scene) {
         skyc += sunlit(vWp) * uSunCol * (pow(sd, mix(900.0, 70.0, farK)) * mix(40.0, 3.5, farK) + pow(sd, 90.0) * 0.9 * (1.0 - farK) + pow(sd, 12.0) * 0.14); // the sun's glitter path: sharp sparkles close by, a broad sheen far off
         float shallow = 1.0 - smoothstep(0.0, 30.0, vDepth);
         float cs = cloudShadow(vWp), sl = sunlit(vWp); skyc *= 0.55 + 0.45 * cs;
+        vec4 rc = uReflectM * vec4(vWp.x + n.x * 16.0, 0.0, vWp.z + n.z * 16.0, 1.0); vec4 rs = texture2D(uReflect, rc.xy / max(rc.w, 0.001)); skyc = mix(skyc, rs.rgb, clamp(rs.a, 0.0, 1.0) * uReflectOn * step(0.0, rc.w));   // land, ships and aircraft mirrored in the water, bent by the waves
         vec3 light = uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9;
         vec3 body = mix(vec3(0.006, 0.028, 0.045), vec3(0.03, 0.2, 0.19), shallow) * light;
         body += vec3(0.0, 0.09, 0.07) * uSunCol * 0.3 * smoothstep(0.3, 1.0, crest + 0.5) * pow(max(dot(-v, uSunDir), 0.0), 3.0); // light through wave tops
@@ -173,7 +174,7 @@ export function createSea(scene) {
         col = mix(col, vec3(0.9) * light * 0.6, foam);
         gl_FragColor = vec4(applyAir(col, vWp), 1.0);
       }` });
-  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; scene.add(mesh);
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.name = 'sea'; scene.add(mesh);
   return { update(p) { mat.uniforms.uOrigin.value.set(p.x, p.z); } };
 }
 
@@ -276,36 +277,49 @@ function buildTown() { // a harbour town beside the home base, and a lighthouse 
 }
 // Trees near the camera: placed by the same forest pattern the terrain shader paints, a few map cells per frame.
 function createTrees(scene) {
-  const CELL = 160, R = 6, STEP = 15, MAX = 20000, parts = [], green = new THREE.Color(), tint = (geo, a, b) => { const p = geo.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) green.set(a).lerp(new THREE.Color(b), p.getY(i) / 11).toArray(c, i * 3); geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); return geo.toNonIndexed(); };
-  parts.push(tint(new THREE.CylinderGeometry(0.22, 0.4, 3, 5).translate(0, 1.5, 0), 0x2a1e14, 0x2a1e14), tint(new THREE.ConeGeometry(3.2, 5.5, 8).translate(0, 4.6, 0), 0x081708, 0x16321a), tint(new THREE.ConeGeometry(2.4, 5, 8).translate(0, 7.6, 0), 0x0c200f, 0x1d4020), tint(new THREE.ConeGeometry(1.4, 4.4, 7).translate(0, 10.6, 0), 0x12301a, 0x27502a)); // a fir: three tiers, darkest low down
-  const mat = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  const CELL = 160, R = 9, STEP = 15, MAX = 24000, parts = [], green = new THREE.Color(), tint = (geo, a, b) => { const p = geo.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) green.set(a).lerp(new THREE.Color(b), p.getY(i) / 11).toArray(c, i * 3); geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); return geo.index ? geo.toNonIndexed() : geo; };
+  const rr = n => { const h = Math.sin(n * 91.7) * 43758.5453; return h - Math.floor(h); };
+  // every vertex's normal leans out from the middle of the crown, so a tree shades as one soft mass instead of a stack of facets
+  const crown = (geo, cy) => { const p = geo.attributes.position, nrm = geo.attributes.normal, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.set(p.getX(i), (p.getY(i) - cy) * 0.6 + 1.5, p.getZ(i)).normalize(); nrm.setXYZ(i, v.x, v.y, v.z); } return geo; };
+  // a spruce: six ragged tiers that droop at the edge and get lighter toward the tips
+  const fir = [tint(new THREE.CylinderGeometry(0.16, 0.34, 4, 5).translate(0, 2, 0), 0x2a1e14, 0x2a1e14)];
+  for (let t = 0; t < 6; t++) { const r = 3.3 - t * 0.5, y = 2.2 + t * 1.85, g = new THREE.ConeGeometry(r, 3.4 - t * 0.2, 9, 1, true), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) { const k = 0.72 + 0.55 * rr(t * 31 + Math.round(Math.atan2(p.getZ(i), p.getX(i)) * 10)); p.setXYZ(i, p.getX(i) * k, p.getY(i) - 0.5 * k, p.getZ(i) * k); }
+    fir.push(crown(tint(g.rotateY(t * 0.7).translate(0, y, 0), 0x071407, 0x1f4424), 6)); }
+  // a broadleaf: a short trunk under a clump of lumpy balls
+  const oak = [tint(new THREE.CylinderGeometry(0.22, 0.42, 4.5, 5).translate(0, 2.25, 0), 0x2e2218, 0x2e2218)];
+  for (const [x, y, z, r] of [[0, 7.2, 0, 3.4], [2.1, 6.2, 0.6, 2.5], [-1.8, 6.5, 1.3, 2.6], [0.4, 6.0, -2.2, 2.4], [-0.9, 8.8, -0.5, 2.3], [1.2, 8.4, 1.2, 2.0]]) { const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const k = 0.82 + 0.3 * rr(Math.round(p.getX(i) * 7) + Math.round(p.getY(i) * 13) * 3 + Math.round(p.getZ(i) * 5) * 7 + r * 100); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k); }
+    oak.push(crown(tint(g.translate(x, y, z), 0x0a1a07, 0x2b4517), 7)); }
+  const mat = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), sh => { sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
  transformed *= 1.0 - smoothstep(${(CELL * R * 0.7).toFixed(1)}, ${(CELL * R * 0.98).toFixed(1)}, distance(instanceMatrix[3].xyz, cameraPosition)); // shrink into the distance instead of popping
- vColor.rgb *= 0.6 + 0.8 * fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);                     // no two trees the same green`); }, 'trees');
-  const mesh = new THREE.InstancedMesh(mergeGeometries(parts), mat, MAX); mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = true; scene.add(mesh);
+ vColor.rgb *= 0.65 + 0.6 * fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+ transformed.xz += (transformed.y * transformed.y) * 0.0025 * vec2(sin(uTime * 1.3 + instanceMatrix[3].x * 0.05), cos(uTime * 1.1 + instanceMatrix[3].z * 0.05)); // the tops sway                     // no two trees the same green`); }, 'trees');
+  const meshes = [fir, oak].map(parts => { const mesh = new THREE.InstancedMesh(mergeGeometries(parts.map(g => { g.deleteAttribute('uv'); return g; })), mat, MAX); mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = true; scene.add(mesh); return mesh; });
   const cells = new Map(), queue = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), yAxis = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3(), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const hash = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
   function build(cx, cz) {
-    const out = [];
+    const out = [[], []];
     for (let i = 0; i < CELL / STEP; i++) for (let j = 0; j < CELL / STEP; j++) {
       const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, h = terrainHeight(x, z);
       if (h < 9 || h > 1450 || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || (x > TOWN.x - 40 && x < TOWN.x + TOWN.nx * TOWN.px + 40 && z > TOWN.z - 40 && z < TOWN.z + TOWN.nz * TOWN.pz + 40)) continue;
       const forest = sm(0.42, 0.58, fbm(x / 95, z / 95) * 0.6 + fbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz)) continue;
       if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > 5) continue; // too steep: rock
-      const s = 0.7 + hash(x, z) * 1.1; m.compose(v.set(x, h - 0.4, z), q.setFromAxisAngle(yAxis, hash(z, x) * 6.28), sc.set(s, s * (0.9 + hash(x + 1, z) * 0.5), s)); out.push(...m.elements);
+      const s = 0.7 + hash(x, z) * 1.1; m.compose(v.set(x, h - 0.4, z), q.setFromAxisAngle(yAxis, hash(z, x) * 6.28), sc.set(s, s * (0.9 + hash(x + 1, z) * 0.5), s)); out[h < 520 + 300 * hash(cx, cz) && hash(x * 3, z * 7) < (h < 200 ? 0.75 : 0.4) ? 1 : 0].push(...m.elements);   // broadleaf woods low down, spruce higher up
     }
-    return new Float32Array(out);
+    return out.map(o => new Float32Array(o));
   }
   let centre = '', dirty = false;
   return { update(p, agl) {
-    if (agl > 2600) { mesh.count = 0; centre = ''; return; }
+    if (agl > 3200) { meshes[0].count = meshes[1].count = 0; centre = ''; return; }
     const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL), key = cx + ',' + cz;
     if (key !== centre) { centre = key; queue.length = 0; for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) if (i * i + j * j <= R * R && !cells.has((cx + i) + ',' + (cz + j))) queue.push([cx + i, cz + j, i * i + j * j]); queue.sort((a, b) => b[2] - a[2]); dirty = true;
       if (cells.size > 700) for (const k of cells.keys()) { const [a, b] = k.split(',').map(Number); if ((a - cx) ** 2 + (b - cz) ** 2 > (R + 3) ** 2) cells.delete(k); } }
     for (let n = 0; n < 5 && queue.length; n++) { const [a, b] = queue.pop(); cells.set(a + ',' + b, build(a, b)); dirty = true; }
     if (!dirty) return; dirty = false;
-    let n = 0; const arr = mesh.instanceMatrix.array;
-    for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const c = cells.get((cx + i) + ',' + (cz + j)); if (!c || i * i + j * j > R * R || n + c.length > MAX * 16) continue; arr.set(c, n); n += c.length; }
-    mesh.count = n / 16; mesh.instanceMatrix.needsUpdate = true;
+    meshes.forEach((mesh, s) => { let n = 0; const arr = mesh.instanceMatrix.array;
+      for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const c = cells.get((cx + i) + ',' + (cz + j))?.[s]; if (!c || i * i + j * j > R * R || n + c.length > MAX * 16) continue; arr.set(c, n); n += c.length; }
+      mesh.count = n / 16; mesh.instanceMatrix.needsUpdate = true; });
   } };
 }
 
