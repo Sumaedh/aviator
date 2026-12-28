@@ -8,14 +8,37 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { terrainHeight } from './terrain.js';
 
 // Uniforms every material shares: where the sun is and what the air looks like.
 export const AIR = {
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uHaze: { value: new THREE.Color(0.6, 0.7, 0.8) }, uGlow: { value: new THREE.Color(1, 0.7, 0.4) },
-  uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uNoise: { value: null }, uCover: { value: 0.4 }
+  uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uNoise: { value: null }, uCover: { value: 0.4 },
+  uShade: { value: null }, uShadeBox: { value: new THREE.Vector4() }
 };
+// Mountain shadows. One picture of the whole map holds, for every spot, the height below which the land to sunward blocks the sun.
+// It is worked out again whenever the sun moves: each row takes its answer from the row next to it on the sunward side, so one sweep does it.
+const SH = { x0: -22000, z0: -55000, nx: 384, nz: 705, cell: 115 }; let heights, shadeTex;
+export function shadowHeights(heights, nx, nz, cell, dir) {
+  const n = nx * nz;
+  const hs = new Float32Array(n).fill(-1e4), along = Math.abs(dir.z) >= Math.abs(dir.x), major = along ? dir.z : dir.x, minor = (along ? dir.x : dir.z) / Math.abs(major), N = along ? nz : nx, M = along ? nx : nz, step = major > 0 ? -1 : 1;
+  const drop = cell * Math.hypot(1, minor) * dir.y / Math.hypot(dir.x, dir.z), at = (a, b) => along ? a * nx + b : b * nx + a;                       // a: index along the sun's main axis, b: across it
+  for (let a = major > 0 ? N - 2 : 1; a >= 0 && a < N; a += step) for (let b = 0; b < M; b++) {
+    const f = b + minor, b0 = Math.floor(f), t = f - b0; if (b0 < 0 || b0 >= M - 1) continue;
+    const p = at(a - step, b0), q = at(a - step, b0 + 1); hs[at(a, b)] = Math.max(heights[p], hs[p]) * (1 - t) + Math.max(heights[q], hs[q]) * t - drop; }
+  return hs;
+}
+function castShadows(dir) {
+  const { nx, nz, cell } = SH, n = nx * nz;
+  if (!heights) { heights = new Float32Array(n); for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) heights[j * nx + i] = Math.max(0, terrainHeight(SH.x0 + i * cell, SH.z0 + j * cell));
+    shadeTex = new THREE.DataTexture(new Uint16Array(n), nx, nz, THREE.RedFormat, THREE.HalfFloatType); shadeTex.magFilter = shadeTex.minFilter = THREE.LinearFilter; AIR.uShade.value = shadeTex; AIR.uShadeBox.value.set(SH.x0 - cell / 2, SH.z0 - cell / 2, 1 / (nx * cell), 1 / (nz * cell)); }
+  const hs = shadowHeights(heights, nx, nz, cell, dir);
+  const out = shadeTex.image.data; for (let i = 0; i < n; i++) out[i] = THREE.DataUtils.toHalfFloat(Math.max(-1e4, hs[i])); shadeTex.needsUpdate = true;
+}
 export const AIR_GLSL = `
-uniform vec3 uSunDir, uSunCol, uHaze, uGlow, uZenith; uniform float uHazeK, uTime, uCover; uniform sampler2D uNoise;
+uniform vec3 uSunDir, uSunCol, uHaze, uGlow, uZenith; uniform float uHazeK, uTime, uCover; uniform sampler2D uNoise, uShade; uniform vec4 uShadeBox;
+// 1 in sunlight, 0 where a mountain stands between this point and the sun.
+float sunlit(vec3 wp) { return smoothstep(-14.0, 30.0, wp.y - texture2D(uShade, (wp.xz - uShadeBox.xy) * uShadeBox.zw).r); }
 float noise3(vec3 x) { vec3 p = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); vec2 uv = (p.xy + vec2(37.0, 17.0) * p.z) + f.xy; vec2 rg = textureLod(uNoise, (uv + 0.5) / 256.0, 0.0).yx; return mix(rg.x, rg.y, f.z); }
 // Sunlight left after the cloud deck, for a point on the ground or sea: the same cloud field the sky pass draws, seen along the sun's ray.
 float cloudShadow(vec3 wp) {
@@ -36,7 +59,13 @@ vec3 applyAir(vec3 col, vec3 wp) {
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogWorld;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogWorld = transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition;\n#endif';
 THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n varying vec3 vFogWorld;\n' + AIR_GLSL + '\n#endif';
-THREE.ShaderChunk.fog_fragment = '#ifdef USE_FOG\n gl_FragColor.rgb = applyAir(gl_FragColor.rgb, vFogWorld);\n#endif';
+THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  float lit_ = sunlit(vFogWorld);                                                                      // in a mountain's shadow only the blue light of the sky is left
+  #if defined(STANDARD) && NUM_DIR_LIGHTS > 0
+    lit_ = max(lit_, 1.0 - smoothstep(0.0, 0.3, dot(normal, directionalLights[0].direction)));          // a face turned from the sun had none to lose
+  #endif
+  gl_FragColor.rgb = applyAir(gl_FragColor.rgb * mix(vec3(0.3, 0.37, 0.5), vec3(1.0), lit_), vFogWorld);
+#endif`;
 /** Call on every material: hands it the shared air uniforms, then runs any extra shader edits. */
 export function air(material, extra, key) {
   material.onBeforeCompile = sh => { Object.assign(sh.uniforms, AIR); extra?.(sh); };
@@ -118,7 +147,7 @@ void main() {
     float streak = smoothstep(0.92, 1.0, fract(ruv.y + cell * 7.0)) * smoothstep(0.5, 0.42, abs(fract(ruv.x) - 0.5)) * step(0.55, cell);
     col = mix(col, vec3(0.75, 0.8, 0.86), streak * 0.22 * uRain);
   }
-  col += vec3(0.75, 0.82, 1.0) * uBolt;
+  col = clamp(col + vec3(0.75, 0.82, 1.0) * uBolt, 0.0, 1.0);   // the contrast curve below turns anything brighter than white black: the sun's glare must stop at white
   // Grade: a little more contrast, warm highlights, cool shadows.
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, col * col * (3.0 - 2.0 * col), 0.32);
@@ -161,6 +190,13 @@ export function createStage(canvas) {
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
+  // The player's own aircraft seen from its cockpit is drawn in a second pass (layer 1): its own depth range, so parts a hand's width from the eye
+  // are not cut off, squeezed into the front of the depth buffer so it always lies in front of the world; and a shadow map tight enough for canopy frames.
+  const pitCam = new THREE.PerspectiveCamera(), pit = new RenderPass(scene, pitCam), pitDraw = pit.render.bind(pit); pitCam.layers.set(1); sun.layers.enable(1); pit.clear = false; pit.enabled = false; composer.addPass(pit);
+  pit.render = (...a) => { const sc = sun.shadow.camera, sh = sun.shadow, e = pitCam.projectionMatrix.elements;
+    pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
+    for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
+    sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; pitDraw(...a); sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.updateProjectionMatrix(); sh.normalBias = 0.08; };
   const cloudU = { ...AIR, tDiffuse: { value: null }, tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uNear: { value: 2 }, uFar: { value: 1 }, uFrame: { value: 0 }, uSteps: { value: 28 }, uCamPos: { value: new THREE.Vector3() } };
   const clouds = new QuadPass(CLOUD_FRAG, cloudU, read => { cloudU.tDepth.value = read.depthTexture; cloudU.uInvProj.value.copy(camera.projectionMatrixInverse); cloudU.uCamWorld.value.copy(camera.matrixWorld); cloudU.uCamPos.value.copy(camera.position); cloudU.uNear.value = camera.near; cloudU.uFar.value = camera.far; cloudU.uFrame.value = (cloudU.uFrame.value + 1) % 64; });
   composer.addPass(clouds);
@@ -180,7 +216,7 @@ export function createStage(canvas) {
 
   function setTime(name) {
     time = TIMES[name] || TIMES.golden;
-    const el = time.elev * Math.PI / 180, az = time.az * Math.PI / 180, dir = AIR.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+    const el = time.elev * Math.PI / 180, az = time.az * Math.PI / 180, dir = AIR.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)); castShadows(dir);
     const u = sky.material.uniforms; u.turbidity.value = time.turbidity; u.rayleigh.value = time.rayleigh; u.mieCoefficient.value = time.mie || 0.005; lensU.uWarm.value = time.warm || 0; u.mieDirectionalG.value = 0.82; u.sunPosition.value.copy(dir);
     renderer.toneMappingExposure = time.exposure;
     // Light the world with the sky itself, and read the haze colours off its horizon.
@@ -204,9 +240,9 @@ export function createStage(canvas) {
   function render(dt, focus) {
     AIR.uTime.value += dt; lens.uT.value = (lens.uT.value + dt) % 100;
     sky.position.copy(camera.position);
-    sunScreen.copy(camera.position).addScaledVector(AIR.uSunDir.value, 1e5).project(camera); lens.uAspect.value = camera.aspect;
+    camera.updateMatrixWorld(); sunScreen.copy(camera.position).addScaledVector(AIR.uSunDir.value, 1e5).project(camera); lens.uAspect.value = camera.aspect; // matrices first: the camera has just been moved
     const inFront = sunScreen.z < 1 && Math.abs(sunScreen.x) < 1.4 && Math.abs(sunScreen.y) < 1.4;
-    lens.uSunVis.value += ((inFront ? Math.min(1, time.sun / 5) * (1 - 0.6 * Math.max(0, time.cover - 0.45) / 0.25) : 0) - lens.uSunVis.value) * Math.min(1, dt * 6); if (inFront) lens.uSunUv.value.set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5);
+    lens.uSunVis.value += ((inFront ? Math.min(1, time.sun / 5) * (1 - 0.6 * Math.max(0, time.cover - 0.45) / 0.25) : 0) - lens.uSunVis.value) * (dt ? Math.min(1, dt * 6) : 1); if (inFront) lens.uSunUv.value.set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5); // a still frame (dt 0) shows the glare a moving one would have settled to
     // Storm: rain below the cloud base, and lightning now and then.
     const storm = time === TIMES.storm; lens.uRain.value += ((storm && camera.position.y < 1900 ? 1 : 0) - lens.uRain.value) * Math.min(1, dt * 2);
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (storm && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }
@@ -215,7 +251,7 @@ export function createStage(canvas) {
     if (dt > 0.03) slow += dt; else slow = Math.max(0, slow - dt * 0.5);
     if (slow > 3 && quality > 0 && !stage.lockQuality) { quality--; slow = 0; resize(); }
   }
-  const stage = { renderer, scene, camera, sun, lens, cloudU, render, setTime, resize, get time() { return time; }, get quality() { return quality; }, set quality(q) { quality = q; resize(); }, lockQuality: false };
+  const stage = { renderer, scene, camera, sun, lens, cloudU, pit, render, setTime, resize, get time() { return time; }, get quality() { return quality; }, set quality(q) { quality = q; resize(); }, lockQuality: false };
   setTime('golden');
   return stage;
 }

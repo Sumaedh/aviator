@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR, AIR_GLSL, air } from './gfx.js';
 import { TERRAIN_GLSL, HOME, ENEMY_BASE, CARRIER, BRIDGE, FLATS, terrainHeight, fbm } from './terrain.js';
 
+const TOWN = { x: HOME.x + 1232, z: HOME.z + 476, nx: 11, nz: 20, px: 62, pz: 72 }; // the harbour town beside the home base: a grid of streets, one building to a block
 // ---------------------------------------------------------------- terrain: nested grids, heights computed in the vertex shader
 const N = 128, CELLS = [12, 48, 192, 768];
 function gridGeometry() { // (N+1)^2 grid in -N/2..N/2, plus a skirt hanging from the rim to hide seams between levels
@@ -30,22 +31,36 @@ function terrainMaterial(cell, centre, hole) {
     sh.fragmentShader = `uniform vec4 uHole; varying vec3 vWp; varying vec3 vWn;\n${TERRAIN_GLSL}\n${BASES_GLSL}\n` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vWp.x - uHole.x) < uHole.z && abs(vWp.z - uHole.y) < uHole.z) discard;         // a finer grid draws this part
-        vec3 nGeo = normalize(vWn); float slope = 1.0 - nGeo.y, h = vWp.y, dCam = distance(vWp, cameraPosition);
-        float nBig = tFbm(vWp.xz / 1100.0), nMid = tFbm(vWp.xz / 95.0), nFine = tNoise(vWp.xz / 6.0);
-        vec3 dA = tNoiseD(vWp.xz / 46.0), dB = tNoiseD(vWp.xz / 9.0);
-        vec3 grass = mix(vec3(0.105, 0.17, 0.05), vec3(0.24, 0.25, 0.09), nBig) * (0.8 + 0.4 * nFine);
-        vec3 forest = vec3(0.03, 0.075, 0.03) * (0.7 + 0.6 * dB.x);
-        vec3 rock = mix(vec3(0.13, 0.12, 0.115), vec3(0.34, 0.31, 0.27), nMid) * (0.75 + 0.5 * dB.x) * (0.86 + 0.14 * sin(h * 0.09 + nMid * 9.0)); // strata
+        vec3 nGeo = normalize(vWn); float slope = 1.0 - nGeo.y, h = vWp.y, dCam = distance(vWp, cameraPosition), nearK = 1.0 - smoothstep(350.0, 2200.0, dCam); // fine grain is dropped with distance, before it turns to shimmer
+        float nBig = tFbm(vWp.xz / 1100.0), nMid = tFbm(vWp.xz / 95.0), nFine = mix(0.5, tNoise(vWp.xz / 6.0), nearK), moist = tNoise(vWp.xz / 430.0 + 31.7) * 0.6 + nBig * 0.4;
+        vec3 dA = tNoiseD(vWp.xz / 46.0), dB = tNoiseD(vWp.xz / 9.0); dB.x = mix(0.5, dB.x, nearK);
+        // Ground cover: lush where it is wet and low, dry and brown toward the heights, never one flat green.
+        vec3 grass = mix(vec3(0.2, 0.17, 0.07), vec3(0.07, 0.12, 0.034), smoothstep(0.36, 0.6, moist));
+        grass = mix(grass, vec3(0.135, 0.112, 0.066), smoothstep(420.0, 1150.0, h + dA.x * 220.0)) * (0.72 + 0.56 * nFine);
+        vec3 forest = vec3(0.022, 0.052, 0.022) * (0.6 + 0.8 * dB.x);
+        vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
         vec3 sand = vec3(0.55, 0.49, 0.36) * (0.85 + 0.3 * nFine);
         float trees = smoothstep(0.42, 0.58, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h);
         vec3 col = mix(grass, forest, trees);
+        // Farmland on the low, level ground: fields of pasture, stubble, plough and crop, with hedges between them.
+        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees);
+        if (farm > 0.01) { vec2 fp = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z) / vec2(150.0, 95.0) + vec2(nBig, moist) * 3.0, fi = floor(fp), ff = fract(fp);
+          float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0);
+          vec3 crop = fr < 0.3 ? vec3(0.08, 0.135, 0.04) : fr < 0.55 ? vec3(0.23, 0.2, 0.085) : fr < 0.75 ? vec3(0.125, 0.092, 0.058) : vec3(0.055, 0.105, 0.042);
+          crop *= (0.88 + 0.12 * nearK * sin((fr > 0.5 ? ff.x * 150.0 : ff.y * 95.0) * 1.9)) * (0.85 + 0.3 * nFine);               // rows left by the plough
+          col = mix(col, mix(vec3(0.028, 0.055, 0.024), crop, smoothstep(2.0, 5.5, edge)), farm); }
         col = mix(sand, col, smoothstep(1.5, 8.0, h + nFine * 3.0));
         float cliff = smoothstep(0.2, 0.38, slope + (nMid - 0.5) * 0.14);
+        if (cliff > 0.01) rock *= 0.8 + 0.4 * mix(0.5, tNoise(vec2((vWp.x + vWp.z) * 0.045, h * 0.006)), 1.0 - smoothstep(900.0, 3200.0, dCam)); // streaks running down the face
         col = mix(col, rock, cliff);
         float snowLine = 1650.0 + nBig * 500.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6, 0.36, slope);
         col = mix(col, vec3(0.86, 0.89, 0.95), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
         float rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
+        vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
+        if (h > 2.5 && tq.x > -6.0 && tq.x < ${TOWN.nx * TOWN.px + 6}.0 && tq.y > -6.0 && tq.y < ${TOWN.nz * TOWN.pz + 6}.0) { vec2 gs = abs(fract(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0) + 0.5) - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0);
+          col = mix(mix(col, vec3(0.15, 0.14, 0.12), 0.75), vec3(0.05, 0.052, 0.056) * (0.8 + 0.4 * nFine), 1.0 - smoothstep(3.6, 4.6, min(gs.x, gs.y))); trees = 0.0; }
+        if (abs(tq.y) < 4.2 && tq.x < 0.0 && tq.x > -${TOWN.x - HOME.x - 420}.0) col = vec3(0.05, 0.052, 0.056) * (0.8 + 0.4 * nFine);  // the road to the airfield
         // Airfields: asphalt runway with painted markings, concrete apron with joints.
         for (int b = 0; b < 2; b++) {
           vec2 q = vWp.xz - BASES[b].xy; float L = BASES[b].z;
@@ -69,7 +84,7 @@ function terrainMaterial(cell, centre, hole) {
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(rough, 0.25, wet * 0.8);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = clamp(1.0 - dCam / 9000.0, 0.0, 1.0);
-        vec2 bump = dA.yz * (0.25 * cliff + 0.12 + 0.3 * trees) * clamp(1.0 - dCam / 20000.0, 0.0, 1.0) + dB.yz * 0.4 * near * (cliff + trees + 0.2);
+        vec2 bump = dA.yz * (0.25 * cliff + 0.12 + 0.3 * trees) * (1.0 - smoothstep(2500.0, 11000.0, dCam)) + dB.yz * 0.4 * near * nearK * (cliff + trees + 0.2);
         normal = normalize(mat3(viewMatrix) * normalize(nGeo - vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.7)));`);
   }, 'terrain');
 }
@@ -114,10 +129,10 @@ export function createSea(scene) {
         vec3 r = reflect(-v, n); r.y = abs(r.y);
         vec3 skyc = mix(uHaze, uZenith, pow(r.y, 0.55));
         float sd = max(dot(r, uSunDir), 0.0);
-        skyc += uSunCol * (pow(sd, mix(900.0, 70.0, farK)) * mix(40.0, 3.5, farK) + pow(sd, 90.0) * 0.9 * (1.0 - farK) + pow(sd, 12.0) * 0.14); // the sun's glitter path: sharp sparkles close by, a broad sheen far off
+        skyc += sunlit(vWp) * uSunCol * (pow(sd, mix(900.0, 70.0, farK)) * mix(40.0, 3.5, farK) + pow(sd, 90.0) * 0.9 * (1.0 - farK) + pow(sd, 12.0) * 0.14); // the sun's glitter path: sharp sparkles close by, a broad sheen far off
         float shallow = 1.0 - smoothstep(0.0, 30.0, vDepth);
-        float cs = cloudShadow(vWp); skyc *= 0.55 + 0.45 * cs;
-        vec3 light = uSunCol * max(uSunDir.y, 0.05) * cs + uZenith * 0.9;
+        float cs = cloudShadow(vWp), sl = sunlit(vWp); skyc *= 0.55 + 0.45 * cs;
+        vec3 light = uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9;
         vec3 body = mix(vec3(0.006, 0.028, 0.045), vec3(0.03, 0.2, 0.19), shallow) * light;
         body += vec3(0.0, 0.09, 0.07) * uSunCol * 0.3 * smoothstep(0.3, 1.0, crest + 0.5) * pow(max(dot(-v, uSunDir), 0.0), 3.0); // light through wave tops
         vec3 col = mix(body, skyc, fres);
@@ -210,11 +225,19 @@ function buildBridge() {
   return g;
 }
 function buildTown() { // a harbour town beside the home base, and a lighthouse on the bridge headland
-  const g = new THREE.Group(), geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), n = 220, inst = new THREE.InstancedMesh(geo, M(0xffffff, { roughness: 0.85 }), n), m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-  const rnd = i => { const v = Math.sin(i * 127.1) * 43758.5453; return v - Math.floor(v); }, walls = [0xd9d2c2, 0xc9b9a0, 0xe6e1d6, 0xb9a48c, 0xa9b2b8, 0xd2c0a8];
-  for (let i = 0; i < n; i++) { const block = i % 44, bx = HOME.x + 1250 + (block % 11) * 62 + rnd(i) * 26, bz = HOME.z + 500 + Math.floor(block / 11) * 70 + rnd(i + 9) * 30 + Math.floor(i / 44) * 300, h = 6 + rnd(i + 3) ** 2 * 26, y = terrainHeight(bx, bz);
-    m.compose(new THREE.Vector3(bx, y - 1, bz), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd(i + 5) * 0.3), new THREE.Vector3(9 + rnd(i + 1) * 14, y > 2 ? h : 0, 9 + rnd(i + 2) * 14)); inst.setMatrixAt(i, m); inst.setColorAt(i, col.setHex(walls[i % walls.length]).multiplyScalar(0.75 + rnd(i + 7) * 0.3)); }
-  inst.castShadow = inst.receiveShadow = true; g.add(inst);
+  const g = new THREE.Group(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), rnd = i => { const v = Math.sin(i * 127.1) * 43758.5453; return v - Math.floor(v); }, walls = [0xd9d2c2, 0xc9b9a0, 0xe6e1d6, 0xb9a48c, 0xa9b2b8, 0xd2c0a8];
+  const paint = (geo, c) => { geo = geo.index ? geo.toNonIndexed() : geo; geo.deleteAttribute('uv'); const n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) col.set(c).toArray(a, i * 3); geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); geo.computeVertexNormals(); return geo; };
+  const roof = new THREE.BufferGeometry(), A = [-0.56, 1, -0.56], B = [0.56, 1, -0.56], C = [0, 1.5, -0.56], D = [-0.56, 1, 0.56], E = [0.56, 1, 0.56], F = [0, 1.5, 0.56]; roof.setAttribute('position', new THREE.Float32BufferAttribute([A, C, B, D, E, F, A, D, F, A, F, C, B, C, F, B, F, E].flat(), 3)); // two slopes and two gables
+  const cube = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    vec3 wn = inverseTransformDirection(normal, viewMatrix);                                                   // windows, set out in world measure so every building has them the same size
+    if (abs(wn.y) < 0.4) { float u = dot(vFogWorld.xz, vec2(-wn.z, wn.x)) / 3.3, v = vFogWorld.y / 3.0, win = step(0.24, fract(u)) * step(fract(u), 0.76) * step(0.34, fract(v)) * step(fract(v), 0.82);
+      float lamp = step(0.78, fract(sin(dot(floor(vec2(u, v)), vec2(12.9898, 78.233))) * 43758.5453)) * clamp(1.4 - uSunCol.g * 1.1, 0.0, 1.0);     // some windows are lit once the sun is low
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.05, 0.065), win * 0.9); roughnessFactor = mix(roughnessFactor, 0.15, win); totalEmissiveRadiance += vec3(1.0, 0.72, 0.36) * win * lamp * 1.6; }`); }, 'town');
+  const kinds = [new THREE.InstancedMesh(mergeGeometries([paint(cube, 0xffffff), paint(roof, 0x7a4a3a)]), mat, TOWN.nx * TOWN.nz), new THREE.InstancedMesh(paint(cube, 0xffffff), mat, TOWN.nx * TOWN.nz)], count = [0, 0];
+  for (let c = 0; c < TOWN.nx; c++) for (let r = 0; r < TOWN.nz; r++) { const i = c * TOWN.nz + r, x = TOWN.x + (c + 0.5) * TOWN.px + (rnd(i) - 0.5) * 16, z = TOWN.z + (r + 0.5) * TOWN.pz + (rnd(i + 9) - 0.5) * 20, y = terrainHeight(x, z); if (y < 2.5) continue;
+    const tall = rnd(i + 3) > 0.82, k = tall ? 1 : 0, h = tall ? 14 + rnd(i + 4) * 18 : 5.5 + rnd(i + 4) * 5;
+    m.compose(new THREE.Vector3(x, y - 1, z), q.setFromAxisAngle(up, rnd(i + 5) < 0.5 ? 0 : Math.PI / 2), new THREE.Vector3(10 + rnd(i + 1) * 13, h + 1, 10 + rnd(i + 2) * 13)); kinds[k].setMatrixAt(count[k], m); kinds[k].setColorAt(count[k]++, col.setHex(walls[i % walls.length]).multiplyScalar(0.75 + rnd(i + 7) * 0.3)); }
+  kinds.forEach((inst, k) => { inst.count = count[k]; inst.castShadow = inst.receiveShadow = true; g.add(inst); });
   const lx = BRIDGE.bx + 950, lz = BRIDGE.z + 250, ly = terrainHeight(lx, lz), lh = new THREE.Group(); lh.position.set(lx, ly, lz);
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 8, 5), fog: false })); lamp.position.y = 39; lamp.name = 'lamp';
   lh.add(cyl(4.2, 36, MATS.white, 0, 0, 0, 14, 2.6), cyl(4.3, 5, MATS.red, 0, 12, 0, 14, 3.9), cyl(3.4, 4, MATS.glass, 0, 36, 0, 10), cyl(3.8, 1.6, MATS.red, 0, 40, 0, 10, 0.3), box(9, 6, 12, MATS.white, 9, 0, 0), lamp); g.add(lh);
@@ -223,9 +246,10 @@ function buildTown() { // a harbour town beside the home base, and a lighthouse 
 // Trees near the camera: placed by the same forest pattern the terrain shader paints, a few map cells per frame.
 function createTrees(scene) {
   const CELL = 160, R = 6, STEP = 15, MAX = 20000, parts = [], green = new THREE.Color(), tint = (geo, a, b) => { const p = geo.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) green.set(a).lerp(new THREE.Color(b), p.getY(i) / 11).toArray(c, i * 3); geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); return geo.toNonIndexed(); };
-  parts.push(tint(new THREE.CylinderGeometry(0.25, 0.4, 3, 5).translate(0, 1.5, 0), 0x2a1e14, 0x2a1e14), tint(new THREE.ConeGeometry(3.1, 6.5, 7).translate(0, 5, 0), 0x0b1f0d, 0x1d4020), tint(new THREE.ConeGeometry(2.1, 5.5, 7).translate(0, 8.6, 0), 0x12301a, 0x2c5a2a));
+  parts.push(tint(new THREE.CylinderGeometry(0.22, 0.4, 3, 5).translate(0, 1.5, 0), 0x2a1e14, 0x2a1e14), tint(new THREE.ConeGeometry(3.2, 5.5, 8).translate(0, 4.6, 0), 0x081708, 0x16321a), tint(new THREE.ConeGeometry(2.4, 5, 8).translate(0, 7.6, 0), 0x0c200f, 0x1d4020), tint(new THREE.ConeGeometry(1.4, 4.4, 7).translate(0, 10.6, 0), 0x12301a, 0x27502a)); // a fir: three tiers, darkest low down
   const mat = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
- transformed *= 1.0 - smoothstep(${(CELL * R * 0.7).toFixed(1)}, ${(CELL * R * 0.98).toFixed(1)}, distance(instanceMatrix[3].xyz, cameraPosition)); // shrink into the distance instead of popping`); }, 'trees');
+ transformed *= 1.0 - smoothstep(${(CELL * R * 0.7).toFixed(1)}, ${(CELL * R * 0.98).toFixed(1)}, distance(instanceMatrix[3].xyz, cameraPosition)); // shrink into the distance instead of popping
+ vColor.rgb *= 0.6 + 0.8 * fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);                     // no two trees the same green`); }, 'trees');
   const mesh = new THREE.InstancedMesh(mergeGeometries(parts), mat, MAX); mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = true; scene.add(mesh);
   const cells = new Map(), queue = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), yAxis = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3(), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const hash = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
@@ -233,10 +257,10 @@ function createTrees(scene) {
     const out = [];
     for (let i = 0; i < CELL / STEP; i++) for (let j = 0; j < CELL / STEP; j++) {
       const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, h = terrainHeight(x, z);
-      if (h < 9 || h > 1450 || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300)) continue;
+      if (h < 9 || h > 1450 || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || (x > TOWN.x - 40 && x < TOWN.x + TOWN.nx * TOWN.px + 40 && z > TOWN.z - 40 && z < TOWN.z + TOWN.nz * TOWN.pz + 40)) continue;
       const forest = sm(0.42, 0.58, fbm(x / 95, z / 95) * 0.6 + fbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz)) continue;
       if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > 5) continue; // too steep: rock
-      const s = 0.8 + hash(x, z) * 0.9; m.compose(v.set(x, h - 0.4, z), q.setFromAxisAngle(yAxis, hash(z, x) * 6.28), sc.set(s, s * (0.9 + hash(x + 1, z) * 0.5), s)); out.push(...m.elements);
+      const s = 0.7 + hash(x, z) * 1.1; m.compose(v.set(x, h - 0.4, z), q.setFromAxisAngle(yAxis, hash(z, x) * 6.28), sc.set(s, s * (0.9 + hash(x + 1, z) * 0.5), s)); out.push(...m.elements);
     }
     return new Float32Array(out);
   }

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { createStage } from './gfx.js';
 import { createWorld, buildGroundUnit, burnOut } from './world.js';
-import { buildAircraft, animateAircraft, buildCockpit, SCHEMES } from './models.js';
+import { buildAircraft, animateAircraft, SCHEMES } from './models.js';
 import { createFx } from './fx.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
@@ -28,12 +28,12 @@ function applySettings() { if (params.has('quality')) { stage.quality = +params.
 const ui = { tab: save.seen ? 'campaign' : 'help', dev: '', event: 0, level: 0, sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], groundMeshes = new Map(), gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
-const cockpits = { jet: buildCockpit(true), prop: buildCockpit(false) }; scene.add(camera); camera.add(cockpits.jet, cockpits.prop);
+let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
 const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; hud.say(`${who}: ${text}`, color, 4); };
 stage.onThunder = () => audio.thunder();
 const aim = { yaw: 0, pitch: 0 }, aimDir = new THREE.Vector3(0, 0, -1), camDir = new THREE.Vector3(0, 0, -1), camUp = new THREE.Vector3(0, 1, 0);
-const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), rp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), rp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), q0 = new THREE.Quaternion();
 const level = () => ui.tab === 'campaign' ? EVENTS[ui.event].levels[ui.level] : ui.tab === 'online' ? SANDBOX.arena : SANDBOX[ui.sub];
 
 // ---------------------------------------------------------------- who is holding what: a mouse, a touchpad, thumbs on glass, keys, a gamepad
@@ -43,7 +43,7 @@ const scheme = () => save.controls === 'auto' ? (touchOn ? 'touch' : 'mouse') : 
 function showPad() { const s = scheme(), flying = mode === 'fly'; document.body.classList.toggle('flying', flying); $('pad').hidden = !(flying && (save.buttons === 'on' || (save.buttons === 'auto' && onScreen()))); $('stick').hidden = s !== 'touch'; $('ring').hidden = !(flying && s === 'pointer'); }
 
 // ---------------------------------------------------------------- scene contents for the current battle
-function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? save.scheme : 'standard')); objects.add(group); crafts.push({ ac, group }); }
+function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? save.scheme : 'standard'), ac === player); objects.add(group); crafts.push({ ac, group }); }
 function populate() {
   objects.clear(); crafts.length = 0; groundMeshes.clear(); gateMeshes.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac);
@@ -64,9 +64,9 @@ function fly(o = {}) {
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn, name: save.name || 'You' });
   player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;
   stage.setTime(ui.tab === 'free' ? ui.time : def.time); populate();
-  player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
+  player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
-  hud.say(def.title.toUpperCase(), '#ffb238', 6); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
+  hud.say(def.title.toUpperCase(), '#ffb238', 6); if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
 }
 function toMenu() { leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
 
@@ -165,7 +165,7 @@ function switches() { // key and button presses that toggle something: handled o
     if (hit('KeyG') || tap(13)) { p.gearDown = !p.gearDown; audio.gear(); } if (hit('KeyF') || tap(12)) p.flapsDown = !p.flapsDown;
     if (hit('KeyR') || tap(5)) { const list = ['aam', 'rocket', 'bomb'].filter(k => p.spec.stores[k]); p.weapon = list[(list.indexOf(p.weapon) + 1) % list.length]; }
     if (hit('KeyT', 'Tab') || tap(3)) battle.cycleTarget(p, true);
-    if (hit('KeyC')) viewMode = viewMode === 'chase' ? 'cockpit' : 'chase';
+    if (hit('KeyC')) { save.view = viewMode = viewMode === 'chase' ? 'cockpit' : 'chase'; keep(); }   // the view you last flew in is the view the next flight starts in
   }
   if ((hit('KeyP', 'Escape') || tap(9)) && $('panel').hidden) pause(true);
   if (hit('KeyM')) hud.say(audio.toggle() ? 'SOUND OFF' : 'SOUND ON');
@@ -199,7 +199,7 @@ function events() {
   battle.events.length = 0;
 }
 function sync(alpha, dt) {
-  for (const { ac, group } of crafts) { group.visible = !(ac.crashed && !ac.alive) && !(ac === player && viewMode === 'cockpit' && mode === 'fly' && ac.alive); group.position.copy(ac.pos).addScaledVector(ac.vel, ac.alive || !ac.crashed ? alpha : 0); group.quaternion.copy(ac.quat); animateAircraft(group, ac, dt); }
+  for (const { ac, group } of crafts) { group.visible = !(ac.crashed && !ac.alive); group.position.copy(ac.pos).addScaledVector(ac.vel, ac.alive || !ac.crashed ? alpha : 0); group.quaternion.copy(ac.quat); animateAircraft(group, ac, dt); }
   for (const [g, m] of groundMeshes) { if (g.kind === 'truck' && g.alive) { m.position.copy(g.pos); m.position.y -= 2; m.rotation.y = -g.heading; } if (g.kind === 'aaa' && g.aim && g.alive) m.lookAt(g.aim.pos.x, m.position.y, g.aim.pos.z), m.rotateY(Math.PI); if (g.kind === 'radar' && g.alive) m.getObjectByName('dish').rotation.z += dt; }
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
@@ -209,7 +209,13 @@ function updateCamera(dt, alpha) {
   let fov = 58;
   if (mode === 'menu') { const ang = clock * 0.11 + 2.4; b.set(Math.sin(ang) * len * 1.75, len * (0.3 + 0.12 * Math.sin(clock * 0.07)), Math.cos(ang) * len * 1.75); camera.position.copy(rp).add(b.applyQuaternion(p.quat)); camera.up.copy(UP); camera.lookAt(rp); fov = 42; }
   else if (!p.alive) { camera.up.copy(UP); if (camera.position.distanceTo(rp) < 60) camera.position.addScaledVector(b.copy(camera.position).sub(rp).setY(0.4).normalize(), 20 * dt); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 6); camera.lookAt(rp); }
-  else if (viewMode === 'cockpit') { const eye = entry.group.userData.eye; camera.position.copy(b.copy(eye).setY(eye.y - clamp((p.g - 1) * 0.012, -0.03, 0.09)).multiplyScalar(p.spec.scale || 1).applyQuaternion(p.quat)).add(rp); camera.quaternion.copy(p.quat); camera.rotateZ(clamp(p.omega.z * 0.03, -0.08, 0.08)); fov = 76; } // the head sinks under g and lags the roll
+  else if (viewMode === 'cockpit') { // the pilot's head: it looks where the aircraft is being flown, leads the turn, sinks under g, and can lock onto the target
+    const eye = entry.group.userData.eye, watch = keys.has('KeyV') && p.target && p.target.alive, k = watch ? 1 : mouseAim ? 0.6 : 0;
+    (watch ? b.copy(p.target.pos).sub(rp).normalize() : b.copy(aimDir)).applyQuaternion(q0.copy(p.quat).invert());                                          // where to look, in the aircraft's own axes
+    const yaw = clamp(Math.atan2(-b.x, -b.z) * k, watch ? -2.5 : -1, watch ? 2.5 : 1) + clamp(p.omega.y * 0.25, -0.5, 0.5), pitch = clamp(Math.asin(clamp(b.y, -1, 1)) * k, -0.5, watch ? 1.35 : 0.8) + clamp(p.omega.x * 0.22, -0.15, 0.45);
+    headYaw += (yaw - headYaw) * ease(dt, 6); headPitch += (pitch - headPitch) * ease(dt, 6);
+    camera.position.copy(b.set(-Math.sin(headYaw) * 0.16, eye.y - clamp((p.g - 1) * 0.012, -0.03, 0.09), eye.z).multiplyScalar(p.spec.scale || 1).applyQuaternion(p.quat)).add(rp);
+    camera.quaternion.copy(p.quat); camera.rotateY(headYaw); camera.rotateX(headPitch); camera.rotateZ(clamp(p.omega.z * 0.03, -0.08, 0.08)); fov = 72; }
   else {
     const kc = slowmo > 0 && killCam, watch = kc || (keys.has('KeyV') && p.target && p.target.alive);
     if (watch) b.copy((kc || p.target).pos).sub(rp).normalize(); else if (mouseAim) b.copy(aimDir); else b.copy(a);
@@ -223,11 +229,12 @@ function updateCamera(dt, alpha) {
   }
   shake = Math.max(0, shake - dt * 2.2); const s = shake + (mode === 'fly' && p.alive ? clamp((speed - 150) / 900, 0, 0.12) * (p.agl < 150 ? 2 : 1) + p.ab * 0.05 + Math.max(0, p.g - 6) * 0.04 + (p.sep > 0.25 && !p.onGround ? 0.5 : 0) : 0); // the airframe shakes when the wing stalls
   if (s > 0) { camera.rotateX((Math.random() - 0.5) * 0.012 * s); camera.rotateY((Math.random() - 0.5) * 0.012 * s); camera.rotateZ((Math.random() - 0.5) * 0.02 * s); }
-  const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive; cockpits.jet.visible = inPit && !p.spec.power; cockpits.prop.visible = inPit && !!p.spec.power;
-  camera.fov += (fov - camera.fov) * ease(dt, 3); camera.near = viewMode === 'cockpit' && mode === 'fly' ? 1.2 : clamp(p.agl * 0.03, 2, 9); camera.updateProjectionMatrix();
+  const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive, P = entry?.group.userData; stage.pit.enabled = inPit;
+  if (P && !!P.inPit !== inPit) { P.inPit = inPit; entry.group.traverse(o => o.layers.set(inPit ? 1 : 0)); if (P.pilot) P.pilot.visible = !inPit; }                // from the cockpit, the aircraft is drawn in its own pass, without the pilot's head
+  camera.fov += (fov - camera.fov) * ease(dt, 3); camera.near = clamp(p.agl * 0.03, 2, 9); camera.updateProjectionMatrix();
   // The lens reacts: streaks at speed down low, grey-out under sustained g, red-out pushing over.
   const fly = mode === 'fly' && p.alive;
-  lens.uBlur.value += ((fly ? clamp((speed - 70) / 330, 0, 1) * (0.45 + 0.55 * clamp(1 - p.agl / 900, 0, 1)) : 0.1) - lens.uBlur.value) * ease(dt, 2);
+  lens.uBlur.value += ((fly ? clamp((speed - 70) / 330, 0, 1) * (0.3 + 0.4 * clamp(1 - p.agl / 900, 0, 1)) : 0.1) - lens.uBlur.value) * ease(dt, 2);
   gLoc = clamp(gLoc + (fly ? (p.g > 8 ? (p.g - 8) * 0.14 : -0.6) : -1) * dt, 0, 1); lens.uG.value = gLoc;
   lens.uRed.value += ((fly && p.g < -1.6 ? clamp((-p.g - 1.6) / 2, 0, 1) : 0) - lens.uRed.value) * ease(dt, 3); lens.uFlash.value = Math.max(0, lens.uFlash.value - dt * 2.5);
 }

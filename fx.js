@@ -3,34 +3,41 @@ import * as THREE from 'three';
 import { AIR, AIR_GLSL } from './gfx.js';
 import { terrainHeight } from './terrain.js';
 
-const VERT = `attribute vec3 aCol; attribute vec2 aSA; uniform float uScale; varying vec3 vCol; varying float vA; varying vec3 vWp;
-  void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vWp = position; vCol = aCol; vA = aSA.y; gl_Position = projectionMatrix * mv; gl_PointSize = min(aSA.x * uScale / max(1.0, -mv.z), 900.0); }`;
-const FRAG = lit => `varying vec3 vCol; varying float vA; varying vec3 vWp;\n${AIR_GLSL}
-  void main(){ float d = 1.0 - 2.0 * length(gl_PointCoord - 0.5); if (d <= 0.0) discard; float a = d * d * (3.0 - 2.0 * d) * vA;
-    ${lit ? 'vec3 c = applyAir(vCol * (uSunCol * 0.55 + uZenith * 1.3 + uHaze * 0.4), vWp); gl_FragColor = vec4(c, a);' : 'gl_FragColor = vec4(vCol * a, 1.0);'} }`;
+// Every particle is a lumpy puff, not a disc: its edge is eaten away by noise, more as it ages, and each has its own turn.
+// Smoke is lit like a ball by the sun and the sky. Fire cools as it ages: white-hot, yellow, orange, red, gone.
+const VERT = `attribute vec3 aCol; attribute vec4 aSA; uniform float uScale; uniform vec3 uSunDir; varying vec3 vCol, vWp, vSun, vP;
+  void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vWp = position; vCol = aCol; vP = aSA.yzw; vSun = mat3(viewMatrix) * uSunDir; gl_Position = projectionMatrix * mv; gl_PointSize = min(aSA.x * uScale / max(1.0, -mv.z), 900.0); }`;
+const FRAG = lit => `varying vec3 vCol, vWp, vSun, vP;\n${AIR_GLSL}
+  void main(){ vec2 p = gl_PointCoord * 2.0 - 1.0; p.y = -p.y; float r2 = dot(p, p); if (r2 > 1.0) discard;   // vP: opacity, a number of its own, life left (1 new, 0 gone)
+    float ang = vP.y * 6.283 + (1.0 - vP.z) * (vP.y - 0.5) * 2.5, cs = cos(ang), sn = sin(ang); vec2 uv = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) * 0.009 + vP.y * 7.3;
+    float n = texture2D(uNoise, uv).r * 0.62 + texture2D(uNoise, uv * 2.6 + 0.37).r * 0.38, body = (1.0 - r2) - (1.0 - n) * mix(0.5, 1.0, 1.0 - vP.z), a = smoothstep(0.0, 0.3, body) * vP.x;
+    ${lit ? `vec3 nrm = normalize(vec3(p, sqrt(1.0 - r2) + 0.25)); float sun = max(dot(nrm, normalize(vSun)) * 0.62 + 0.38, 0.0) * (0.55 + 0.45 * n);
+    gl_FragColor = vec4(applyAir(vCol * (uSunCol * sun * sunlit(vWp) + uZenith * 1.0 + uHaze * 0.3), vWp), a);`
+    : `float heat = vP.z * (0.5 + 0.5 * n) + body * 0.35; vec3 c = mix(vec3(1.0, 0.1, 0.01), mix(vec3(1.0, 0.42, 0.05), vec3(1.0, 0.86, 0.6), smoothstep(0.5, 0.95, heat)), smoothstep(0.12, 0.55, heat));
+    gl_FragColor = vec4(vCol * c * a * (0.35 + heat), 1.0);`} }`;
 class Particles {
   constructor(scene, max, additive, uScale) {
     this.max = max; this.i = 0;
-    this.p = new Float32Array(max * 3); this.v = new Float32Array(max * 3); this.col = new Float32Array(max * 3); this.sa = new Float32Array(max * 2);
+    this.p = new Float32Array(max * 3); this.v = new Float32Array(max * 3); this.col = new Float32Array(max * 3); this.sa = new Float32Array(max * 4);
     this.life = new Float32Array(max); this.span = new Float32Array(max).fill(1); this.size = new Float32Array(max); this.grow = new Float32Array(max); this.drag = new Float32Array(max); this.grav = new Float32Array(max); this.alpha = new Float32Array(max);
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', this.pa = new THREE.BufferAttribute(this.p, 3)); g.setAttribute('aCol', this.ca = new THREE.BufferAttribute(this.col, 3)); g.setAttribute('aSA', this.sat = new THREE.BufferAttribute(this.sa, 2));
+    g.setAttribute('position', this.pa = new THREE.BufferAttribute(this.p, 3)); g.setAttribute('aCol', this.ca = new THREE.BufferAttribute(this.col, 3)); g.setAttribute('aSA', this.sat = new THREE.BufferAttribute(this.sa, 4));
     const m = new THREE.ShaderMaterial({ uniforms: { ...AIR, uScale }, vertexShader: VERT, fragmentShader: FRAG(!additive), transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
     this.points = new THREE.Points(g, m); this.points.frustumCulled = false; this.points.renderOrder = additive ? 3 : 2; scene.add(this.points);
   }
   emit(x, y, z, vx, vy, vz, size, life, r, g, b, grow = 2, drag = 1, grav = 0, alpha = 1) {
     const i = this.i++ % this.max, o = i * 3;
     this.p[o] = x; this.p[o + 1] = y; this.p[o + 2] = z; this.v[o] = vx; this.v[o + 1] = vy; this.v[o + 2] = vz; this.col[o] = r; this.col[o + 1] = g; this.col[o + 2] = b;
-    this.life[i] = this.span[i] = life; this.size[i] = size; this.grow[i] = grow; this.drag[i] = drag; this.grav[i] = grav; this.alpha[i] = alpha;
+    this.life[i] = this.span[i] = life; this.sa[i * 4 + 2] = Math.random(); this.size[i] = size; this.grow[i] = grow; this.drag[i] = drag; this.grav[i] = grav; this.alpha[i] = alpha;
   }
   update(dt) {
     const { p, v, sa, life, span } = this;
     for (let i = 0; i < this.max; i++) {
-      if (life[i] <= 0) { sa[i * 2 + 1] = 0; continue; }
+      if (life[i] <= 0) { sa[i * 4 + 1] = 0; continue; }
       life[i] -= dt; const o = i * 3, a = Math.max(0, life[i] / span[i]), k = Math.max(0, 1 - this.drag[i] * dt);
       v[o] *= k; v[o + 1] = v[o + 1] * k - this.grav[i] * dt; v[o + 2] *= k;
       p[o] += v[o] * dt; p[o + 1] += v[o + 1] * dt; p[o + 2] += v[o + 2] * dt;
-      sa[i * 2] = this.size[i] * (1 + this.grow[i] * (1 - a)); sa[i * 2 + 1] = Math.min(1, a * 2.5) * Math.min(1, (1 - a) * 12) * this.alpha[i];
+      sa[i * 4] = this.size[i] * (1 + this.grow[i] * (1 - a)); sa[i * 4 + 1] = Math.min(1, a * 2.5) * Math.min(1, (1 - a) * 12) * this.alpha[i]; sa[i * 4 + 3] = a;
     }
     this.pa.needsUpdate = this.sat.needsUpdate = this.ca.needsUpdate = true;
   }
@@ -48,11 +55,12 @@ export function createFx(scene, camera, renderer) {
   rounds.material.onBeforeCompile = sh => Object.assign(sh.uniforms, AIR);
   const fires = []; // long-burning wrecks: { pos, until, size }
 
-  function explosion(pos, size, water) {
-    const n = Math.min(70, 14 + size * 1.5);
-    for (let i = 0; i < n; i++) { const s = size * (0.5 + Math.random()); fire.emit(pos.x + R(size * 0.2), pos.y + R(size * 0.2) + size * 0.2, pos.z + R(size * 0.2), R(s * 1.6), Math.abs(R(s * 1.6)), R(s * 1.6), size * (0.5 + Math.random() * 0.6), 0.35 + Math.random() * 0.6, 3.2, 1.5 + Math.random(), 0.35, 2.2, 2.5); }
-    for (let i = 0; i < n; i++) { const s = size * (0.4 + Math.random()), g = 0.03 + Math.random() * 0.07; smoke.emit(pos.x + R(size * 0.3), pos.y + R(size * 0.3) + size * 0.3, pos.z + R(size * 0.3), R(s), Math.abs(R(s)) + 2, R(s), size * (0.7 + Math.random() * 0.7), 2.5 + Math.random() * 4, g, g, g, 2.5, 1.2, -1.5, 0.85); }
-    for (let i = 0; i < 16; i++) fire.emit(pos.x, pos.y, pos.z, R(size * 5), Math.abs(R(size * 5)), R(size * 5), 0.9, 0.6 + Math.random() * 0.9, 4, 2.4, 0.8, 0, 0.6, 14); // sparks
+  function explosion(pos, size, water) { // a flash, a fireball that boils and cools, smoke rising out of it, burning fragments thrown clear
+    const n = Math.min(60, 12 + size * 1.5);
+    fire.emit(pos.x, pos.y + size * 0.2, pos.z, 0, 0, 0, size * 5, 0.11, 7, 6, 4.5, 0.6, 0);
+    for (let i = 0; i < n; i++) { const s = size * (0.4 + Math.random()); fire.emit(pos.x + R(size * 0.25), pos.y + R(size * 0.25) + size * 0.25, pos.z + R(size * 0.25), R(s * 1.4), Math.abs(R(s * 1.4)) + s * 0.3, R(s * 1.4), size * (0.7 + Math.random() * 0.8), 0.5 + Math.random() * 0.9, 3.4, 2.6, 1.6, 1.8, 2.2, -1); }
+    for (let i = 0; i < n; i++) { const s = size * (0.3 + Math.random() * 0.9), g = 0.025 + Math.random() * 0.06; smoke.emit(pos.x + R(size * 0.35), pos.y + R(size * 0.3) + size * 0.3, pos.z + R(size * 0.35), R(s), Math.abs(R(s)) + 2.5, R(s), size * (0.8 + Math.random() * 0.9), 3 + Math.random() * 5, g, g, g * 0.95, 2.6, 1.1, -1.6, 0.9); }
+    for (let i = 0; i < 26; i++) fire.emit(pos.x, pos.y, pos.z, R(size * 5.5), Math.abs(R(size * 5.5)), R(size * 5.5), 0.5 + Math.random() * 0.9, 0.7 + Math.random() * 1.3, 4, 3, 1.6, 0, 0.5, 15);
     if (water) for (let i = 0; i < 40; i++) smoke.emit(pos.x + R(size * 0.4), 1, pos.z + R(size * 0.4), R(size * 0.5), size * (0.8 + Math.random() * 2), R(size * 0.5), size * 0.5, 1.5 + Math.random() * 1.5, 0.9, 0.93, 0.95, 2, 0.8, 16, 0.8);
   }
   function update(dt, battle, crafts) {
