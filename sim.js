@@ -1,161 +1,331 @@
-// Flight model. One Aircraft class flies every plane in the game, player or AI, from the same stick inputs.
-// Body axes: forward -z, up +y, right +x. SI units throughout.
+// Flight physics. Every aircraft, player or AI, is a rigid body with six degrees of freedom.
+// Each wing half, tail half and fin is its own lifting surface that meets its own airflow (body velocity plus rotation),
+// so roll damping, adverse yaw, wing drop at the stall, spins and tail stalls come out of the geometry instead of being scripted.
+// Body axes: nose -z, up +y, right wing +x. SI units. The coefficients sit in the range of real aircraft of each class;
+// the designs themselves are made up, so none of this is data for a specific real aircraft.
 import { Vector3, Quaternion, Euler } from 'three';
 
-export const G = 9.81;
-export const airDensity = y => 1.225 * Math.exp(-Math.max(0, y) / 8500);
-export const soundSpeed = y => 340 - 0.0041 * Math.min(Math.max(y, 0), 11000);
+export const G = 9.81, KT = 1.94384, FT = 3.28084;
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-export const KT = 1.94384, FT = 3.28084;
+const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-// Numbers are in the range of real aircraft of each class; the designs themselves are made up.
+// International Standard Atmosphere: temperature falls 6.5 K per km up to 11 km, then holds.
+const ISA = { T: 288.15, p: 101325, rho: 1.225, a: 340.3 };
+export function atmosphere(h, out = ISA) {
+  h = clamp(h, -500, 30000);
+  const T = h < 11000 ? 288.15 - 0.0065 * h : 216.65, p = h < 11000 ? 101325 * Math.pow(T / 288.15, 5.25588) : 22632.06 * Math.exp(-(h - 11000) / 6341.62);
+  out.T = T; out.p = p; out.rho = p / (287.053 * T); out.a = Math.sqrt(401.874 * T); return out;
+}
+export const airDensity = y => atmosphere(y).rho, soundSpeed = y => atmosphere(y).a;
+
+// Lift of a surface against its angle of attack x: a straight line while the flow is attached, a flat plate once it
+// has separated, and a smooth stall between the two. `sharp` sets how suddenly it lets go.
+const LC = { cl: 0, sep: 0 };
+function liftCurve(x, a, a0, sharp) {
+  const e1 = Math.exp(-sharp * (x - a0)), e2 = Math.exp(sharp * (x + a0)), sep = (1 + e1 + e2) / ((1 + e1) * (1 + e2)), sn = Math.sin(x);
+  LC.cl = (1 - sep) * a * x + sep * 2 * Math.sign(x) * sn * sn * Math.cos(x); LC.sep = sep; return LC;
+}
+
+const machLift = (M, jet) => 1 + 0.2 * ss(0.5, 0.93, M) - (jet ? 0.48 : 0.3) * ss(1.0, 2.0, M); // lift slope rises toward Mach 1, then falls
+
+// ---------------------------------------------------------------- aircraft definitions
+// wing/tail/fin: a = lift slope per radian, a0 = where the flow lets go, z = distance of its lift centre behind the centre of gravity.
+function design(o) {
+  const s = { scale: 1, payload: 0, hp: 100, flares: 0, ...o }, k = s.scale;
+  s.jet = !s.power; s.fbw = s.jet;
+  s.c = s.S / s.b * (s.jet ? 1.2 : 1.05);                                    // mean aerodynamic chord
+  s.K = 1 / (Math.PI * s.e * s.b * s.b / s.S);                               // induced drag factor
+  s.kx2 = (s.b * (s.jet ? 0.23 : 0.25) / 2) ** 2; s.ky2 = (s.L * 0.38 / 2) ** 2; s.kz2 = ((s.b + s.L) / 2 * (s.jet ? 0.52 : 0.39) / 2) ** 2; // radii of gyration squared: roll, pitch, yaw
+  const W = s.wing, T = s.tail, F = s.fin, half = s.b / 2, sw = W.sweep || 0, P = [];
+  for (const side of [1, -1]) {
+    P.push({ wing: 1, x: side * (0.24 * half + 0.35 * k), y: W.y, z: W.z - sw, area: s.S * 0.27, a: W.a, a0: W.a0, sharp: W.sharp, zero: W.aL0 - W.inc, dih: side * W.dih, k: s.K, flap: 0.14, ail: 0, wash: s.power ? 0.25 : 0 });
+    P.push({ wing: 1, x: side * 0.7 * half, y: W.y + 0.46 * half * W.dih, z: W.z + sw * 1.17, area: s.S * 0.23, a: W.a, a0: W.a0 * (W.tip || 1), sharp: W.sharp, zero: W.aL0 - W.inc, dih: side * W.dih, k: s.K, flap: 0, ail: side * W.tauAil, wash: 0 });
+    P.push({ tail: 1, x: side * T.span * 0.25, y: T.y, z: T.z, area: T.area / 2, a: T.a, a0: T.a0, sharp: T.sharp, zero: 0, dih: 0, k: 0.13, flap: 0, ail: side * (T.taileron || 0), elev: T.tau, wash: s.power ? 0.85 : 0 });
+  }
+  if (s.strake) P.push({ x: 0, y: 0, z: s.strake.z, area: s.strake.area, a: s.strake.a, a0: s.strake.a0, sharp: s.strake.sharp, zero: 0, dih: 0, k: 0.35, flap: 0, ail: 0, wash: 0 });
+  P.push({ vert: 1, x: 0, y: F.y, z: F.z, area: F.area, a: F.a, a0: F.a0, sharp: F.sharp, rud: F.tau, k: 0.16, wash: s.power ? 0.85 : 0 });
+  s.surfaces = P;
+  s.ailPower = P.reduce((t, p) => t + (p.ail ? Math.abs(p.ail) * p.area * p.a * Math.abs(p.x) : 0), 0);                 // roll moment per radian of aileron, per unit dynamic pressure
+  s.claTot = (s.S * W.a + (s.strake ? s.strake.area * s.strake.a : 0) + T.area * T.a * (1 - T.eps)) / s.S;                // whole-aircraft lift slope
+  s.aZero = W.aL0 - W.inc;                                                                                                // body angle of attack at which the wing makes no lift
+  let clMax = 0; for (let x = 0; x < 1; x += 0.005) { const cl = liftCurve(x - s.aZero, W.a, W.a0, W.sharp).cl + (s.strake ? s.strake.area / s.S * liftCurve(x, s.strake.a, s.strake.a0, s.strake.sharp).cl : 0); if (cl > clMax) { clMax = cl; s.alphaStall = x; } }
+  s.clMax = clMax; s.aLimit ??= s.alphaStall * 0.82; s.mass = s.empty + s.payload + s.fuelMax * 0.8;
+  s.vStall = Math.sqrt(2 * s.mass * G / (1.225 * s.S * clMax));
+  s.sideArea = 0.55 * s.L * s.fus[0]; s.planArea = 0.6 * s.L * s.fus[1]; s.sideZ = 0.07 * s.L; s.planZ = 0.05 * s.L; s.couple = (s.kz2 - s.kx2) / s.ky2;
+  if (s.power) { s.discArea = Math.PI * s.prop.d * s.prop.d / 4; s.rhoCrit = atmosphere(s.critAlt).rho; }
+  // Landing gear: three legs on springs. Each spring is sized to sag 16 cm under its share of the weight.
+  const g = s.gear, aux = g.nose || g.tail, mz = g.main[2], auxN = s.mass * G * mz / (mz - aux[1]), mainN = (s.mass * G - auxN) / 2, sag = s.jet ? 0.16 : 0.11; s.stop = sag * 2.1;
+  const leg = (x, y, z, N, steer, brake) => ({ x, y, z, k: N / sag, d: 1.1 * Math.sqrt(N / sag * N / G), steer, brake });
+  s.wheels = [leg(0, aux[0], aux[1], auxN, g.nose ? 1 : -1, 0), leg(g.main[0], g.main[1], mz, mainN, 0, 1), leg(-g.main[0], g.main[1], mz, mainN, 0, 1)];
+  s.groundPitch = (aux[0] - g.main[1]) / (aux[1] - mz);                      // how it sits on its wheels: tail-draggers sit nose-high
+  s.restY = -sag - g.main[1] * Math.cos(s.groundPitch) + mz * Math.sin(s.groundPitch); s.gearH = s.restY;
+  s.contacts = [{ n: 'nose first', x: 0, y: -0.25 * k, z: -s.L / 2, hard: 1 }, { n: 'tail strike', x: 0, y: (s.jet ? -0.35 : 0.1) * k, z: s.L / 2 }, { n: 'belly', x: 0, y: -0.85 * k, z: 0 },
+    { n: 'wing strike', x: half, y: W.y + half * W.dih, z: W.z + 2 * sw, hard: 1 }, { n: 'wing strike', x: -half, y: W.y + half * W.dih, z: W.z + 2 * sw, hard: 1 }];
+  if (s.power) s.contacts.push({ n: 'prop strike', x: 0, y: -0.42 * s.prop.d, z: -s.L / 2 + 0.6 * k, hard: 1 });
+  s.tailAngle = Math.atan((s.contacts[1].y - g.main[1] - sag) / (s.contacts[1].z - mz));                                    // nose-up angle at which the tail touches the runway
+  s.trimA = s.power && !s.multi ? s.power * 0.7 / s.prop.omega / (0.5 * 1.225 * 120 * 120 * s.ailPower) : 0;                // aileron rigged at the factory to cancel engine torque at cruise
+  return s;
+}
+const JET_LIGHT = { name: 'F-71 Peregrine', role: 'Light fighter', era: 'jet', model: 'peregrine', empty: 8900, fuelMax: 3100, payload: 650, S: 28, b: 9.8, L: 15, e: 0.8, cd0: 0.0195,
+  wing: { a: 3.45, a0: 0.56, sharp: 13, aL0: -0.005, inc: 0, y: 0, z: 0.15, sweep: 0.5, dih: 0.03, tauAil: 0.3, ailMax: 0.37 }, strake: { area: 6, a: 1.5, a0: 0.62, sharp: 10, z: -3.2 },
+  tail: { area: 6.3, span: 5.6, a: 3.0, a0: 0.6, sharp: 10, y: 0, z: 4.7, tau: 1, max: 0.44, rate: 1.05, eps: 0.42, taileron: 0.25 }, fin: { area: 5.2, a: 2.7, a0: 0.45, sharp: 13, y: 1.5, z: 4.3, tau: 0.5, max: 0.52 },
+  tAb: 128e3, gMax: 9, aLimit: 0.42, pMax: 4.7, tauRoll: 0.14, wn: 5.5, gear: { nose: [-1.9, -4.4], main: [1.2, -1.85, 0.7] }, gearLimit: 5.8, sinkLimit: 5, fus: [1.6, 1.3], radius: 7, hp: 100,
+  gun: { rate: 60, speed: 1030, dmg: 7, ammo: 510, spread: 0.004, ports: [[0.9, 0.3, -3]] }, stores: { aam: 4, rocket: 14, bomb: 2 }, flares: 30 };
+const JET_HEAVY = { name: 'F-77 Condor', role: 'Heavy fighter', era: 'jet', model: 'condor', empty: 14300, fuelMax: 6100, payload: 900, S: 54, b: 13.2, L: 19.3, e: 0.8, cd0: 0.0205,
+  wing: { a: 3.35, a0: 0.6, sharp: 12, aL0: -0.005, inc: 0, y: 0, z: 0.25, sweep: 0.7, dih: 0.02, tauAil: 0.28, ailMax: 0.37 }, strake: { area: 11, a: 1.5, a0: 0.64, sharp: 10, z: -4.2 },
+  tail: { area: 11, span: 8.6, a: 3.0, a0: 0.6, sharp: 10, y: 0, z: 6.0, tau: 1, max: 0.44, rate: 1.05, eps: 0.42, taileron: 0.25 }, fin: { area: 10, a: 2.6, a0: 0.45, sharp: 13, y: 1.7, z: 5.0, tau: 0.5, max: 0.52 },
+  tAb: 250e3, gMax: 8.5, aLimit: 0.44, pMax: 3.7, tauRoll: 0.18, wn: 4.6, gear: { nose: [-2.35, -6.2], main: [1.6, -2.3, 0.8] }, gearLimit: 5.8, sinkLimit: 5, fus: [1.9, 3.2], radius: 9.5, hp: 140,
+  gun: { rate: 28, speed: 880, dmg: 15, ammo: 300, spread: 0.004, ports: [[1.3, 0.5, -4]] }, stores: { aam: 6, rocket: 28, bomb: 4 }, flares: 48 };
+const PROP_LIGHT = { name: 'P-9 Swift', role: 'Turn fighter', era: 'prop', model: 'swift', empty: 2350, fuelMax: 300, payload: 460, S: 22.5, b: 11.2, L: 9.4, e: 0.85, cd0: 0.0215,
+  wing: { a: 4.45, a0: 0.45, sharp: 15, tip: 1.14, aL0: -0.035, inc: 0.03, y: -0.45, z: -0.17, dih: 0.09, tauAil: 0.3, ailMax: 0.31 },
+  tail: { area: 3.1, span: 3.3, a: 3.6, a0: 0.42, sharp: 30, y: 0.3, z: 5.0, tau: 0.55, max: 0.44, rate: 2.2, eps: 0.38 }, fin: { area: 1.9, a: 2.8, a0: 0.4, sharp: 30, y: 0.75, z: 5.3, tau: 0.6, max: 0.5 },
+  power: 1150e3, prop: { d: 3.27, omega: 131, inertia: 28 }, critAlt: 5500, eta: 0.82, gMax: 7.5, pMax: 2.3, tauRoll: 0.22, wn: 4.2, qStick: 9000,
+  gear: { tail: [-0.5, 4.9], main: [1.3, -1.75, -0.75] }, gearLimit: 4.6, sinkLimit: 4, fus: [1.3, 0.95], radius: 5.5, hp: 100,
+  gun: { rate: 70, speed: 760, dmg: 3.2, ammo: 2400, spread: 0.006, ports: [[2.1, -0.2, -1], [-2.1, -0.2, -1], [2.6, -0.2, -1], [-2.6, -0.2, -1]] }, stores: { aam: 0, rocket: 6, bomb: 1 }, flares: 0 };
+const PROP_HEAVY = { name: 'P-14 Marlin', role: 'Heavy fighter-bomber', era: 'prop', model: 'marlin', empty: 3900, fuelMax: 700, payload: 640, S: 27.5, b: 12.4, L: 10.4, e: 0.82, cd0: 0.0205,
+  wing: { a: 4.4, a0: 0.44, sharp: 15, tip: 1.14, aL0: -0.035, inc: 0.03, y: -0.5, z: -0.2, dih: 0.08, tauAil: 0.33, ailMax: 0.31 },
+  tail: { area: 4.4, span: 4.0, a: 3.6, a0: 0.42, sharp: 30, y: 0.3, z: 5.5, tau: 0.55, max: 0.44, rate: 2.2, eps: 0.38 }, fin: { area: 2.5, a: 2.8, a0: 0.4, sharp: 30, y: 0.8, z: 5.8, tau: 0.6, max: 0.5 },
+  power: 1750e3, prop: { d: 3.7, omega: 126, inertia: 45 }, critAlt: 6500, eta: 0.82, gMax: 7.5, pMax: 2.8, tauRoll: 0.2, wn: 3.8, qStick: 10500,
+  gear: { tail: [-0.7, 5.4], main: [1.9, -2.05, -0.8] }, gearLimit: 4.6, sinkLimit: 4, fus: [1.5, 1.35], radius: 6, hp: 135,
+  gun: { rate: 40, speed: 850, dmg: 8.5, ammo: 720, spread: 0.005, ports: [[2.2, -0.2, -1], [-2.2, -0.2, -1]] }, stores: { aam: 0, rocket: 10, bomb: 2 }, flares: 0 };
+// Bombers reuse a fighter's layout at a larger size, with gentler handling.
+function enlarge(base, k, o) {
+  const A = o.S / base.S, part = (p, extra = {}) => ({ ...p, ...(p.area ? { area: p.area * A } : {}), ...(p.span ? { span: p.span * k } : {}), y: (p.y || 0) * k, z: p.z * k, ...extra });
+  const g = base.gear, aux = g.nose ? 'nose' : 'tail';
+  return { ...base, ...o, scale: k, b: base.b * k, L: base.L * k, wing: part(base.wing, { sweep: (base.wing.sweep || 0) * k }), tail: part(base.tail), fin: part(base.fin), strake: base.strake ? part(base.strake) : undefined,
+    gear: { [aux]: g[aux].map(v => v * k), main: g.main.map(v => v * k) }, fus: base.fus.map(v => v * k), prop: base.prop ? { ...base.prop, d: base.prop.d * 2, inertia: 0 } : undefined, bomber: true, multi: true, stores: { aam: 0, rocket: 0, bomb: 0 } };
+}
 export const SPECS = {
-  peregrine: { name: 'KJ-7 Peregrine', role: 'Light fighter', era: 'jet', model: 'peregrine', mass: 9600, S: 28, cla: 3.9, alphaStall: 0.40, cd0: 0.020, k: 0.115,
-    tMil: 78e3, tAb: 128e3, gMax: 9, rollRate: 4.4, wn: 5.5, fbw: true, gearH: 1.9, groundPitch: 0, sinkLimit: 6.5, radius: 7, hp: 100,
-    gun: { rate: 60, speed: 1030, dmg: 7, ammo: 510, spread: 0.004, ports: [[0.9, 0.3, -3]] }, stores: { aam: 4, rocket: 14, bomb: 2 }, flares: 30 },
-  condor: { name: 'KJ-12 Condor', role: 'Heavy fighter', era: 'jet', model: 'condor', mass: 20500, S: 58, cla: 3.7, alphaStall: 0.44, cd0: 0.021, k: 0.11,
-    tMil: 150e3, tAb: 250e3, gMax: 8.5, rollRate: 3.4, wn: 4.6, fbw: true, gearH: 2.3, groundPitch: 0, sinkLimit: 6.5, radius: 9.5, hp: 140,
-    gun: { rate: 28, speed: 880, dmg: 15, ammo: 300, spread: 0.004, ports: [[1.3, 0.5, -4]] }, stores: { aam: 6, rocket: 28, bomb: 4 }, flares: 48 },
-  swift: { name: 'P-9 Swift', role: 'Turn fighter', era: 'prop', model: 'swift', mass: 3050, S: 22.5, cla: 4.7, alphaStall: 0.275, cd0: 0.0215, k: 0.062,
-    power: 1150e3, tStatic: 15e3, eta: 0.8, gMax: 7.5, rollRate: 1.9, wn: 4.2, fbw: false, gearH: 1.55, groundPitch: 0.2, sinkLimit: 5, radius: 5.5, hp: 100,
-    gun: { rate: 70, speed: 760, dmg: 3.2, ammo: 2400, spread: 0.006, ports: [[2.1, -0.2, -1], [-2.1, -0.2, -1], [2.6, -0.2, -1], [-2.6, -0.2, -1]] }, stores: { aam: 0, rocket: 6, bomb: 1 }, flares: 0 },
-  marlin: { name: 'P-14 Marlin', role: 'Heavy fighter-bomber', era: 'prop', model: 'marlin', mass: 4700, S: 27.5, cla: 4.5, alphaStall: 0.265, cd0: 0.0205, k: 0.068,
-    power: 1650e3, tStatic: 21e3, eta: 0.8, gMax: 7.5, rollRate: 2.5, wn: 3.8, fbw: false, gearH: 1.7, groundPitch: 0.2, sinkLimit: 5, radius: 6, hp: 135,
-    gun: { rate: 40, speed: 850, dmg: 8.5, ammo: 720, spread: 0.005, ports: [[2.2, -0.2, -1], [-2.2, -0.2, -1]] }, stores: { aam: 0, rocket: 10, bomb: 2 }, flares: 0 }
+  peregrine: design(JET_LIGHT), condor: design(JET_HEAVY), swift: design(PROP_LIGHT), marlin: design(PROP_HEAVY),
+  jetBomber: design(enlarge(JET_HEAVY, 1.9, { name: 'B-30 Albatross', role: 'Bomber', S: 165, empty: 40000, fuelMax: 20000, payload: 6000, tAb: 500e3, noAb: true, gMax: 3, aLimit: 0.3, pMax: 0.8, tauRoll: 0.5, wn: 2, radius: 17, hp: 330,
+    gun: { rate: 12, speed: 850, dmg: 5, ammo: 9999, spread: 0.02, ports: [[0, 0, 0]] }, flares: 20 })),
+  propBomber: design(enlarge(PROP_HEAVY, 2.1, { name: 'B-21 Pelican', role: 'Bomber', S: 125, empty: 15000, fuelMax: 4000, payload: 3000, power: 5200e3, gMax: 3, aLimit: 0.2, pMax: 0.6, tauRoll: 0.6, wn: 1.8, radius: 13, hp: 280,
+    gun: { rate: 10, speed: 760, dmg: 3, ammo: 9999, spread: 0.022, ports: [[0, 0, 0]] } }))
 };
-// Bombers reuse a fighter's shape at a larger size, with gentler flying.
-SPECS.jetBomber = { ...SPECS.condor, name: 'KB-30 Albatross', role: 'Bomber', bomber: true, scale: 1.9, mass: 62000, S: 165, tMil: 300e3, tAb: 300e3, gMax: 3, rollRate: 0.8, wn: 2, radius: 17, hp: 330,
-  gun: { rate: 12, speed: 850, dmg: 5, ammo: 9999, spread: 0.02, ports: [[0, 0, 0]] }, stores: { aam: 0, rocket: 0, bomb: 0 }, flares: 20 };
-SPECS.propBomber = { ...SPECS.marlin, name: 'B-21 Pelican', role: 'Bomber', bomber: true, scale: 2.1, mass: 21000, S: 125, power: 5200e3, tStatic: 70e3, gMax: 3, rollRate: 0.6, wn: 1.8, radius: 13, hp: 280,
-  gun: { rate: 10, speed: 760, dmg: 3, ammo: 9999, spread: 0.022, ports: [[0, 0, 0]] }, stores: { aam: 0, rocket: 0, bomb: 0 }, flares: 0 };
-for (const s of Object.values(SPECS)) s.vStall = Math.sqrt(2 * s.mass * G / (1.225 * s.S * s.cla * s.alphaStall));
 
-const fwd = new Vector3(), up = new Vector3(), right = new Vector3(), vhat = new Vector3(), ldir = new Vector3(), acc = new Vector3();
-const dq = new Quaternion(), qi = new Quaternion(), eul = new Euler(), d = new Vector3();
+const A = { T: 0, p: 0, rho: 0, a: 0 };
+const vb = new Vector3(), Fb = new Vector3(), Tb = new Vector3(), Fw = new Vector3(), Tw = new Vector3(), wind = new Vector3(), r = new Vector3(), ow = new Vector3(), tmp = new Vector3(), acc = new Vector3(), fwd = new Vector3(), right = new Vector3(), d = new Vector3();
+const dq = new Quaternion(), qi = new Quaternion(), eul = new Euler();
 
 export class Aircraft {
   constructor(spec, team) {
     this.spec = spec; this.team = team;
-    this.pos = new Vector3(); this.vel = new Vector3(); this.quat = new Quaternion(); this.omega = new Vector3();
-    this.input = { pitch: 0, roll: 0, yaw: 0, throttle: 0.8, brake: 0 };
-    this.stick = { pitch: 0, roll: 0, yaw: 0 };
+    this.pos = new Vector3(); this.vel = new Vector3(); this.quat = new Quaternion(); this.omega = new Vector3(); this.omegaDot = new Vector3();
+    this.input = { pitch: 0, roll: 0, yaw: 0, throttle: 0.8, brake: 0 }; this.stick = { pitch: 0, roll: 0, yaw: 0 };
+    this.assist = true;      // hands-off levelling, a stall limiter on propeller aircraft, help keeping straight on the runway
+    this.realistic = false;  // direct controls on propeller aircraft, fuel burns, the airframe breaks when over-stressed
     this.reset();
   }
   reset() {
     const s = this.spec;
-    Object.assign(this, { thr: 0.8, gearDown: false, gear: 0, flaps: 0, flapsDown: false, hp: s.hp, alive: true, onGround: false, alpha: 0, beta: 0, g: 1, ias: 0, mach: 0,
-      agl: 1000, ammo: s.gun.ammo, stores: { ...s.stores }, flares: s.flares, gunHeat: 0, airTime: 9, trapped: false, cat: false, crashed: null, touchdown: null, ab: 0 });
-    this.omega.set(0, 0, 0);
+    Object.assign(this, { thr: 0.8, ab: 0, thrust: 0, shaft: 0, washQ: 0, swirl: 0, gearDown: false, gear: 0, flaps: 0, flapsDown: false, hp: s.hp, alive: true, onGround: false, wow: 0, alpha: 0, beta: 0, alphaDot: 0, betaDot: 0, sep: 0,
+      g: 1, ias: 0, mach: 0, agl: 1000, ammo: s.gun.ammo, stores: { ...s.stores }, flares: s.flares, gunHeat: 0, airTime: 9, trapped: false, cat: false, crashed: null, crashWhy: null, touchdown: null,
+      de: 0, da: 0, dr: 0, trimE: 0, aBias: 0, holdPsi: 0, psiI: 0, steerAngle: 0, fuel: s.fuelMax * 0.8, mass: s.mass });
+    this.omega.set(0, 0, 0); this.omegaDot.set(0, 0, 0);
   }
+  // In the air: position, heading, speed along the flight path (pitch = climb angle). The nose is raised to the angle of attack that carries the weight.
   place(x, y, z, heading, speed, pitch = 0) {
-    this.pos.set(x, y, z);
-    this.quat.setFromEuler(eul.set(pitch, -heading, 0, 'YXZ'));
-    this.vel.set(0, 0, -speed).applyQuaternion(this.quat);
+    const s = this.spec; this.pos.set(x, y, z); this.quat.setFromEuler(eul.set(pitch, -heading, 0, 'YXZ')); this.vel.set(0, 0, -speed).applyQuaternion(this.quat);
+    this.omega.set(0, 0, 0); this.omegaDot.set(0, 0, 0); this.de = this.da = this.dr = this.trimE = 0; this.onGround = false; this.wow = 0; this.alpha = 0;
+    if (speed > 30) { atmosphere(y, A); this.alpha = clamp(this.mass * G / (0.5 * A.rho * speed * speed * s.S * s.claTot) + s.aZero, -0.05, s.alphaStall * 0.8); this.quat.setFromEuler(eul.set(pitch + this.alpha, -heading, 0, 'YXZ')); }
     return this;
+  }
+  // On its wheels at rest, engine idling.
+  park(x, groundY, z, heading) {
+    const s = this.spec; this.pos.set(x, groundY + s.restY, z); this.quat.setFromEuler(eul.set(s.groundPitch, -heading, 0, 'YXZ')); this.vel.set(0, 0, 0); this.omega.set(0, 0, 0); this.omegaDot.set(0, 0, 0);
+    this.de = this.da = this.dr = 0; this.gearDown = true; this.gear = 1; this.thr = 0; this.input.throttle = 0; this.onGround = true; this.wow = 1; this.airTime = 0; return this;
   }
   get heading() { fwd.set(0, 0, -1).applyQuaternion(this.quat); return (Math.atan2(fwd.x, -fwd.z) + Math.PI * 2) % (Math.PI * 2); }
   forward(out) { return out.set(0, 0, -1).applyQuaternion(this.quat); }
 
-  // env.surface(x, z) -> { h, kind } with kind runway | deck | ground | water
+  // env.surface(x, z) -> { h, kind } with kind runway | deck | ground | water; env.wind(pos, out) is optional.
   step(dt, env) {
-    const s = this.spec, q = this.quat, v = this.vel, inp = this.input;
     if (!this.alive) { // wreck: falls and tumbles until it hits
       if (this.crashed) return;
-      v.y -= G * dt; v.multiplyScalar(1 - 0.15 * dt); this.pos.addScaledVector(v, dt);
-      q.multiply(dq.setFromAxisAngle(d.set(0.3, 0.1, 0.94).normalize(), 2.2 * dt));
+      const v = this.vel; v.y -= G * dt; v.multiplyScalar(1 - 0.15 * dt); this.pos.addScaledVector(v, dt);
+      this.quat.multiply(dq.setFromAxisAngle(d.set(0.3, 0.1, 0.94).normalize(), 2.2 * dt));
       const sf = env.surface(this.pos.x, this.pos.z);
-      if (this.pos.y < sf.h + 1 && !this.crashed) { this.crashed = sf.kind; this.pos.y = sf.h + 1; v.set(0, 0, 0); }
+      if (this.pos.y < sf.h + 1) { this.crashed = sf.kind; this.pos.y = sf.h + 1; v.set(0, 0, 0); }
       return;
     }
-    fwd.set(0, 0, -1).applyQuaternion(q); up.set(0, 1, 0).applyQuaternion(q); right.set(1, 0, 0).applyQuaternion(q);
-    const V = v.length(), u = v.dot(fwd), w = v.dot(up), sd = v.dot(right);
-    const rho = airDensity(this.pos.y), qbar = 0.5 * rho * V * V, a0 = soundSpeed(this.pos.y);
-    const alpha = V > 2 ? Math.atan2(-w, u) : 0, beta = V > 2 ? Math.asin(clamp(sd / V, -1, 1)) : 0;
-    const alphaDot = (alpha - this.alpha) / dt, betaDot = (beta - this.beta) / dt;
-    this.alpha = alpha; this.beta = beta; this.mach = V / a0; this.ias = V * Math.sqrt(rho / 1.225);
-    const dmg = this.hp < s.hp * 0.3 ? 0.6 : this.hp < s.hp * 0.6 ? 0.85 : 1; // battle damage costs performance
-
-    // Controls move at a finite rate; gear and flaps take time.
-    const k = Math.min(1, 7 * dt);
-    this.stick.pitch += (clamp(inp.pitch, -1, 1) - this.stick.pitch) * k;
-    this.stick.roll += (clamp(inp.roll, -1, 1) - this.stick.roll) * k;
-    this.stick.yaw += (clamp(inp.yaw, -1, 1) - this.stick.yaw) * k;
-    this.thr += clamp(clamp(inp.throttle, 0, 1) - this.thr, -dt * (s.power ? 1.2 : 0.55), dt * (s.power ? 1.2 : 0.55));
-    this.gear = clamp(this.gear + (this.gearDown ? dt : -dt) / 2.5, 0, 1);
-    this.flaps = clamp(this.flaps + (this.flapsDown ? dt : -dt) / 2, 0, 1);
-
-    // Lift, drag, side force.
-    const as = s.alphaStall, ae = alpha + this.flaps * 0.1, over = Math.abs(ae) - as;
-    let CL = s.cla * ae, post = 0;
-    if (over > 0) { post = clamp(over / 0.3, 0, 1); const peak = Math.sign(ae) * s.cla * as; CL = peak * (1 - 0.35 * post) * (1 - post) + 0.9 * Math.sin(2 * ae) * post; }
-    const wave = clamp((this.mach - (s.power ? 0.68 : 0.9)) / 0.22, 0, 1);
-    const CD = s.cd0 * (1 + wave * (s.power ? 9 : 1.6)) + s.k * CL * CL + this.gear * 0.022 + this.flaps * 0.035 + (this.onGround ? 0 : inp.brake * 0.07) + post * 1.2 * Math.sin(ae) ** 2 + (1 - dmg) * 0.03;
-    acc.set(0, -G, 0);
-    if (V > 1) {
-      vhat.copy(v).divideScalar(V);
-      ldir.crossVectors(right, vhat).normalize();
-      const f = qbar * s.S / s.mass;
-      acc.addScaledVector(ldir, f * CL).addScaledVector(vhat, -f * CD).addScaledVector(right, -f * 0.9 * beta);
-    }
-    // Thrust.
-    let T;
-    if (s.power) T = Math.min(s.tStatic * this.thr, s.eta * s.power * this.thr * Math.pow(rho / 1.225, 0.8) / Math.max(V, 1));
-    else { this.ab = clamp((this.thr - 0.9) / 0.1, 0, 1); T = (s.tMil * Math.min(this.thr / 0.9, 1) + (s.tAb - s.tMil) * this.ab) * Math.pow(rho / 1.225, 0.75) * (1 + 0.25 * this.mach); }
-    acc.addScaledVector(fwd, T * dmg / s.mass);
-    this.g = (acc.dot(up) + G * up.y) / G;
-
-    // Pitch: the stick asks for an angle of attack; neutral stick holds the flight path. Jets have a limiter, props can be stalled.
-    const auth = clamp(qbar / (0.5 * 1.225 * (1.15 * s.vStall) ** 2), 0.04, 1);
-    const gPerRad = qbar * s.S * s.cla / (s.mass * G);
-    // Hands off, the aircraft holds 1 g and eases back toward level flight, so letting go of the stick is always safe.
-    const easeLevel = V > 20 ? clamp(-v.y / V * 1.5, -0.5, 0.6) * clamp(up.y, 0, 1) * (1 - Math.min(1, Math.abs(this.stick.pitch) * 3)) : 0;
-    const aTrim = clamp((up.y + easeLevel) / Math.max(gPerRad, 0.2), -0.03, as * 0.75) - this.flaps * 0.1;
-    const aMax = Math.min(s.fbw ? as * 0.93 : as * 1.14, s.gMax / Math.max(gPerRad, 0.01));
-    const aMin = -Math.min(as * 0.5, 3 / Math.max(gPerRad, 0.01));
-    const aCmd = this.stick.pitch >= 0 ? aTrim + this.stick.pitch * (aMax - aTrim) : aTrim + this.stick.pitch * (aTrim - aMin);
-    const o = this.omega, wn = s.wn;
-    o.x += ((wn * wn * (aCmd - alpha) - 1.5 * wn * alphaDot) * auth - 0.4 * o.x) * dt;
-    // Yaw: the fin points the nose into the airflow; rudder asks for a few degrees of slip.
-    o.y += ((-10 * (beta + this.stick.yaw * 0.14) - 4.5 * betaDot) * auth - 0.6 * o.y) * dt;
-    // Roll: rate command, weaker when slow, weak and unstable beyond the stall.
-    const stall = !s.fbw && over > 0 ? clamp(over / 0.08, 0, 1) : 0;
-    const rollCmd = -this.stick.roll * s.rollRate * Math.min(1, auth * 1.3) * (1 - 0.6 * stall) * dmg + 1.2 * beta + stall * Math.sign(beta + o.y * 0.2 + 1e-4) * 1.6;
-    o.z += (rollCmd - o.z) * Math.min(1, 6 * dt);
-
-    v.addScaledVector(acc, dt);
-    this.pos.addScaledVector(v, dt);
-    const om = o.length();
-    if (om > 1e-6) q.multiply(dq.setFromAxisAngle(d.copy(o).divideScalar(om), om * dt)).normalize();
-    this.ground(dt, env, fwd, V);
+    for (let i = 0; i < 2 && this.alive; i++) this.sub(dt / 2, env); // two physics steps per rules step keep the gear springs and fast rotations stable
+  }
+  sub(dt, env) {
+    const s = this.spec, q = this.quat, v = this.vel, o = this.omega, inp = this.input, st = this.stick;
+    atmosphere(this.pos.y, A);
+    qi.copy(q).invert();
+    if (env.wind) env.wind(this.pos, wind); else wind.set(0, 0, 0);
+    vb.copy(v).sub(wind).applyQuaternion(qi);                               // velocity through the air, in body axes
+    const V = vb.length(), qbar = 0.5 * A.rho * V * V;
+    this.ias = V * Math.sqrt(A.rho / 1.225);
+    const k = Math.min(1, 8 * dt);                                           // hands and levers take time to move
+    st.pitch += (clamp(inp.pitch, -1, 1) - st.pitch) * k; st.roll += (clamp(inp.roll, -1, 1) - st.roll) * k; st.yaw += (clamp(inp.yaw, -1, 1) - st.yaw) * k;
+    this.gear = clamp(this.gear + (this.gearDown ? dt : -dt) / 2.5, 0, 1); this.flaps = clamp(this.flaps + (this.flapsDown ? dt : -dt) / 2, 0, 1);
+    this.engine(dt, V);
+    this.controls(dt, V, qbar);
+    this.aero(dt, V, qbar);
+    Fw.set(0, 0, 0); Tw.set(0, 0, 0);
+    this.ground(dt, env, V);
+    if (!this.alive) return;
+    // Rigid-body dynamics: Euler's equations for rotation (with the inertial coupling between axes), Newton's for the rest.
+    const m = this.mass, Ix = m * s.ky2, Iy = m * s.kz2, Iz = m * s.kx2, od = this.omegaDot;
+    tmp.copy(Tw).applyQuaternion(qi).add(Tb);
+    od.set((tmp.x - (Iz - Iy) * o.y * o.z) / Ix, (tmp.y - (Ix - Iz) * o.z * o.x) / Iy, (tmp.z - (Iy - Ix) * o.x * o.y) / Iz);
+    this.g = (Fb.y + tmp.copy(Fw).applyQuaternion(qi).y) / (m * G);
+    acc.copy(Fb).applyQuaternion(q).add(Fw).divideScalar(m); acc.y -= G;
+    o.addScaledVector(od, dt);
+    const om = o.length(); if (om > 1e-7) q.multiply(dq.setFromAxisAngle(d.copy(o).divideScalar(om), om * dt)).normalize();
+    v.addScaledVector(acc, dt); this.pos.addScaledVector(v, dt);
+    if (this.realistic && !this.wow && Math.abs(this.g) > s.gMax * 1.5) { this.hp = 0; this.alive = false; this.crashWhy = 'airframe overstressed'; } // past the ultimate load the wings come off
   }
 
-  ground(dt, env, f, V) {
-    const s = this.spec, v = this.vel, sf = env.surface(this.pos.x, this.pos.z), scale = s.scale || 1;
+  engine(dt, V) {
+    const s = this.spec, dmg = this.hp < s.hp * 0.3 ? 0.6 : this.hp < s.hp * 0.6 ? 0.85 : 1, dry = this.realistic && this.fuel <= 0, want = dry ? 0 : clamp(this.input.throttle, 0, 1);
+    if (s.power) { // piston engine and constant-speed propeller
+      this.thr += clamp(want - this.thr, -dt * 1.3, dt * 1.3); this.ab = 0;
+      const P = dry ? 1 : s.power * (0.05 + 0.95 * this.thr) * Math.min(1, A.rho / s.rhoCrit) * dmg;                                      // supercharged: full power up to the critical altitude, thinning above it
+      const Ts = 0.55 * Math.cbrt(2 * A.rho * s.discArea) * Math.pow(P, 2 / 3);                                                           // static thrust from momentum theory
+      this.thrust = 1 / Math.hypot(1 / Ts, Math.max(V, 0) / (s.eta * P)); this.shaft = P;                                                // at speed: power x efficiency / speed
+      this.washQ = this.thrust / s.discArea; this.swirl = 0.07 * this.washQ / (0.5 * A.rho * V * V + this.washQ + 1);
+      if (this.realistic) this.fuel -= P * 7.8e-8 * dt;
+    } else { // afterburning turbofan: thrust follows ram pressure and inlet temperature (Mattingly's low-bypass model)
+      const rate = this.thr < 0.4 ? 0.35 : 0.6; this.thr += clamp(want - this.thr, -dt * rate, dt * rate);
+      this.ab += clamp((this.thr > 0.9 && !s.noAb ? (this.thr - 0.9) / 0.1 : 0) - this.ab, -dt * 3, dt * 2);
+      const M = V / A.a, ram = 1 + 0.2 * M * M, th = A.T / 288.15 * ram, de = A.p / 101325 * Math.pow(ram, 3.5), hot = th > 1.05 ? (th - 1.05) / th : 0;
+      const Tmil = s.tAb * 0.6 * de * Math.max(0, 1 - 3.8 * hot), Tab = s.tAb * de * Math.max(0, 1 - 3.5 * hot);
+      this.thrust = (Tmil * (0.05 + 0.95 * Math.min(this.thr / 0.9, 1)) + (Tab - Tmil) * this.ab) * dmg;
+      if (this.realistic) this.fuel -= this.thrust * (2.25e-5 + 3.3e-5 * this.ab) * dt;
+    }
+    if (this.realistic) { this.fuel = Math.max(0, this.fuel); this.mass = s.empty + s.payload + this.fuel; }
+  }
+
+  // Flight controls. Jets, AI pilots and Assisted mode fly by wire: the stick asks for angle of attack (g at speed), roll rate and
+  // sideslip, and the surfaces are moved by whatever it takes to get them, within their travel and speed. Propeller aircraft in
+  // Realistic mode are direct: stick to surface, with the airflow stiffening the stick at speed.
+  controls(dt, V, qbar) {
+    const s = this.spec, o = this.omega, st = this.stick, m = this.mass, T = s.tail, od = this.omegaDot;
+    const limE = T.max, limA = s.wing.ailMax, limR = s.fin.max, qT = qbar + (s.power ? this.washQ * 0.85 : 0);
+    const Ge = Math.max(qT * T.area * T.a * T.tau * T.z / (m * s.ky2), 0.02), Ga = Math.max(qbar * s.ailPower / (m * s.kx2), 0.02), Gr = Math.max(qT * s.fin.area * s.fin.a * s.fin.tau * s.fin.z / (m * s.kz2), 0.02); // angular acceleration each surface can make, per radian
+    const upY = 1 - 2 * (this.quat.x * this.quat.x + this.quat.z * this.quat.z), gPerRad = Math.max(qbar * s.S * s.claTot * machLift(this.mach, s.jet) / (m * G), 0.01), as = s.alphaStall;
+    const ease = this.assist && V > 20 ? clamp(-this.vel.y / V * 2.5, -0.5, 0.6) * clamp(upY, 0, 1) * (1 - Math.min(1, Math.abs(st.pitch) * 3)) : 0;
+    const a1g = clamp((upY + ease) / gPerRad + s.aZero - this.flaps * 0.07 + this.aBias, -0.05, as * 0.75);                               // angle of attack that holds 1 g: where a neutral stick sits
+    const stiff = s.power ? Math.min(1, s.qStick / Math.max(qbar, 1)) : 1;
+    let eT, aT, rT; const onWheels = this.onGround, direct = this.realistic && !!s.power, up = fwd.set(0, 0, -1).applyQuaternion(this.quat).y;
+    if (onWheels && !this.assist) eT = st.pitch * limE;                                                                    // on the wheels: stick straight to the tail
+    else if (onWheels && s.jet) eT = st.pitch > 0 ? limE * clamp(6 * (st.pitch * 0.8 * s.tailAngle - up) - 1.5 * o.x, -1, 1) : st.pitch * limE; // Assisted jets: the stick asks for a nose-up angle that keeps the tail off the runway
+    else if (direct) {
+      if (Math.abs(st.pitch) < 0.06 && upY > 0.8 && Math.abs(this.vel.y) < 0.15 * V) this.trimE = clamp(this.trimE + clamp((a1g - this.alpha) * 0.7 - this.alphaDot * 0.25, -0.1, 0.1) * dt, -limE * 0.7, limE * 0.7); // near level with the stick centred, the pilot retrims; otherwise the trim stays where it was
+      eT = this.trimE + st.pitch * limE * stiff;
+    } else { // also Assisted propeller aircraft on the runway: the tail is held down, comes up as speed builds, and a landing does not balloon
+      if (!onWheels && Math.abs(st.pitch) < 0.05) this.aBias = clamp(this.aBias + (upY + ease - this.g) / gPerRad * 1.5 * dt, -0.04, 0.04);                 // stick centred: it holds the g it should, whatever the trim
+      const a0 = onWheels ? Math.max(s.aZero + (this.input.throttle > 0.5 ? 1.08 : 0.5) * (a1g - s.aZero), (s.groundPitch + 0.01) * clamp((1 - this.ias / s.vStall) / 0.4, 0, 1)) : a1g;
+      const aTop = s.jet && this.gear > 0.5 ? Math.min(s.aLimit, s.tailAngle * 0.95) : s.aLimit, aMax = Math.min(aTop, s.gMax / gPerRad + s.aZero), aMin = -Math.min(as * 0.45, 3 / gPerRad) + s.aZero;
+      const aCmd = st.pitch >= 0 ? a0 + st.pitch * (Math.max(aMax, a0) - a0) : a0 + st.pitch * (a0 - aMin);
+      const wn = Math.min(s.wn, Math.sqrt(2.3 * Ge * limE));                                                               // no quicker than the tail has the strength for (thin air, low speed)
+      eT = this.de + 0.55 * ((wn * wn * (aCmd - this.alpha) - 1.5 * wn * this.alphaDot) - od.x) / Ge;                       // pitch: track the commanded angle of attack
+      this.trimE += (this.de - this.trimE) * Math.min(1, dt);
+    }
+    if (onWheels) { // rudder and steering together
+      aT = st.roll * limA * 0.5 + (this.assist ? clamp(4 * right.set(1, 0, 0).applyQuaternion(this.quat).y + o.z, -1, 1) * limA : 0); // Assisted: wings held level against the engine's torque
+      const psi = this.heading, free = Math.abs(st.yaw) > 0.05 || V < 3; if (free) this.holdPsi = psi;                        // Assisted: feet that keep it straight down the runway
+      const off = ((this.holdPsi - psi + 9.4248) % 6.2832) - 3.1416, yawRate = -o.y; this.psiI = free ? 0 : clamp(this.psiI + off * 3 * dt, -0.3, 0.3);
+      const want = st.yaw * clamp(V / 15, 0.25, 1) * 0.5 + (free ? 0 : clamp(off * 4 + this.psiI, -0.5, 0.5)), help = this.assist ? want - yawRate : 0;
+      rT = limR * clamp(st.yaw + 4 * help, -1, 1);
+      this.steerAngle = clamp(st.yaw + 2 * help, -1, 1) * (0.6 - 0.54 * ss(4, 40, V));
+    } else if (direct) { aT = st.roll * limA * stiff + s.trimA; rT = st.yaw * limR * stiff; }
+    else {
+      const pLim = Math.min(s.pMax, Math.sqrt(0.36 * Ge * limE / (s.couple * Math.max(Math.tan(Math.abs(this.alpha)), 0.02))));      // rolling while pulling pitches the nose up (inertia coupling): roll no faster than the tail can hold
+      aT = this.da + 0.55 * ((st.roll * pLim + o.z) / s.tauRoll + od.z) / Ga;                                              // roll: track the commanded roll rate
+      rT = this.dr + 0.55 * ((9 * (this.beta + st.yaw * 0.14) + 4.5 * this.betaDot) + od.y) / Gr;                          // yaw: keep the slip at what the pedals ask, normally zero
+      if (this.alpha > as + 0.12 || this.alpha < -0.3 || Math.abs(this.beta) > 0.45) { aT = 0; rT = limR * clamp(o.y * 1.5, -1, 1); } // out of control: ailerons neutral, rudder against the spin, nose down
+    }
+    const rate = T.rate * dt, rateA = 2.2 * dt;
+    this.de = clamp(this.de + clamp(eT - this.de, -rate, rate), -limE, limE); this.da = clamp(this.da + clamp(aT - this.da, -rateA, rateA), -limA, limA); this.dr = clamp(this.dr + clamp(rT - this.dr, -rateA, rateA), -limR, limR);
+    if (!onWheels) { this.steerAngle *= 0.9; this.holdPsi = this.heading; }
+  }
+
+  // Air loads: one pass over the lifting surfaces, then body drag, crossflow, thrust and propeller effects. Fills Fb and Tb (body axes).
+  aero(dt, V, qbar) {
+    const s = this.spec, o = this.omega, rho = A.rho, M = V / A.a, u = -vb.z;
+    const alpha = V > 2 ? Math.atan2(-vb.y, u) : 0, beta = V > 2 ? Math.asin(clamp(vb.x / V, -1, 1)) : 0;
+    this.alphaDot = (alpha - this.alpha) / dt; this.betaDot = (beta - this.beta) / dt; this.alpha = alpha; this.beta = beta; this.mach = M;
+    const fM = machLift(M, s.jet);
+    const aft = s.c * 0.2 * ss(0.86, 1.25, M);                                           // the wing's lift centre moves aft through Mach 1
+    const ctlM = s.jet ? 1 : 1 - 0.75 * ss(0.66, 0.84, M);                               // hinged controls lose their bite in compressible flow
+    const kM = 1 + 1.6 * ss(0.95, 1.5, M), hb = this.agl / s.b, ge = hb < 1 ? (16 * hb) ** 2 / (1 + (16 * hb) ** 2) : 1; // ground effect trims induced drag
+    const dw = s.tail.eps * (alpha - s.aZero) * (1 - this.sep), flap = this.flaps, slip = 2 * this.washQ / rho;
+    Fb.set(0, 0, 0); Tb.set(0, 0, 0); let sep = 0;
+    for (const p of s.surfaces) {
+      const rz = p.wing ? p.z + aft : p.z;
+      const lx = vb.x + o.y * rz - o.z * p.y, ly = vb.y + o.z * p.x - o.x * rz; let lz = vb.z + o.x * p.y - o.y * p.x;       // this surface's own velocity through the air
+      if (p.wash && lz < 1) lz = -Math.sqrt(lz * lz + slip * p.wash);                                                         // plus the propeller's slipstream
+      const ul = -lz; let fx = 0, fy = 0, fz = 0;
+      if (p.vert) {
+        const q = 0.5 * rho * (ul * ul + lx * lx), x = Math.atan2(lx, ul) + p.rud * this.dr * ctlM - (p.wash ? this.swirl : 0), c = liftCurve(x, p.a * fM, p.a0, p.sharp), sn = Math.sin(x);
+        const side = -q * p.area * c.cl, D = q * p.area * (p.k * c.cl * c.cl * (1 - c.sep) + 1.8 * sn * sn * c.sep), n = Math.hypot(lx, lz) || 1;
+        fx = side * -lz / n - D * lx / n; fz = side * lx / n - D * lz / n;
+      } else {
+        const q = 0.5 * rho * (ul * ul + ly * ly); let x = Math.atan2(-ly, ul) - p.zero + p.dih * Math.atan2(lx, Math.abs(ul) + 1) + p.flap * flap - p.ail * this.da * ctlM;
+        if (p.tail) x -= dw + p.elev * this.de * (p.elev < 1 ? ctlM : 1);
+        const c = liftCurve(x, p.a * fM, p.a0, p.sharp), sn = Math.sin(x), kk = p.wing ? p.k * kM * ge : p.k;
+        const lift = q * p.area * c.cl, D = q * p.area * (kk * c.cl * c.cl * (1 - c.sep) + 1.8 * sn * sn * c.sep), n = Math.hypot(ly, lz) || 1;
+        fy = lift * -lz / n - D * ly / n; fz = lift * ly / n - D * lz / n;
+        if (p.wing) sep += c.sep * 0.25;
+      }
+      Fb.x += fx; Fb.y += fy; Fb.z += fz;
+      Tb.x += p.y * fz - rz * fy; Tb.y += rz * fx - p.x * fz; Tb.z += p.x * fy - p.y * fx;
+    }
+    this.sep = sep;
+    const dmg = 1 - this.hp / s.hp, wave = (s.jet ? 1.35 : 7) * ss(s.jet ? 0.88 : 0.68, s.jet ? 1.08 : 0.9, M) * (1 - 0.22 * ss(1.2, 2.2, M));
+    const cd0 = s.cd0 * (1 + wave) + this.gear * 0.022 + flap * 0.035 + (s.jet && this.wow < 0.25 ? this.input.brake * 0.06 : 0) + dmg * 0.02;
+    if (V > 0.5) { const kd = qbar * s.S * cd0 / V; Fb.x -= kd * vb.x; Fb.y -= kd * vb.y; Fb.z -= kd * vb.z; }
+    const cy = 0.45 * rho * s.sideArea * vb.x * Math.abs(vb.x), cz = 0.45 * rho * s.planArea * vb.y * Math.abs(vb.y);      // fuselage broadside to the air
+    Fb.x -= cy; Fb.y -= cz; Tb.y -= s.sideZ * cy; Tb.x += s.planZ * cz;
+    Fb.z -= this.thrust;
+    if (s.power && !s.multi) { // one big propeller: torque rolls the aircraft the other way, the down-going blade pulls harder, and it is a gyroscope
+      const H = s.prop.inertia * s.prop.omega;
+      Tb.z += this.shaft / s.prop.omega; Tb.y += this.thrust * s.prop.d * 0.11 * Math.sin(alpha); Tb.x += o.y * H; Tb.y -= o.x * H;
+    }
+  }
+
+  // Wheels, deck and dirt. Each leg is a spring and damper with tyre friction; anything else that touches is a strike.
+  ground(dt, env, V) {
+    const s = this.spec, q = this.quat, v = this.vel, m = this.mass, sf = env.surface(this.pos.x, this.pos.z), speed = v.length();
     this.agl = this.pos.y - sf.h;
-    const wheels = this.gear > 0.95, clear = (wheels ? s.gearH : 0.9) * scale;
-    if (this.agl > clear) { if (this.onGround) { this.onGround = false; this.cat = false; } this.airTime += dt; this.trapped = false; return; }
-    f.set(0, 0, -1).applyQuaternion(this.quat); right.set(1, 0, 0).applyQuaternion(this.quat);
+    if (this.trapped) { if (speed < 1.5 || this.agl > 12) this.trapped = false; else Fw.addScaledVector(v, -m * 31 / speed); } // arrestor wire: about three g until it stops
+    if (this.agl > 5 * s.scale + 3) { if (this.onGround) { this.onGround = false; this.cat = false; } this.wow = 0; this.airTime += dt; return; }
+    ow.copy(this.omega).applyQuaternion(q); fwd.set(0, 0, -1).applyQuaternion(q);
+    const psi = Math.atan2(fwd.x, -fwd.z); let Ntot = 0, touching = 0;
+    const hold = (this.input.throttle < 0.03 && speed < 2) || (this.cat && this.thr <= 0.9);                                 // parking brake, or the catapult's holdback
+    if (this.gear > 0.9) for (const w of s.wheels) {
+      r.set(w.x, w.y, w.z).applyQuaternion(q); const c = sf.h - (this.pos.y + r.y); if (c <= 0) continue;
+      const px = v.x + ow.y * r.z - ow.z * r.y, py = v.y + ow.z * r.x - ow.x * r.z, pz = v.z + ow.x * r.y - ow.y * r.x;      // velocity of the tyre's contact patch
+      const N = w.k * c * (c > s.stop ? 1 + (c - s.stop) * 20 : 1) - w.d * py * (py > 0 ? 2.5 : 1);                  // oleo legs resist the rebound hardest if (N <= 0) continue;
+      const a = psi + w.steer * this.steerAngle, fx = Math.sin(a), fz = -Math.cos(a), vl = px * fx + pz * fz, vs = px * -fz + pz * fx, mw = N / G; // rolling direction and sideways slip
+      const grip = sf.kind === 'ground' ? 0.55 : 0.8, roll = hold ? 0.9 : (sf.kind === 'ground' ? 0.07 : 0.02) + (w.brake ? this.input.brake * (s.power ? 0.3 : 0.5) : 0);
+      const Fl = -clamp(mw * vl / dt * 0.5, -roll * N, roll * N), lim = Math.min(grip * N * Math.abs(vs) / (0.14 * Math.max(Math.abs(vl), 2)), grip * N), Fs = -clamp(mw * vs / dt * 0.5, -lim, lim); // tyres grip in proportion to their slip angle, up to a limit
+      tmp.set(Fl * fx - Fs * fz, N, Fl * fz + Fs * fx); Fw.add(tmp); if (hold) r.y = 0;                                      // held by chocks or the holdback, not by tyres alone: no nosing over
+      Tw.add(d.crossVectors(r, tmp)); Ntot += N; touching++;
+    }
+    for (const p of s.contacts) { // nose, tail, belly, wingtips, propeller
+      r.set(p.x, p.y, p.z).applyQuaternion(q); const c = sf.h - (this.pos.y + r.y); if (c <= 0.02) continue;
+      const py = v.y + ow.z * r.x - ow.x * r.z;
+      if (sf.kind === 'water' || -py > 3.5 || (speed > 14 && (p.hard || this.gear < 0.9))) { this.crash(sf.kind === 'water' ? 'water' : 'ground', sf.kind === 'water' ? 'water' : this.gear < 0.9 ? (sf.kind === 'ground' ? 'flew into the ground' : 'gear up') : p.n); return; }
+      const N = Math.max(0, 220 * m * c - 22 * m * py), mw = N / G, px = v.x + ow.y * r.z - ow.z * r.y, pz = v.z + ow.x * r.y - ow.y * r.x, sl = Math.hypot(px, pz) || 1, F = Math.min(0.45 * N, mw * sl / dt * 0.5); // scraping along
+      tmp.set(-F * px / sl, N, -F * pz / sl); Fw.add(tmp); Tw.add(d.crossVectors(r, tmp)); Ntot += N; touching++;
+      if (speed > 6) this.hp = Math.max(1, this.hp - 12 * dt);
+    }
+    if (!touching) { if (this.onGround) { this.onGround = false; this.cat = false; } this.wow = 0; this.airTime += dt; return; }
     if (!this.onGround) { // touchdown
-      const sink = -v.y, hard = sf.kind === 'runway' || sf.kind === 'deck';
-      const bad = !wheels ? 'gear up' : sf.kind === 'water' ? 'water' : sink > s.sinkLimit ? 'too hard' : Math.abs(right.y) > 0.3 ? 'wing strike' : f.y < -0.12 ? 'nose first' : (!hard && V > 75) ? 'rough ground' : null;
-      if (bad) { this.crash(bad === 'water' ? 'water' : 'ground', bad); return; }
-      this.touchdown = { sink, kind: sf.kind, speed: V, x: this.pos.x, z: this.pos.z };
-      if (sf.kind === 'deck' && this.airTime > 3 && V > 25) this.trapped = true; // arrestor wire
+      if (sf.kind === 'water') { this.crash('water', 'water'); return; }
+      if (sf.kind === 'ground' && V > 75) { this.crash('ground', 'rough ground'); return; }
+      this.touchdown = { sink: -v.y, kind: sf.kind, speed, x: this.pos.x, z: this.pos.z };
+      if (sf.kind === 'deck' && this.airTime > 3 && speed > 25) this.trapped = true;                                         // the hook takes a wire
       this.onGround = true; this.airTime = 0;
     }
-    this.pos.y = sf.h + clear; if (v.y < 0) v.y = 0;
-    // Wheels: rolling drag, brakes, no sideways slip; nosewheel steers; wings level, nose within gear limits.
-    const fwdSpeed = v.dot(f), side = v.dot(right);
-    v.addScaledVector(right, -side * Math.min(1, 9 * dt));
-    const mu = (sf.kind === 'ground' ? 0.1 : 0.025) + this.input.brake * 0.45 + (this.trapped ? 3.2 : 0);
-    const dec = Math.min(Math.abs(fwdSpeed), mu * G * dt); v.addScaledVector(f, -Math.sign(fwdSpeed) * dec);
-    if (this.cat && this.thr > 0.9 && V < 85) v.addScaledVector(f, 30 * dt); // catapult
-    if (this.trapped && V < 1) this.trapped = false;
-    let pitch = Math.asin(clamp(f.y, -1, 1));
-    const sit = s.groundPitch * clamp(1 - (V - 15) / 15, 0, 1);
-    const head = Math.atan2(f.x, -f.z) + this.stick.yaw * 0.6 * clamp(V / 4, 0, 1) * clamp(30 / Math.max(V, 1), 0.15, 1) * dt;
-    if (pitch < sit) { pitch = sit; if (this.omega.x < 0) this.omega.x = 0; } else if (pitch > 0.3) { pitch = 0.3; if (this.omega.x > 0) this.omega.x = 0; }
-    this.quat.setFromEuler(eul.set(pitch, -head, 0, 'YXZ')); this.omega.y = 0; this.omega.z = 0;
+    if (Ntot > s.gearLimit * m * G) { this.crash('ground', 'too hard'); return; }
+    this.wow = Math.min(1, Ntot / (m * G));
+    if (this.cat && this.thr > 0.9 && speed < s.vStall * 1.3 && sf.kind === 'deck') Fw.addScaledVector(tmp.set(Math.sin(psi), 0, -Math.cos(psi)), m * 30); // catapult stroke, along the deck
   }
   crash(kind, why) { this.hp = 0; this.alive = false; this.crashed = kind; this.crashWhy = why; this.vel.multiplyScalar(0.2); }
   damage(n) { if (!this.alive) return false; this.hp -= n; if (this.hp <= 0) { this.hp = 0; this.alive = false; return true; } return false; }

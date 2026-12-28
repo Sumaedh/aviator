@@ -1,0 +1,29 @@
+// Online play: carries small messages between the players in a room.
+// On the website the messages travel browser to browser (WebRTC, set up through the free PeerJS service); the player who
+// opens the room relays for everyone. With ?net=local they travel between tabs of one browser instead, which is how it is tested.
+const PEERJS = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load the networking library. Check your connection.')); document.head.append(s); });
+
+// Returns { id, host, send(msg), close() }. `on` gets every message from the others as { f: sender id, t: type, ... }.
+export async function joinRoom(code, { host, local, on }) {
+  const room = 'aviator-room-' + code;
+  if (local) {
+    const id = Math.random().toString(36).slice(2, 10), bc = new BroadcastChannel(room); bc.onmessage = e => on(e.data);
+    return { id, host, send(m) { m.f = id; bc.postMessage(m); }, close() { bc.close(); } };
+  }
+  if (!window.Peer) await script(PEERJS);
+  return new Promise((ok, no) => {
+    let done = false; const fail = why => { if (!done) { done = true; try { peer.destroy(); } catch { /* already gone */ } no(new Error(why)); } };
+    const peer = host ? new window.Peer(room) : new window.Peer(), conns = new Map();
+    const timer = setTimeout(() => fail(host ? 'Could not reach the matchmaking service. Try again in a moment.' : 'No room with that code answered. Check the code, and that the host is still in the game.'), 15000);
+    peer.on('error', e => fail(e.type === 'unavailable-id' ? 'That room code is already in use. Pick another, or join it instead.' : e.type === 'peer-unavailable' ? 'No room with that code. Check the code with the host.' : 'Connection problem: ' + (e.type || e.message)));
+    const api = { host, send(m) { m.f = peer.id; for (const c of conns.values()) if (c.open) c.send(m); }, close() { clearTimeout(timer); try { peer.destroy(); } catch { /* already gone */ } } };
+    peer.on('open', id => { api.id = id;
+      if (host) { done = true; clearTimeout(timer); ok(api);
+        peer.on('connection', c => { c.on('open', () => conns.set(c.peer, c));
+          c.on('data', m => { on(m); for (const o of conns.values()) if (o !== c && o.open) o.send(m); });           // the host passes every message on to the others
+          c.on('close', () => { conns.delete(c.peer); const bye = { f: c.peer, t: 'leave' }; on(bye); for (const o of conns.values()) if (o.open) o.send(bye); }); });
+      } else { const c = peer.connect(room, { reliable: true, serialization: 'json' });
+        c.on('open', () => { conns.set(room, c); done = true; clearTimeout(timer); ok(api); }); c.on('data', on); c.on('close', () => on({ f: room, t: 'closed' })); c.on('error', () => fail('Could not connect to the host.')); } });
+  });
+}

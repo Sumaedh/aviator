@@ -1,67 +1,146 @@
-// Missions: who is where at the start, and what counts as done. Every mission works in either era;
+// Levels: who is where at the start, and what counts as done. Every level works in either era;
 // the player's aircraft decides whether the sky is full of jets or propeller fighters.
+// Four events of seven levels and a flight school of seven drills, each with bronze (finish), silver and gold (beat the clock).
 import { SPECS } from './sim.js';
-import { HOME, ENEMY_BASE, CARRIER, terrainHeight, surface } from './terrain.js';
+import { HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, surface } from './terrain.js';
 
 const FLEET = { jet: { light: 'peregrine', heavy: 'condor', bomber: 'jetBomber', speed: 230 }, prop: { light: 'swift', heavy: 'marlin', bomber: 'propBomber', speed: 115 } };
-const NAMES = ['Viper', 'Jester', 'Rook', 'Sabre', 'Moose', 'Ghost', 'Dutch', 'Echo', 'Hawk', 'Lancer', 'Pike', 'Raven'];
+const NAMES = ['Rook', 'Sabre', 'Moose', 'Ghost', 'Dutch', 'Echo', 'Hawk', 'Lancer', 'Pike', 'Raven', 'Tango', 'Flint'];
 function land(x, z) { for (let r = 0; r < 4000; r += 150) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (terrainHeight(px, pz) > 6 && Math.abs(terrainHeight(px + 20, pz) - terrainHeight(px - 20, pz)) < 12) return [px, pz]; } return [x, z]; }
+const E = ENEMY_BASE, C = CARRIER, PI = Math.PI;
+const drones = (m, n) => { for (let i = 0; i < n; i++) { const d = m.enemy('bomber', -6000 + i * 2500, 1500 + i * 300, -17000 - i * 1500, PI / 2, { mode: 'cruise', tag: 'drone' }); d.ai.waypoint = { x: 90000, y: 1500 + i * 300, z: -17000 - i * 1500 }; d.ai.noGuns = true; } };
+const foes = (m, list) => list.forEach(([kind, skill], i) => m.enemy(kind, -1500 + i * 1100, 2600 + (i % 3) * 250, -20000 - (i % 2) * 900, PI, { skill, tag: 'foe' }));
+const raid = (m, n, z0, target, alt = 3400, kind = 'bomber') => { for (let i = 0; i < n; i++) { const x = target.x - (n - 1) * 300 + i * 600, z = z0 - (i % 2) * 500, b = m.enemy(kind, x, Math.max(alt, terrainHeight(x, z) + 400, terrainHeight(x, z + 2500) + 400), z, PI, { mode: 'cruise', tag: 'raid' }); b.ai.waypoint = { x: target.x, y: Math.max(300, alt - 800), z: target.z }; } };
+const escorts = (m, list, z0, x0 = 0) => list.forEach((skill, i) => m.enemy(i % 2 ? 'heavy' : 'light', x0 - 1500 + i * 1500, 3800, z0, PI, { skill, tag: 'escort' }));
+const guard = (m, why) => m.failIf(s => s.battle.aircraft.some(a => a.tag === 'raid' && a.alive && a.ai.wpDist < 2000), why);
+const UNDER = [(BRIDGE.ax + BRIDGE.bx) / 2, BRIDGE.z, 32, 50]; // a gate under the bridge deck: 50 m wide, so flying over the top does not count
 
-export const MISSIONS = [
-  { id: 'first', title: 'First Flight', time: 'day', start: 'runway', brief: 'Take off, fly the gates out over the bay, and bring it back to the runway in one piece.',
-    setup(m) { m.gates([[0, 260, -7500], [3800, 420, -10500], [7000, 300, -13200], [10500, 520, -9000], [6000, 480, -4000], [0, 330, -9500]]); m.then('takeoff', 'Take off').then('gates', 'Fly through the gates').then('land', 'Land at home base', 'home'); } },
-  { id: 'gunnery', title: 'Target Practice', time: 'golden', start: 'air', brief: 'Three target tugs are crossing the bay. They fly straight and do not shoot back. Put them in the water.',
-    setup(m) { for (let i = 0; i < 3; i++) { const d = m.enemy('bomber', -6000 + i * 2500, 1500 + i * 300, -17000 - i * 1500, Math.PI / 2, { mode: 'cruise', tag: 'drone' }); d.ai.waypoint = { x: 90000, y: 1500 + i * 300, z: -17000 - i * 1500 }; d.ai.noGuns = true; } m.then('destroyAir', 'Shoot down the three target aircraft', 'drone'); } },
-  { id: 'duel', title: 'Duel', time: 'golden', start: 'air', brief: 'One enemy fighter, one of you. He is a veteran and he has seen you.',
-    setup(m) { m.enemy('light', 800, 2600, -19000, Math.PI, { skill: 'veteran', tag: 'foe' }); m.then('destroyAir', 'Win the dogfight', 'foe'); } },
-  { id: 'strike', title: 'Convoy Strike', time: 'day', start: 'air', brief: 'A fuel convoy is moving on the eastern islet, covered by flak. Burn the depot and the trucks. Come in low and fast.',
-    setup(m) { const [dx, dz] = land(16000, -23000), [ex, ez] = land(dx + 900, dz + 500);
-      m.ground('fuel', dx, dz, 'strike'); m.ground('fuel', dx + 40, dz + 30, 'strike'); m.ground('bunker', dx - 60, dz + 20, 'strike');
-      for (let i = 0; i < 4; i++) m.ground('truck', dx + 150 + i * 40, dz + 80, 'strike', { path: [[ex, ez], [dx + 150, dz + 80]] });
-      m.ground('aaa', dx + 120, dz - 150); m.ground('aaa', dx - 200, dz + 160);
-      m.then('destroyGround', 'Destroy the depot and convoy', 'strike').then('land', 'Optional: return and land', 'any', true); } },
-  { id: 'intercept', title: 'Intercept', time: 'dusk', start: 'air', brief: 'Four bombers with escorts are inbound to our airfield. If one of them gets through, the base is gone. You have two wingmen.',
-    setup(m) { for (let i = 0; i < 4; i++) { const b = m.enemy('bomber', -900 + i * 600, 3400, -41000 - (i % 2) * 500, Math.PI, { mode: 'cruise', tag: 'raid' }); b.ai.waypoint = { x: HOME.x, y: 2600, z: HOME.z }; }
-      m.enemy('light', -1500, 3800, -40000, Math.PI, { skill: 'veteran', tag: 'escort' }); m.enemy('heavy', 1500, 3800, -40000, Math.PI, { skill: 'rookie', tag: 'escort' });
-      m.wingmen(2); m.then('destroyAir', 'Shoot down all four bombers', 'raid'); m.failIf(s => s.battle.aircraft.some(a => a.tag === 'raid' && a.alive && a.ai.wpDist < 2000), 'The bombers reached the base'); } },
-  { id: 'carrier', title: 'Carrier Qualification', time: 'golden', start: 'carrier', brief: 'Launch from the carrier, clear the two bandits north of the fleet, then trap back aboard. Gear down, on speed, stern to bow.',
-    setup(m) { m.enemy('light', 5000, 2500, -27000, Math.PI, { skill: 'rookie', tag: 'cap' }); m.enemy('light', 9000, 2800, -28000, Math.PI, { skill: 'veteran', tag: 'cap' });
-      m.then('takeoff', 'Launch from the carrier').then('destroyAir', 'Shoot down both bandits', 'cap').then('land', 'Land on the carrier', 'deck'); } },
-  { id: 'furball', title: 'Furball', time: 'day', start: 'air', brief: 'Six of theirs, six of ours, one piece of sky. Keep your speed up and check your tail.',
-    setup(m) { for (let i = 0; i < 6; i++) m.enemy(i % 2 ? 'heavy' : 'light', -3000 + i * 1200, 2800 + (i % 3) * 300, -24000, Math.PI, { skill: i < 2 ? 'ace' : i < 4 ? 'veteran' : 'rookie', tag: 'foe' }); m.wingmen(5); m.then('destroyAir', 'Clear the sky', 'foe'); } },
-  { id: 'raid', title: 'Fjord Raid', time: 'golden', start: 'air', brief: 'Their airfield sits at the head of a fjord behind a warship, missile sites and their best pilots. Knock out the radar, the hangars and the ship.',
-    setup(m) { const E = ENEMY_BASE;
-      m.ground('radar', E.x + 300, E.z - 330, 'target'); m.ground('hangar', E.x + 385, E.z, 'target'); m.ground('hangar', E.x + 385, E.z + 220, 'target');
+const school = [
+  { id: 'd1', title: 'First Solo', time: 'day', start: 'runway', par: [95, 70], brief: 'Hold SHIFT for full power. At flying speed ease the stick back, press G to raise the gear, and fly through the two gates over the bay.',
+    setup(m) { m.course([[0, -7000, 260], [2500, -10500, 400]]); m.then('takeoff', 'Take off').then('gates', 'Fly through the gates'); } },
+  { id: 'd2', title: 'Slalom', time: 'day', start: 'air', race: true, brief: 'Eight gates, low across the bay. Roll, pull, roll the other way. The clock is running.',
+    setup(m) { m.course([[900, -9500, 200], [-900, -11500, 200], [900, -13500, 220], [-900, -15500, 220], [1200, -17500, 250], [-1200, -19500, 250], [900, -21500, 220], [0, -23500, 200]]); m.then('gates', 'Fly the slalom'); } },
+  { id: 'd3', title: 'Landing', time: 'golden', start: 'approach', par: [170, 135], pk: 1.35, brief: 'You are lined up on the runway, 7 km out. G lowers the gear, F the flaps. Hold the approach speed, let it settle onto the runway, then hold B to brake.',
+    setup(m) { m.then('land', 'Land at home base', 'home'); } },
+  { id: 'd4', title: 'Gunnery', time: 'golden', start: 'air', par: [170, 110], brief: 'Three target tugs are crossing the bay. They fly straight and do not shoot back. Put them in the water.',
+    setup(m) { drones(m, 3); m.then('destroyAir', 'Shoot down the three target aircraft', 'drone'); } },
+  { id: 'd5', title: 'Weapons Range', time: 'day', start: 'air', par: [200, 140], brief: 'Five old trucks are parked on the range island. R switches to rockets or bombs; right click or ENTER lets them go.',
+    setup(m) { const [x, z] = land(16000, -23000); for (let i = 0; i < 5; i++) m.ground('truck', x + i * 45, z + (i % 2) * 40, 'range'); m.then('destroyGround', 'Destroy the five targets', 'range'); } },
+  { id: 'd6', title: 'Carrier Qualification', time: 'golden', start: 'carrier', par: [260, 190], pk: 1.4, brief: 'Full power and the catapult throws you off the bow. Fly the gate ahead, come back around and trap: gear down, on speed, stern to bow.',
+    setup(m) { m.course([[C.x, C.z - 6000, 400]]); m.then('takeoff', 'Launch from the carrier').then('gates', 'Fly the gate').then('land', 'Trap aboard the carrier', 'deck'); } },
+  { id: 'd7', title: 'Check Ride', time: 'dusk', start: 'runway', par: [420, 320], brief: 'Everything at once: take off, run the gates, shoot down the target tug, and bring it home.',
+    setup(m) { m.course([[0, -7500, 260], [3800, -10500, 420], [0, -13500, 600]]); drones(m, 1); m.then('takeoff', 'Take off').then('gates', 'Fly through the gates').then('destroyAir', 'Shoot down the target tug', 'drone').then('land', 'Land at home base', 'home'); } }
+];
+const dogfight = [
+  { id: 'a1', title: 'Bounce', time: 'day', start: 'air', par: [100, 65], brief: 'One enemy fighter, flown by a beginner. Get behind him and finish it.',
+    setup(m) { foes(m, [['light', 'rookie']]); m.then('destroyAir', 'Shoot him down', 'foe'); } },
+  { id: 'a2', title: 'Duel', time: 'golden', start: 'air', par: [130, 80], brief: 'One enemy fighter, one of you. He is a veteran and he has seen you.',
+    setup(m) { foes(m, [['light', 'veteran']]); m.then('destroyAir', 'Win the dogfight', 'foe'); } },
+  { id: 'a3', title: 'Two Bandits', time: 'day', start: 'air', par: [190, 125], brief: 'Two of them, and they work as a pair. Never chase one in a straight line while the other is behind you.',
+    setup(m) { foes(m, [['light', 'rookie'], ['light', 'veteran']]); m.then('destroyAir', 'Shoot down both', 'foe'); } },
+  { id: 'a4', title: 'Guns Only', time: 'golden', start: 'air', par: [170, 110], brief: 'No missiles, no rockets. One heavy fighter, your cannon, and whoever turns better.',
+    setup(m) { m.gunsOnly(); foes(m, [['heavy', 'veteran']]); m.then('destroyAir', 'Shoot him down with guns', 'foe'); } },
+  { id: 'a5', title: 'Wing Pair', time: 'day', start: 'air', par: [230, 160], brief: 'Three bandits against you and your wingman. Call the fight and keep each other clear.',
+    setup(m) { foes(m, [['light', 'veteran'], ['heavy', 'veteran'], ['light', 'rookie']]); m.wingmen(1); m.then('destroyAir', 'Clear the sky', 'foe'); } },
+  { id: 'a6', title: 'Furball', time: 'day', start: 'air', par: [320, 220], brief: 'Six of theirs, six of ours, one piece of sky. Keep your speed up and check your tail.',
+    setup(m) { foes(m, [['light', 'ace'], ['heavy', 'ace'], ['light', 'veteran'], ['heavy', 'veteran'], ['light', 'rookie'], ['heavy', 'rookie']]); m.wingmen(5); m.then('destroyAir', 'Clear the sky', 'foe'); } },
+  { id: 'a7', title: 'The Ace', time: 'dusk', start: 'air', par: [280, 190], brief: 'Their best pilot is up at dusk with two wingmen. You have one. He does not make mistakes, so do not wait for one.',
+    setup(m) { foes(m, [['light', 'ace'], ['heavy', 'veteran'], ['heavy', 'veteran']]); m.wingmen(1); m.then('destroyAir', 'Shoot down the ace and his wingmen', 'foe'); } }
+];
+const strike = [
+  { id: 's1', title: 'Convoy', time: 'day', start: 'air', par: [210, 150], brief: 'Trucks are moving on the eastern islet with one flak gun for cover. Rockets and cannon will do it.',
+    setup(m) { const [x, z] = land(16000, -23000), [ex, ez] = land(x + 900, z + 500); for (let i = 0; i < 5; i++) m.ground('truck', x + 150 + i * 40, z + 80, 'strike', { path: [[ex, ez], [x + 150, z + 80]] }); m.ground('aaa', x + 120, z - 150); m.then('destroyGround', 'Destroy the convoy', 'strike'); } },
+  { id: 's2', title: 'Fuel Depot', time: 'day', start: 'air', par: [250, 180], brief: 'The convoy was feeding a fuel depot. Burn the tanks, the bunker and whatever is still driving. Come in low and fast.',
+    setup(m) { const [x, z] = land(16000, -23000), [ex, ez] = land(x + 900, z + 500); m.ground('fuel', x, z, 'strike'); m.ground('fuel', x + 40, z + 30, 'strike'); m.ground('bunker', x - 60, z + 20, 'strike');
+      for (let i = 0; i < 4; i++) m.ground('truck', x + 150 + i * 40, z + 80, 'strike', { path: [[ex, ez], [x + 150, z + 80]] }); m.ground('aaa', x + 120, z - 150); m.ground('aaa', x - 200, z + 160); m.then('destroyGround', 'Destroy the depot and convoy', 'strike'); } },
+  { id: 's3', title: 'Radar Station', time: 'golden', start: 'air', par: [290, 210], brief: 'Their early-warning radar sits on the coast below the fjord. Take it and its bunker out and they are blind.',
+    setup(m) { const [x, z] = land(E.x - 2600, E.z + 3200); m.ground('radar', x, z, 'target'); m.ground('bunker', x + 70, z + 40, 'target'); m.ground('aaa', x - 150, z + 120); m.ground('aaa', x + 160, z - 140); m.then('destroyGround', 'Destroy the radar and its bunker', 'target'); } },
+  { id: 's4', title: 'Ship Strike', time: 'dusk', start: 'air', par: [260, 185], brief: 'A warship is steaming east of our carrier, throwing flak at anything that comes close. Bombs along the deck, or rockets from as far out as you can aim.',
+    setup(m) { const ship = m.ground('ship', C.x + 5500, C.z - 9000, 'target'); for (const dz of [38, -38]) m.ground('aaa', ship.pos.x, ship.pos.z + dz, null, { parent: ship, hp: 9999 }); m.then('destroyGround', 'Sink the warship', 'target'); } },
+  { id: 's5', title: 'Missile Sites', time: 'day', start: 'air', par: [330, 240], brief: 'Two missile batteries and their radar guard the approach to the fjord. Flares on X when the launch warning sounds. One wingman.',
+    setup(m) { m.ground('sam', E.x - 250, E.z + 900, 'target'); m.ground('sam', E.x + 500, E.z - 900, 'target'); m.ground('radar', E.x + 300, E.z - 330, 'target'); m.ground('aaa', E.x + 200, E.z + 1300); m.wingmen(1); m.then('destroyGround', 'Destroy both batteries and the radar', 'target'); } },
+  { id: 's6', title: 'Airfield Strike', time: 'golden', start: 'air', par: [360, 260], brief: 'Hit their airfield while the fighters are still taxiing: both hangars and the fuel. Two of them are already airborne. Two wingmen.',
+    setup(m) { m.ground('hangar', E.x + 385, E.z, 'target'); m.ground('hangar', E.x + 385, E.z + 220, 'target'); m.ground('fuel', E.x + 330, E.z - 260, 'target'); m.ground('fuel', E.x + 370, E.z - 300, 'target');
+      m.ground('aaa', E.x + 200, E.z + 1300); m.ground('aaa', E.x - 150, E.z - 600); m.ground('aaa', E.x + 430, E.z + 500); m.enemy('light', E.x, 2400, E.z + 3000, PI, { skill: 'veteran', tag: 'cap' }); m.enemy('heavy', E.x + 1500, 2800, E.z + 2000, PI, { skill: 'veteran', tag: 'cap' });
+      m.wingmen(2); m.then('destroyGround', 'Destroy the hangars and the fuel', 'target'); } },
+  { id: 's7', title: 'Fjord Raid', time: 'golden', start: 'air', par: [440, 320], brief: 'Their airfield sits at the head of a fjord behind a warship, missile sites and their best pilots. Knock out the radar, the hangars and the ship.',
+    setup(m) { m.ground('radar', E.x + 300, E.z - 330, 'target'); m.ground('hangar', E.x + 385, E.z, 'target'); m.ground('hangar', E.x + 385, E.z + 220, 'target');
       m.ground('sam', E.x - 250, E.z + 900); m.ground('sam', E.x + 500, E.z - 900); m.ground('aaa', E.x + 200, E.z + 1300); m.ground('aaa', E.x - 150, E.z - 600); m.ground('aaa', E.x + 430, E.z + 500);
       const ship = m.ground('ship', E.x - 600, E.z + 4600, 'target'); for (const dz of [38, -38]) m.ground('aaa', ship.pos.x, ship.pos.z + dz, null, { parent: ship, hp: 9999 });
-      m.enemy('light', E.x, 2400, E.z + 3000, Math.PI, { skill: 'ace', tag: 'cap' }); m.enemy('heavy', E.x + 1500, 2800, E.z + 2000, Math.PI, { skill: 'ace', tag: 'cap' }); m.enemy('light', E.x - 1500, 2000, E.z + 2500, Math.PI, { skill: 'veteran', tag: 'cap' });
-      m.wingmen(3); m.then('destroyGround', 'Destroy the radar, both hangars and the warship', 'target').then('land', 'Optional: return and land', 'any', true); } }
+      m.enemy('light', E.x, 2400, E.z + 3000, PI, { skill: 'ace', tag: 'cap' }); m.enemy('heavy', E.x + 1500, 2800, E.z + 2000, PI, { skill: 'ace', tag: 'cap' }); m.enemy('light', E.x - 1500, 2000, E.z + 2500, PI, { skill: 'veteran', tag: 'cap' });
+      m.wingmen(3); m.then('destroyGround', 'Destroy the radar, both hangars and the warship', 'target'); } }
+];
+const intercept = [
+  { id: 'i1', title: 'Scramble', time: 'day', start: 'runway', par: [260, 200], brief: 'Two bombers are inbound and you are still on the runway. Get up, get north, and stop them before they reach the field.',
+    setup(m) { raid(m, 2, -47000, HOME); m.then('destroyAir', 'Shoot down both bombers', 'raid'); guard(m, 'The bombers reached the base'); } },
+  { id: 'i2', title: 'Escorted Raid', time: 'dusk', start: 'air', par: [280, 205], brief: 'Four bombers with escorts are inbound to our airfield. If one of them gets through, the base is gone. You have two wingmen.',
+    setup(m) { raid(m, 4, -41000, HOME); escorts(m, ['veteran', 'rookie'], -40000); m.wingmen(2); m.then('destroyAir', 'Shoot down all four bombers', 'raid'); guard(m, 'The bombers reached the base'); } },
+  { id: 'i3', title: 'Fleet Defence', time: 'golden', start: 'carrier', par: [290, 215], brief: 'Three bombers are running in on the carrier and you are sitting on its catapult. Launch and break them up before they get within range.',
+    setup(m) { raid(m, 3, -50000, { x: C.x, z: C.z }); escorts(m, ['veteran'], -49000, C.x); m.then('destroyAir', 'Shoot down all three bombers', 'raid'); guard(m, 'The bombers reached the carrier'); } },
+  { id: 'i4', title: 'Low Raiders', time: 'day', start: 'air', par: [240, 170], brief: 'Four fighter-bombers are coming in on the deck, under the radar. They are fast and they will not turn to fight. Catch them.',
+    setup(m) { raid(m, 4, -40000, HOME, 450, 'heavy'); m.then('destroyAir', 'Shoot down all four raiders', 'raid'); guard(m, 'The raiders reached the base'); } },
+  { id: 'i5', title: 'Storm Front', time: 'storm', start: 'air', par: [310, 225], brief: 'Three bombers are using the weather for cover, with two of their best flying escort. One wingman, bad light, rain on the canopy.',
+    setup(m) { raid(m, 3, -42000, HOME); escorts(m, ['ace', 'ace'], -41000); m.wingmen(1); m.then('destroyAir', 'Shoot down all three bombers', 'raid'); guard(m, 'The bombers reached the base'); } },
+  { id: 'i6', title: 'Two Waves', time: 'golden', start: 'air', par: [340, 250], brief: 'Two bombers for the airfield and two for the carrier, at the same time. Send your wingmen one way and go the other.',
+    setup(m) { raid(m, 2, -42000, HOME); raid(m, 2, -46000, { x: C.x, z: C.z }); escorts(m, ['veteran', 'veteran'], -43000, 3500); m.wingmen(2); m.then('destroyAir', 'Shoot down all four bombers', 'raid'); guard(m, 'The bombers got through'); } },
+  { id: 'i7', title: 'Last Stand', time: 'dusk', start: 'air', par: [440, 320], brief: 'Everything they have left: six bombers and four escorts, two of them aces. Three wingmen. Nothing gets past.',
+    setup(m) { raid(m, 6, -44000, HOME); escorts(m, ['ace', 'ace', 'veteran', 'veteran'], -43000); m.wingmen(3); m.then('destroyAir', 'Shoot down all six bombers', 'raid'); guard(m, 'The bombers reached the base'); } }
+];
+const race = [
+  { id: 'r1', title: 'Bay Sprint', time: 'day', brief: 'Six gates in a ragged line up the bay. Flat out.', course: [[0, -9500, 200], [1500, -12000, 250], [-500, -14500, 200], [1500, -17000, 300], [0, -19500, 200], [0, -22000, 250]] },
+  { id: 'r2', title: 'Island Hop', time: 'golden', brief: 'Out past the carrier, round the eastern islet and home again.', course: [[0, -7500, 260], [3800, -10500, 420], [7000, -13200, 300], [10500, -9000, 520], [6000, -4000, 480], [0, -9500, 330]] },
+  { id: 'r3', title: 'Bridge Run', time: 'day', brief: 'One of the gates is under the bridge. Wings level, 30 metres off the water, and do not look at the towers.', course: [[-2500, -10200, 200], [-5400, -9800, 110], UNDER, [-5400, -5800, 160], [-2500, -5200, 250], [0, -8500, 250]] },
+  { id: 'r4', title: 'Carrier Loop', time: 'golden', brief: 'Down to the carrier, once around it at deck height, and back. The deck crew will be watching.', course: [[3500, -12000, 150], [7000, -13000, 80], [7900, -15000, 60], [7000, -17000, 80], [5000, -16000, 120], [2500, -13000, 200], [0, -9000, 250]] },
+  { id: 'r5', title: 'Fjord Dash', time: 'dusk', brief: 'Up the bay and into their fjord at low level, past the airfield and out over the top.', course: [[1000, -14000, 300], [2500, -20000, 300], [3400, -26000, 250], [3400, -29500, 200], [4000, -32000, 150], [4000, -35500, 300]] },
+  { id: 'r6', title: 'Coast Run', time: 'day', brief: 'A lap of the home island, hugging the ground. The gates sit 150 metres above whatever is under them.', course: [[-3000, -9000, 200], [-6500, -4500, 200], [-9000, -500, 220], [-6000, 2500, 200], [-2000, 1500, 180], [1500, -1000, 200], [0, -7500, 250]] },
+  { id: 'r7', title: 'Grand Tour', time: 'golden', brief: 'The long one: bay, bridge, carrier, islet and home. Thirteen gates. Save some concentration for the last one.',
+    course: [[0, -9500, 220], [-2500, -10200, 200], [-5400, -9800, 110], UNDER, [-5400, -5800, 160], [-1500, -6500, 260], [3500, -11500, 200], [7000, -13000, 90], [7900, -15000, 70], [10500, -19000, 300], [6000, -22000, 350], [1500, -17000, 250], [0, -10500, 250]] }
+].map(r => ({ ...r, start: 'air', race: true, setup(m) { m.course(r.course); m.then('gates', 'Fly every gate'); } }));
+
+export const EVENTS = [
+  { id: 'school', name: 'Flight School', blurb: 'Seven drills. Everything you need before anyone shoots back.', levels: school },
+  { id: 'dogfight', name: 'Dogfight', blurb: 'Air-to-air, from one beginner to their best.', levels: dogfight },
+  { id: 'strike', name: 'Strike', blurb: 'Trucks, fuel, radar, ships, and the flak that guards them.', levels: strike },
+  { id: 'intercept', name: 'Intercept', blurb: 'Bombers are coming. They must not arrive.', levels: intercept },
+  { id: 'race', name: 'Air Race', blurb: 'Gates, a stopwatch and nothing else.', levels: race }
 ];
 export const SANDBOX = {
   free: { id: 'free', title: 'Free Flight', time: 'golden', start: 'runway', brief: 'No enemies. Fly where you like.', setup() {} },
   instant: { id: 'instant', title: 'Instant Dogfight', time: 'golden', start: 'air', brief: 'Pick the odds and fight.',
-    setup(m, o) { for (let i = 0; i < o.enemies; i++) m.enemy(i % 3 === 2 ? 'heavy' : 'light', -1500 + i * 900, 2600 + (i % 3) * 250, -20000 - (i % 2) * 800, Math.PI, { skill: o.skill, tag: 'foe' }); m.wingmen(o.wingmen); m.then('destroyAir', 'Shoot them all down', 'foe'); } }
+    setup(m, o) { for (let i = 0; i < o.enemies; i++) m.enemy(i % 3 === 2 ? 'heavy' : 'light', -1500 + i * 900, 2600 + (i % 3) * 250, -20000 - (i % 2) * 800, PI, { skill: o.skill, tag: 'foe' }); m.wingmen(o.wingmen); m.then('destroyAir', 'Shoot them all down', 'foe'); } },
+  arena: { id: 'arena', title: 'Online Dogfight', time: 'golden', start: 'air', brief: 'Everyone in the room, one piece of sky.', setup() {} }
 };
+// Where player number n enters an online fight: on a ring around the middle of the bay, facing in.
+export const spawnPoint = n => { const a = n * 2.4, cx = 2000, cz = -14000, r = 4500; return { x: cx + Math.sin(a) * r, y: 2400 + (n % 3) * 250, z: cz - Math.cos(a) * r, heading: a + PI }; };
+
+// Times to beat, in seconds: [silver, gold]. Races are timed from the length of the course; propeller aircraft get longer.
+export function pars(def, era, gates = []) {
+  if (def.race) { let L = 0, p = { x: HOME.x, y: 1500, z: HOME.z - 5000 }; for (const g of gates) { L += Math.hypot(g.x - p.x, g.y - p.y, g.z - p.z); p = g; } const v = era === 'jet' ? [170, 215] : [95, 116]; return [Math.round(L / v[0] + 8), Math.round(L / v[1] + 5)]; }
+  if (!def.par) return null; const k = era === 'jet' ? 1 : def.pk || 1.6; return def.par.map(t => Math.round(t * k));
+}
+export const medalFor = (par, time) => !par ? 1 : time <= par[1] ? 3 : time <= par[0] ? 2 : 1;
 
 export function startMission(def, battle, playerKey, options = {}) {
   battle.reset();
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
-  const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, status: 'running', why: '', time: 0, fails: [], endTimer: 0, landing: null };
-  const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: 'You' });
-  const start = options.start || def.start;
-  if (start === 'runway') { player.place(HOME.x, HOME.elev + player.spec.gearH, HOME.z + HOME.halfLen - 90, 0, 0, player.spec.groundPitch); player.gearDown = true; player.gear = 1; player.input.throttle = 0; player.thr = 0; player.onGround = true; }
-  else if (start === 'carrier') { player.place(CARRIER.x + 9, CARRIER.deck + player.spec.gearH, CARRIER.z + 25, 0, 0, player.spec.groundPitch); player.gearDown = true; player.gear = 1; player.input.throttle = 0; player.thr = 0; player.onGround = true; player.cat = true; }
+  const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, offered: false, par: null };
+  const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey];
+  if (start === 'runway') player.park(HOME.x, HOME.elev, HOME.z + HOME.halfLen - 90, 0);
+  else if (start === 'carrier') { player.park(C.x + 9, C.deck, C.z + 25, 0); player.cat = true; }
+  else if (start === 'approach') { const z = HOME.z + HOME.halfLen + 7000; player.place(HOME.x, Math.max(HOME.elev + 420, terrainHeight(HOME.x, z) + 300), z, 0, sp.vStall * 1.7); player.input.throttle = 0.5; }
+  else if (options.spawn) { const p = options.spawn; player.place(p.x, p.y, p.z, p.heading, F.speed); player.input.throttle = 0.85; }
   else { player.place(HOME.x, 1500, HOME.z - 5000, 0, F.speed); player.input.throttle = 0.85; }
   let names = 0;
   const api = {
     enemy(kind, x, y, z, heading, o = {}) { const ac = battle.addAircraft(F[kind], 1, { skill: o.skill || 'veteran', mode: o.mode || 'fighter', name: kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = o.tag; ac.place(x, y, z, heading, SPECS[F[kind]].bomber ? F.speed * 0.8 : F.speed); ac.ai.patrol = { x, y, z }; return ac; },
     wingmen(n) { for (let i = 1; i <= n; i++) { const ac = battle.addAircraft(i % 3 === 0 ? F.heavy : playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }); const side = i % 2 ? 1 : -1, row = Math.ceil(i / 2); ac.place(player.pos.x + side * 40 * row, player.pos.y - 5 * row, player.pos.z + 50 * row, 0, F.speed); ac.ai.leader = player; ac.ai.slot = i; } },
     ground(kind, x, z, tag, o = {}) { if (kind === 'sam' && era === 'prop') kind = 'aaa'; const g = battle.addGround(kind, 1, x, z, o); g.tag = tag; return g; },
-    gates(list) { s.gates = list.map(([x, y, z]) => ({ x, y, z })); },
+    course(list) { s.gates = list.map(([x, z, agl, r]) => ({ x, y: Math.max(0, terrainHeight(x, z)) + agl, z, r: r || 260 })); }, // heights are above whatever is underneath
+    gunsOnly() { player.stores.aam = player.stores.rocket = player.stores.bomb = 0; },
     then(type, text, arg, optional) { s.objectives.push({ type, text, arg, optional: !!optional, done: false }); return api; },
     failIf(fn, why) { s.fails.push({ fn, why }); }
   };
-  def.setup(api, options);
+  def.setup(api, options); s.par = pars(def, era, s.gates);
   return s;
 }
 
@@ -76,7 +155,7 @@ export function updateMission(s, dt) {
   if (s.status !== 'running') return;
   s.time += dt;
   const p = s.player, g = s.gates[s.gate];
-  if (g && Math.hypot(p.pos.x - g.x, p.pos.y - g.y, p.pos.z - g.z) < 260) { s.gate++; s.battle.events.push({ type: 'gate', last: s.gate >= s.gates.length }); }
+  if (g && Math.hypot(p.pos.x - g.x, p.pos.y - g.y, p.pos.z - g.z) < g.r) { s.gate++; s.battle.events.push({ type: 'gate', last: s.gate >= s.gates.length }); }
   if (p.touchdown && !s.landing && p.onGround && s.time > 5) s.landing = p.touchdown;
   if (!p.onGround) s.landing = null;
   const o = s.objectives[s.current];
@@ -84,12 +163,11 @@ export function updateMission(s, dt) {
   const left = s.objectives.slice(s.current);
   if (!p.alive) { s.endTimer += dt; if (s.endTimer > 3.5) { s.status = left.every(x => x.optional) && s.objectives.length ? 'won' : 'lost'; s.why = p.crashWhy ? 'You crashed: ' + p.crashWhy : 'You were shot down'; } return; }
   for (const f of s.fails) if (f.fn(s)) { s.status = 'lost'; s.why = f.why; return; }
-  if (s.objectives.length && !left.length) { s.endTimer += dt; if (s.endTimer > 2.5) s.status = 'won'; }
-  else if (left.length && left.every(x => x.optional) && !s.offered) { s.offered = true; s.battle.events.push({ type: 'complete' }); } // main objectives done; the rest is the player's choice
+  if (s.objectives.length && !left.length) { if (!s.doneAt) s.doneAt = s.time; s.endTimer += dt; if (s.endTimer > 2.5) s.status = 'won'; } // the clock stops when the last objective is done
 }
 export function marker(s) { // where the HUD should point next
   const o = s.objectives[s.current]; if (!o) return null;
   if (o.type === 'gates' && s.gates[s.gate]) return { ...s.gates[s.gate], label: `GATE ${s.gate + 1}/${s.gates.length}` };
-  if (o.type === 'land') return o.arg === 'deck' ? { x: CARRIER.x - 9, y: CARRIER.deck, z: CARRIER.z + 90, label: 'CARRIER' } : { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' };
+  if (o.type === 'land') return o.arg === 'deck' ? { x: C.x - 9, y: C.deck, z: C.z + 90, label: 'CARRIER' } : { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' };
   return null;
 }

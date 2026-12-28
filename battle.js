@@ -61,7 +61,9 @@ export class Battle {
     this.events.push({ type: 'kill', victim: ac, by, how });
     this.events.push({ type: 'explosion', pos: ac.pos.clone(), size: 14 });
   }
-  hurt(ac, n, by, how) { const was = ac.alive; if (ac.damage(n) && was) this.killed(ac, by, how); else if (ac.player) this.events.push({ type: 'hit', pos: ac.pos }); }
+  // Online, each player's own machine decides what their weapons hit: a remote player's shots only draw sparks here, and hits on a remote player are sent to them.
+  hurt(ac, n, by, how) { if (this.net) { if (by && by.remote) return; if (ac.remote) { if (by && by.player) this.net.hit(ac, n, how); return; } }
+    const was = ac.alive; if (ac.damage(n) && was) this.killed(ac, by, how); else if (ac.player) this.events.push({ type: 'hit', pos: ac.pos }); }
 
   // ------------------------------------------------------------------ weapons
   weapons(ac, dt) {
@@ -196,7 +198,7 @@ export class Battle {
     const ai = ac.ai, sk = ai.skill, s = ac.spec, tr = ac.trigger;
     ac.threat = 0;
     for (const m of this.missiles) if (m.target === ac) ac.threat = Math.max(ac.threat, 1 - m.pos.distanceTo(ac.pos) / 6000);
-    if (ai.mode === 'player') return;
+    if (ai.mode === 'player' || ai.mode === 'remote') return;
     tr.gun = false; tr.fire = false; tr.flare = false;
     const inp = ac.input; inp.throttle = 1; inp.brake = 0;
     const fwdv = ac.forward(f), speed = ac.vel.length();
@@ -205,7 +207,7 @@ export class Battle {
 
     // 1. Do not hit the ground: look a few seconds ahead along the flight path.
     let floor = -1e9;
-    for (const tt of [0, 1.5, 3.5, 6]) floor = Math.max(floor, Math.max(0, terrainHeight(ac.pos.x + ac.vel.x * tt, ac.pos.z + ac.vel.z * tt)) - Math.min(0, ac.vel.y * tt));
+    for (const tt of [0, 1.5, 3.5, 6, 8.5]) floor = Math.max(floor, Math.max(0, terrainHeight(ac.pos.x + ac.vel.x * tt, ac.pos.z + ac.vel.z * tt)) - Math.min(0, ac.vel.y * tt));
     const margin = 170 + speed * 0.5;
     if (ac.pos.y - floor < margin) ai.avoid = 1.2;
     if (ai.avoid > 0) { d.set(fwdv.x, 0, fwdv.z).normalize().multiplyScalar(0.75); d.y = 0.7; steer(ac, d.normalize(), 1); return; }
@@ -246,7 +248,9 @@ export class Battle {
       if (range < 110 + closure * 1.2) { d.copy(c).normalize().negate(); d.y += 0.8; d.normalize(); } // too close: break off high
       else if (range < 3200 && closure > (range - 280) * 0.1 + 15) { inp.throttle = 0.12; inp.brake = closure > (range - 280) * 0.1 + 45 ? 1 : 0; } // closing too fast to shoot: match speed instead of flying past
       if (ac.ias < s.vStall * 1.5) pull *= 0.65;
+      else if (inp.throttle === 1 && range < 2500 && ac.ias > s.vStall * Math.sqrt(s.gMax) * 1.1) { inp.throttle = 0.35; inp.brake = ac.ias > s.vStall * Math.sqrt(s.gMax) * 1.35 ? 1 : 0; } // too fast to turn tightly: come back to corner speed
       if (ac.pos.y > 6000) { d.y -= (ac.pos.y - 6000) / 3000; d.normalize(); } // keep the fight down where the air is thick
+      const cap = clamp((ac.ias / s.vStall - 1.25) * (s.power ? 0.45 : 0.9), 0.06, 1); if (d.y > cap) { d.y = cap; d.normalize(); } // do not hang on the propeller climbing after a high target
       const off = steer(ac, d, pull);
       if (off < sk.aim * 1.6 + 7 / range && range < gunRange) ai.burstT = sk.burst;
       tr.gun = ai.burstT > 0 && range < gunRange * 1.3;

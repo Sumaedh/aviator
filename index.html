@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aviator: Air Combat</title>
-<meta name="claude:search" content="Aviator is a 3D air combat flight game that runs in the browser. You fly modern jets or propeller fighters in dogfights, ground attack, carrier landings and an eight-mission campaign with wingmen, using mouse aim, keyboard or a gamepad. Golden-hour islands, sea and clouds with a head-up display. A flight simulator and dogfighting game in the style of arcade air combat sims.">
+<meta name="claude:search" content="Aviator is a 3D air combat flight game that runs in the browser. You fly modern jets or propeller fighters in dogfights, ground attack, carrier landings and 35 levels with bronze, silver and gold medals, online multiplayer dogfights, using mouse aim, keyboard or a gamepad. Golden-hour islands, sea and clouds with a head-up display. A flight simulator and dogfighting game in the style of arcade air combat sims.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Saira+Condensed:wght@500;700;800&display=swap">
 <style>
@@ -32,51 +32,58 @@ kbd { font-family: var(--body); font-weight: 700; color: var(--amber); }
 <div id="loading" class="layer">PREFLIGHT CHECKS</div>
 
 <style>
-#menu { display: grid; grid-template-columns: min(430px, 100vw) 1fr; pointer-events: none; }
-#rail { pointer-events: auto; padding: 22px 24px 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 11px; overflow-y: auto; background: linear-gradient(90deg, rgba(7,11,16,.92), rgba(7,11,16,.72) 75%, rgba(7,11,16,0)); }
-h1 { font-family: var(--display); font-weight: 800; font-size: 58px; line-height: .86; letter-spacing: .03em; margin: 0; } h1 small { display: block; font-size: 17px; font-weight: 500; letter-spacing: .34em; color: var(--amber); margin-top: 8px; }
-.tabs { display: flex; gap: 6px; } .tab { all: unset; cursor: pointer; font-family: var(--display); font-weight: 700; letter-spacing: .1em; font-size: 16px; padding: 6px 12px; border-bottom: 2px solid transparent; color: var(--dim); }
-.tab[aria-selected="true"] { color: var(--text); border-color: var(--amber); }
-.list { display: flex; flex-direction: column; } .item { all: unset; cursor: pointer; display: grid; grid-template-columns: 30px 1fr auto; align-items: baseline; padding: 2px 8px; border-left: 3px solid transparent; font-size: 18px; font-weight: 600; color: var(--dim); }
-.item b { font-family: var(--display); font-weight: 700; color: var(--dim); font-size: 15px; } .item i { font-style: normal; font-size: 13px; letter-spacing: .1em; }
-.item:hover:not([disabled]) { color: var(--text); } .item[aria-pressed="true"] { color: var(--text); border-color: var(--amber); background: linear-gradient(90deg, rgba(255,178,56,.16), transparent); } .item[disabled] { opacity: .38; cursor: default; }
-.label { font-family: var(--display); font-size: 13px; letter-spacing: .2em; color: var(--dim); text-transform: uppercase; }
-.planes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .plane { all: unset; cursor: pointer; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; background: rgba(9,14,20,.5); }
+#menu { display: grid; grid-template-columns: min(450px, 100vw) 1fr; pointer-events: none; }
+#rail { pointer-events: auto; padding: 20px 24px 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; background: linear-gradient(90deg, rgba(7,11,16,.93), rgba(7,11,16,.74) 78%, rgba(7,11,16,0)); }
+h1 { font-family: var(--display); font-weight: 800; font-size: 54px; line-height: .86; letter-spacing: .03em; margin: 0; } h1 small { display: block; font-size: 16px; font-weight: 500; letter-spacing: .34em; color: var(--amber); margin-top: 7px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px 4px; } .tab { all: unset; cursor: pointer; font-family: var(--display); font-weight: 700; letter-spacing: .09em; font-size: 16px; padding: 5px 9px; border-bottom: 2px solid transparent; color: var(--dim); }
+.tab[aria-selected="true"] { color: var(--text); border-color: var(--amber); } .tab:hover { color: var(--text); }
+#page { display: flex; flex-direction: column; gap: 9px; }
+.list { display: flex; flex-direction: column; } .item { all: unset; cursor: pointer; display: grid; grid-template-columns: 26px 1fr auto 22px; gap: 6px; align-items: baseline; padding: 3px 8px; border-left: 3px solid transparent; font-size: 18px; font-weight: 600; color: var(--dim); }
+.item b { font-family: var(--display); font-weight: 700; font-size: 15px; } .item i { font-style: normal; font-size: 14px; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.item:hover { color: var(--text); } .item[aria-pressed="true"] { color: var(--text); border-color: var(--amber); background: linear-gradient(90deg, rgba(255,178,56,.16), transparent); }
+.medal { display: inline-block; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--line); vertical-align: -1px; } .medal.m1 { background: #b0703c; border-color: #d8935a; } .medal.m2 { background: #b9c2cc; border-color: #e6edf3; } .medal.m3 { background: #f2c230; border-color: #ffe27a; box-shadow: 0 0 8px rgba(242,194,48,.7); }
+.label { font-family: var(--display); font-size: 13px; letter-spacing: .2em; color: var(--dim); text-transform: uppercase; } .note { font-size: 15px; line-height: 1.3; color: var(--dim); margin: 0; } .note b, .note a { color: var(--amber); }
+.planes { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; } .planes.small .bars { display: none; } .plane { all: unset; cursor: pointer; padding: 5px 10px; border: 1px solid var(--line); border-radius: 4px; background: rgba(9,14,20,.5); }
 .plane[aria-pressed="true"] { border-color: var(--amber); background: rgba(255,178,56,.1); } .plane strong { display: block; font-family: var(--display); font-size: 18px; line-height: 1.1; letter-spacing: .02em; } .plane span { font-size: 13px; color: var(--dim); }
 .bars { display: grid; grid-template-columns: auto 1fr; gap: 2px 6px; align-items: center; margin-top: 5px; font-size: 11px; letter-spacing: .08em; color: var(--dim); } .bars u { display: block; height: 3px; background: var(--hud); text-decoration: none; }
-.opts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .chip { all: unset; cursor: pointer; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 15px; font-weight: 600; } .chip[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+.opts { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; } .chip { all: unset; cursor: pointer; padding: 3px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 15px; font-weight: 600; } .chip[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); } .chip[disabled] { opacity: .45; cursor: default; }
 .step { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; } .step button { all: unset; cursor: pointer; width: 26px; height: 26px; text-align: center; border: 1px solid var(--line); border-radius: 4px; }
-#fly { all: unset; cursor: pointer; text-align: center; position: sticky; bottom: 14px; margin-bottom: 14px; box-shadow: 0 0 0 14px rgba(7,11,16,.85); font-family: var(--display); font-weight: 800; font-size: 30px; letter-spacing: .16em; padding: 9px 0; border-radius: 4px; background: var(--amber); color: #201400; } #fly:hover { filter: brightness(1.1); }
-#side { align-self: end; justify-self: end; pointer-events: auto; width: min(400px, 92vw); margin: 0 24px 24px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; backdrop-filter: blur(6px); }
-#side h2 { font-family: var(--display); font-size: 30px; margin: 0 0 4px; letter-spacing: .03em; } #side p { margin: 0 0 10px; font-size: 17px; line-height: 1.3; color: var(--text); } #side .keys { font-size: 15px; color: var(--dim); line-height: 1.55; margin: 0; }
-@media (max-width: 820px) { #menu { grid-template-columns: 1fr; } #side { display: none; } }
+.field { display: grid; gap: 3px; } .field input { font: inherit; font-size: 20px; font-weight: 600; color: var(--text); background: rgba(9,14,20,.6); border: 1px solid var(--line); border-radius: 4px; padding: 5px 10px; letter-spacing: .06em; } .field input:focus { outline: 2px solid var(--amber); }
+.go { all: unset; cursor: pointer; text-align: center; font-family: var(--display); font-weight: 800; font-size: 22px; letter-spacing: .12em; padding: 7px 14px; border-radius: 4px; background: var(--amber); color: #201400; } .go.alt { background: none; color: var(--text); border: 1px solid var(--line); } .go:hover { filter: brightness(1.12); }
+#fly { all: unset; cursor: pointer; text-align: center; position: sticky; bottom: 14px; margin-bottom: 14px; box-shadow: 0 0 0 14px rgba(7,11,16,.85); font-family: var(--display); font-weight: 800; font-size: 30px; letter-spacing: .16em; padding: 8px 0; border-radius: 4px; background: var(--amber); color: #201400; } #fly:hover { filter: brightness(1.1); }
+#wallet { position: absolute; top: 18px; right: 24px; pointer-events: none; font-family: var(--display); font-weight: 700; font-size: 20px; letter-spacing: .08em; color: #ffe27a; text-shadow: 0 1px 6px #000; }
+#side { align-self: end; justify-self: end; pointer-events: auto; width: min(430px, 92vw); margin: 0 24px 24px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; backdrop-filter: blur(6px); display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; }
+#side h2 { font-family: var(--display); font-size: 30px; margin: 0; letter-spacing: .03em; grid-column: 1 / -1; } #side p { margin: 0; font-size: 17px; line-height: 1.3; } #side .keys { font-size: 14px; color: var(--dim); line-height: 1.5; grid-column: 1 / -1; margin-top: 6px; }
+#map { position: static; width: 114px; height: 180px; border: 1px solid var(--line); border-radius: 3px; image-rendering: auto; } #pars { font-size: 16px; color: var(--dim); margin-top: 8px; white-space: pre-line; font-variant-numeric: tabular-nums; }
+#top { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); pointer-events: none; font-family: var(--display); font-weight: 700; font-size: 24px; letter-spacing: .08em; color: var(--text); text-shadow: 0 1px 8px #000; font-variant-numeric: tabular-nums; white-space: nowrap; } #top small { font-size: 15px; color: var(--dim); margin-left: 12px; }
+#scores { position: fixed; top: 12px; right: 16px; pointer-events: none; font-size: 16px; font-weight: 600; line-height: 1.35; text-shadow: 0 1px 6px #000; text-align: right; white-space: pre; font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { #menu { grid-template-columns: 1fr; } #side { display: none; } }
 </style>
 <div id="menu" class="layer" hidden>
   <nav id="rail" aria-label="Menu">
     <h1>AVIATOR<small>AIR COMBAT</small></h1>
-    <div class="tabs" role="tablist"><button class="tab" data-tab="campaign">CAMPAIGN</button><button class="tab" data-tab="instant">DOGFIGHT</button><button class="tab" data-tab="free">FREE FLIGHT</button></div>
-    <div class="list" id="missions"></div>
-    <div id="options" class="opts"></div>
-    <div><div class="label">Aircraft</div><div class="planes" id="planes"></div></div>
+    <div class="tabs" role="tablist" id="nav"><button class="tab" data-tab="campaign">CAMPAIGN</button><button class="tab" data-tab="online">ONLINE</button><button class="tab" data-tab="free">FREE FLIGHT</button><button class="tab" data-tab="hangar">HANGAR</button><button class="tab" data-tab="settings">SETTINGS</button></div>
+    <div id="page"></div>
     <button id="fly">FLY</button>
   </nav>
+  <div id="wallet"></div>
   <aside id="side">
-    <h2 id="briefTitle"></h2><p id="brief"></p>
+    <h2 id="briefTitle"></h2><div><p id="brief"></p><p id="pars"></p></div><canvas id="map" width="114" height="180" aria-label="Map of the level"></canvas>
     <p class="keys"><kbd>MOUSE</kbd> point where you want to go &nbsp; <kbd>CLICK</kbd> guns &nbsp; <kbd>RIGHT CLICK</kbd> missile, rocket or bomb<br>
-      <kbd>W S A D</kbd> stick &nbsp; <kbd>Q E</kbd> rudder &nbsp; <kbd>SHIFT</kbd> / <kbd>Z</kbd> or wheel: throttle<br>
-      <kbd>SPACE</kbd> guns &nbsp; <kbd>ENTER</kbd> fire &nbsp; <kbd>R</kbd> next weapon &nbsp; <kbd>T</kbd> next target &nbsp; <kbd>X</kbd> flares<br>
-      <kbd>G</kbd> gear &nbsp; <kbd>F</kbd> flaps &nbsp; <kbd>B</kbd> brakes &nbsp; <kbd>C</kbd> cockpit &nbsp; <kbd>V</kbd> watch target &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>M</kbd> sound<br>Gamepad works too.</p>
+      <kbd>W S A D</kbd> stick &nbsp; <kbd>Q E</kbd> rudder &nbsp; <kbd>SHIFT</kbd> / <kbd>Z</kbd> or wheel: throttle &nbsp; <kbd>SPACE</kbd> guns &nbsp; <kbd>ENTER</kbd> fire<br>
+      <kbd>R</kbd> weapon &nbsp; <kbd>T</kbd> target &nbsp; <kbd>X</kbd> flares &nbsp; <kbd>G</kbd> gear &nbsp; <kbd>F</kbd> flaps &nbsp; <kbd>B</kbd> brakes &nbsp; <kbd>C</kbd> cockpit &nbsp; <kbd>V</kbd> watch target &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>M</kbd> sound. Gamepad works too.</p>
   </aside>
 </div>
+<div id="top" hidden></div><div id="scores" hidden></div>
 
 <style>
 #panel { display: grid; place-items: center; background: rgba(4, 7, 10, .5); z-index: 3; }
-#card { text-align: center; padding: 24px 46px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; backdrop-filter: blur(8px); max-width: 520px; }
+#card { text-align: center; padding: 22px 44px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; backdrop-filter: blur(8px); max-width: 520px; }
 #card h2 { font-family: var(--display); font-weight: 800; font-size: 64px; line-height: 1; margin: 0; letter-spacing: .05em; color: var(--amber); } #card h2.bad { color: var(--bad); }
-#card p { font-size: 18px; margin: 8px 0; } #card .stats { color: var(--dim); font-size: 16px; white-space: pre-line; }
+#card p { font-size: 18px; margin: 8px 0; } #cardMedal { font-family: var(--display); font-weight: 800; font-size: 26px; letter-spacing: .14em; } #card .stats { color: var(--dim); font-size: 16px; white-space: pre-line; }
 .row { display: flex; gap: 10px; justify-content: center; margin-top: 14px; flex-wrap: wrap; } .btn { all: unset; cursor: pointer; font-family: var(--display); font-weight: 700; letter-spacing: .1em; font-size: 18px; padding: 7px 18px; border: 1px solid var(--line); border-radius: 4px; } .btn.main { background: var(--amber); color: #201400; border-color: var(--amber); }
 </style>
-<div id="panel" class="layer" hidden><div id="card"><h2 id="cardTitle"></h2><p id="cardText"></p><p class="stats" id="cardStats"></p><div class="row" id="cardRow"></div></div></div>
+<div id="panel" class="layer" hidden><div id="card"><h2 id="cardTitle"></h2><p id="cardMedal"></p><p id="cardText"></p><p class="stats" id="cardStats"></p><div class="row" id="cardRow"></div></div></div>
 
 <script type="module" src="main.js"></script>
 </body>

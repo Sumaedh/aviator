@@ -1,6 +1,6 @@
 // Sound made on the spot with Web Audio: engine, wind, guns, missiles, explosions and cockpit warning tones.
 export function createAudio() {
-  let ctx = null, master, noiseBuf, n = {}, muted = false;
+  let ctx = null, master, noiseBuf, n = {}, muted = false, vol = 0.5;
   const noise = () => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(); return s; };
   const chain = (...nodes) => { for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]); return nodes; };
   const gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
@@ -9,7 +9,7 @@ export function createAudio() {
   function wake() { // browsers only allow sound after a click or key press
     if (ctx) { ctx.resume(); return; }
     try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
-    master = gain(0.5); const comp = ctx.createDynamicsCompressor(); chain(master, comp, ctx.destination);
+    master = gain(vol); const comp = ctx.createDynamicsCompressor(); chain(master, comp, ctx.destination);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noiseBuf.getChannelData(0); let last = 0; for (let i = 0; i < d.length; i++) { last = (last + 0.04 * (Math.random() * 2 - 1)) / 1.04; d[i] = last * 6 + (Math.random() * 2 - 1) * 0.25; }
     n.jetF = filter('bandpass', 500, 0.7); n.jetG = gain(0); chain(noise(), n.jetF, n.jetG, master);
     n.rumbleG = gain(0); chain(noise(), filter('lowpass', 110), n.rumbleG, master);
@@ -37,6 +37,7 @@ export function createAudio() {
       if (live && f.missile) { on = ph(14); freq = 2300; } else if (live && f.pullUp) { on = true; freq = ph(5) ? 1250 : 850; } else if (live && f.stall) { on = ph(9); freq = 420; } else if (live && f.lock >= 1) { on = true; freq = 1500; } else if (live && f.lock > 0) { on = ph(7); freq = 1100; }
       n.tone.frequency.value = freq; n.toneG.gain.value = on && !muted ? 0.035 : 0;
     },
+    volume(v) { vol = v; if (master) master.gain.value = v; },
     launch() { burst(1800, 0.6, 0.5, 1.3, 0.2); }, flare() { burst(3000, 1, 0.12, 0.25, 0.5); }, hit() { burst(240, 1.2, 0.7, 0.14, 0.5); },
     explosion(dist) { const v = Math.min(1, 900 / Math.max(dist, 60)); if (v > 0.02) { burst(160, 0.4, 1.2 * v, 1.6, 0.25); burst(900, 0.5, 0.35 * v, 0.3, 0.3); } },
     flak() { burst(500, 0.8, 0.05, 0.12, 0.5); }, thunder() { burst(90, 0.3, 1.1, 2.8, 0.4); }, gear() { burst(300, 2, 0.2, 0.5, 0.6); },
