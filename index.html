@@ -18,8 +18,10 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 button { font: inherit; color: inherit; } :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 kbd { font-family: var(--body); font-weight: 700; color: var(--amber); }
 </style>
+<!-- Each of the game's own files is asked for with a version on the end, changed at every release, so a browser never mixes old and new files. -->
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.181.0/examples/jsm/" } }
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.181.0/examples/jsm/",
+  "./terrain.js": "./terrain.js?v=1798481531", "./sim.js": "./sim.js?v=1798481531", "./battle.js": "./battle.js?v=1798481531", "./missions.js": "./missions.js?v=1798481531", "./gfx.js": "./gfx.js?v=1798481531", "./world.js": "./world.js?v=1798481531", "./models.js": "./models.js?v=1798481531", "./fx.js": "./fx.js?v=1798481531", "./hud.js": "./hud.js?v=1798481531", "./audio.js": "./audio.js?v=1798481531", "./net.js": "./net.js?v=1798481531" } }
 </script>
 </head>
 <body>
@@ -85,6 +87,6 @@ h1 { font-family: var(--display); font-weight: 800; font-size: 54px; line-height
 </style>
 <div id="panel" class="layer" hidden><div id="card"><h2 id="cardTitle"></h2><p id="cardMedal"></p><p id="cardText"></p><p class="stats" id="cardStats"></p><div class="row" id="cardRow"></div></div></div>
 
-<script type="module" src="main.js"></script>
+<script type="module" src="main.js?v=1798481531"></script>
 </body>
 </html>
