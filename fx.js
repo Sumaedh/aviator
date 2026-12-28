@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { AIR, AIR_GLSL } from './gfx.js';
 import { terrainHeight } from './terrain.js';
+import { weaponGeo, weaponMat, Trails } from './weapons.js';
 
 // Every particle is a lumpy puff, not a disc: its edge is eaten away by noise, more as it ages, and each has its own turn.
 // Smoke is lit like a ball by the sun and the sky. Fire cools as it ages: white-hot, yellow, orange, red, gone.
@@ -51,8 +52,8 @@ export function createFx(scene, camera, renderer) {
   const uScale = { value: 1 };
   const smoke = new Particles(scene, 7000, false, uScale), fire = new Particles(scene, 3500, true, uScale);
   const tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 1), new THREE.MeshBasicMaterial({ fog: false }), 3000); tracers.frustumCulled = false; tracers.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(tracers);
-  const rounds = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.11, 2.8, 8).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd8d8d2, roughness: 0.5 }), 96); rounds.frustumCulled = false; scene.add(rounds);
-  rounds.material.onBeforeCompile = sh => Object.assign(sh.uniforms, AIR);
+  const rounds = {}, counts = {}; for (const k of ['aam', 'rocket', 'bomb', 'rocket0', 'bomb0']) { const r = rounds[k] = new THREE.InstancedMesh(weaponGeo(k), weaponMat(), 64); r.frustumCulled = false; r.count = 0; scene.add(r); } // each weapon flies as the same model that hung under the wing
+  const trails = new Trails(scene);
   const fires = []; // long-burning wrecks: { pos, until, size }
 
   function explosion(pos, size, water) { // a flash, a fireball that boils and cools, smoke rising out of it, burning fragments thrown clear
@@ -74,14 +75,18 @@ export function createFx(scene, camera, renderer) {
     }
     tracers.count = n; tracers.instanceMatrix.needsUpdate = true; if (tracers.instanceColor) tracers.instanceColor.needsUpdate = true;
     // Missiles, rockets and bombs, with their smoke.
-    n = 0;
+    for (const k in rounds) counts[k] = 0;
     for (const m of battle.missiles) {
-      if (n >= 96) break; v1.copy(m.vel).normalize(); q.setFromUnitVectors(Z, v1.negate()); const k = m.kind === 'bomb' ? 2.2 : m.kind === 'rocket' ? 0.55 : 1;
-      rounds.setMatrixAt(n++, m4.compose(m.pos, q, v3.set(k, k, m.kind === 'bomb' ? 0.8 : k)));
-      if (m.burn > 0) { fire.emit(m.pos.x, m.pos.y, m.pos.z, m.vel.x * 0.9, m.vel.y * 0.9, m.vel.z * 0.9, 2.2, 0.06, 4, 2.6, 1.2, 0, 0); for (let j = 0; j < 2; j++) smoke.emit(m.pos.x - m.vel.x * dt * j * 0.5, m.pos.y - m.vel.y * dt * j * 0.5, m.pos.z - m.vel.z * dt * j * 0.5, R(2), R(2), R(2), 1.6, 2.2 + Math.random() * 1.6, 0.8, 0.8, 0.8, 4, 0.5, 0, 0.5); }
-      else if (m.kind !== 'bomb' && Math.random() < 0.3) smoke.emit(m.pos.x, m.pos.y, m.pos.z, 0, 0, 0, 1, 1.2, 0.7, 0.7, 0.7, 3, 0.5, 0, 0.25);
+      const old = m.old ??= !!(m.owner && m.owner.spec.power), k = m.kind === 'bomb' ? (old ? 'bomb0' : 'bomb') : m.kind === 'rocket' ? (old ? 'rocket0' : 'rocket') : 'aam', r = rounds[k]; if (counts[k] >= 64) continue;
+      if (m.wait > 0 && m.quat) q.copy(m.quat); else { v1.copy(m.vel).normalize(); q.setFromUnitVectors(Z, v1.negate()); }                                  // falls off the rail level, then flies where it points
+      const far = Math.max(1, m.pos.distanceTo(camera.position) / 420) * (m.kind === 'sam' ? 1.7 : 1); r.setMatrixAt(counts[k]++, m4.compose(m.pos, q, v3.set(far, far, far)));   // kept a few pixels long at range, so a shot can be followed
+      if (m.burn > 0 && !(m.wait > 0)) { v1.copy(m.vel).normalize(); const fl = m.kind === 'rocket' ? 0.8 : 1.5;
+        fire.emit(m.pos.x + v1.x * fl, m.pos.y + v1.y * fl, m.pos.z + v1.z * fl, m.vel.x * 0.97, m.vel.y * 0.97, m.vel.z * 0.97, m.kind === 'rocket' ? 1.3 : 2.4, 0.05, 9, 6.5, 3.4, 0, 0);          // the motor: a short white-hot flame that blooms
+        trails.add(m, v2.copy(m.pos).addScaledVector(v1, 2.5), m.kind === 'rocket' ? 0.55 : 1, m.kind === 'rocket' ? 5 : m.kind === 'sam' ? 18 : 13); }
+      else if (m.kind !== 'bomb' && !(m.wait > 0)) trails.add(m, m.pos, 0.22, 6, 14);                                                                           // burnt out: a thin haze
     }
-    rounds.count = n; rounds.instanceMatrix.needsUpdate = true;
+    for (const k in rounds) { rounds[k].count = counts[k]; rounds[k].instanceMatrix.needsUpdate = true; }
+    trails.update(battle.time, battle.air, col.copy(AIR.uSunCol.value).multiplyScalar(0.22).addScalar(0.62));
     for (const f of battle.flares) { fire.emit(f.pos.x, f.pos.y, f.pos.z, f.vel.x, f.vel.y, f.vel.z, 7, 0.07, 5, 4, 2.4, 0, 0); if (Math.random() < 0.5) smoke.emit(f.pos.x, f.pos.y, f.pos.z, R(2), 1, R(2), 1.5, 1.6, 0.85, 0.85, 0.85, 3, 0.6, 0, 0.35); }
     // Aircraft: battle damage smoke, fire on the way down, vapour off the wingtips, contrails, spray off the sea.
     for (const { ac, group } of crafts) {
@@ -101,9 +106,9 @@ export function createFx(scene, camera, renderer) {
       if (Math.random() < 0.5) fire.emit(f.pos.x + R(f.size * 0.25), f.pos.y + 1, f.pos.z + R(f.size * 0.25), R(1), 4 + Math.random() * 4, R(1), f.size * 0.4, 0.6, 3, 1.1, 0.25, 1, 0.5); }
     smoke.update(dt); fire.update(dt);
   }
-  return { update, explosion, clear() { smoke.clear(); fire.clear(); fires.length = 0; },
+  return { update, explosion, clear() { smoke.clear(); fire.clear(); trails.clear(); fires.length = 0; },
     burn(pos, size, until) { fires.push({ pos: pos.clone(), size, until }); },
-    muzzle(pos, vel) { fire.emit(pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, 3.2, 0.05, 5, 3, 1, 0, 0); },
+    muzzle(pos, vel) { fire.emit(pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, 1.1, 0.04, 6, 4, 1.6, 0, 0); },
     puff(pos, water) { const c = water ? 0.92 : 0.45; for (let i = 0; i < 3; i++) smoke.emit(pos.x, pos.y + 0.5, pos.z, R(2), 5 + Math.random() * 6, R(2), 2.2, 0.9 + Math.random() * 0.5, c, c, water ? 0.95 : 0.38, 2.5, 1, 9, 0.7); },
     spark(pos) { for (let i = 0; i < 4; i++) fire.emit(pos.x, pos.y, pos.z, R(25), R(25), R(25), 1.6, 0.16 + Math.random() * 0.2, 5, 3.5, 1.2, 0, 0.5, 6); } };
 }

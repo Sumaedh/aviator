@@ -8,17 +8,30 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { terrainHeight } from './terrain.js';
+import { terrainHeight, RELIEF } from './terrain.js';
 
 // Uniforms every material shares: where the sun is and what the air looks like.
 export const AIR = {
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uHaze: { value: new THREE.Color(0.6, 0.7, 0.8) }, uGlow: { value: new THREE.Color(1, 0.7, 0.4) },
   uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uNoise: { value: null }, uCover: { value: 0.4 },
-  uShade: { value: null }, uShadeBox: { value: new THREE.Vector4() }
+  uShade: { value: null }, uShadeBox: { value: new THREE.Vector4() },
+  uRelief: { value: new THREE.DataTexture(new Uint16Array(1), 1, 1, THREE.RedFormat, THREE.HalfFloatType) }, uReliefN: { value: new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1) }, uReliefOn: { value: 0 },
+  uReliefBox: { value: new THREE.Vector4(RELIEF.x0, RELIEF.z0, 1 / (RELIEF.nx * RELIEF.cell), 1 / (RELIEF.nz * RELIEF.cell)) }
 };
 // Mountain shadows. One picture of the whole map holds, for every spot, the height below which the land to sunward blocks the sun.
 // It is worked out again whenever the sun moves: each row takes its answer from the row next to it on the sunward side, so one sweep does it.
 const SH = { x0: -22000, z0: -55000, nx: 384, nz: 705, cell: 115 }; let heights, shadeTex;
+AIR.uRelief.value.needsUpdate = AIR.uReliefN.value.needsUpdate = true;
+// The erosion bake: height change for physics and the vertex shader, normals and sky visibility for the land's shading. The game runs on the plain formula until both pictures are in.
+export async function loadRelief(base = 'assets/') {
+  const get = url => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; }), [a, b] = await Promise.all([get(base + 'relief.png'), get(base + 'relief_n.webp')]), { nx, nz, unit } = RELIEF;
+  if (a.width !== nx || a.height !== nz) throw new Error('relief.png is not the size terrain.js expects');
+  const c = document.createElement('canvas'); c.width = nx; c.height = nz; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0); const px = x.getImageData(0, 0, nx, nz).data, n = nx * nz, D = new Int16Array(n), half = new Uint16Array(n);
+  for (let i = 0; i < n; i++) { const v = (px[i * 4] << 8 | px[i * 4 + 1]) - 32768; D[i] = v; half[i] = THREE.DataUtils.toHalfFloat(v * unit); }
+  const h = new THREE.DataTexture(half, nx, nz, THREE.RedFormat, THREE.HalfFloatType); h.magFilter = h.minFilter = THREE.LinearFilter; h.needsUpdate = true;
+  const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true;
+  RELIEF.data = D; AIR.uRelief.value = h; AIR.uReliefN.value = t; AIR.uReliefOn.value = 1; heights = null; castShadows(AIR.uSunDir.value);
+}
 export function shadowHeights(heights, nx, nz, cell, dir) {
   const n = nx * nz;
   const hs = new Float32Array(n).fill(-1e4), along = Math.abs(dir.z) >= Math.abs(dir.x), major = along ? dir.z : dir.x, minor = (along ? dir.x : dir.z) / Math.abs(major), N = along ? nz : nx, M = along ? nx : nz, step = major > 0 ? -1 : 1;
@@ -150,8 +163,8 @@ void main() {
   col = clamp(col + vec3(0.75, 0.82, 1.0) * uBolt, 0.0, 1.0);   // the contrast curve below turns anything brighter than white black: the sun's glare must stop at white
   // Grade: a little more contrast, warm highlights, cool shadows.
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(col, col * col * (3.0 - 2.0 * col), 0.32);
-  col = mix(vec3(l), col, 1.1) * mix(vec3(0.95, 1.0, 1.07), vec3(1.05, 1.0, 0.93), smoothstep(0.1, 0.8, l));
+  col = clamp((col - 0.018) / 0.982, 0.0, 1.0); col = mix(col, col * col * (3.0 - 2.0 * col), 0.58);   // firm blacks and a real S-curve: the picture was milky
+  col = mix(vec3(l), col, 1.2) * mix(vec3(0.95, 1.0, 1.07), vec3(1.05, 1.0, 0.93), smoothstep(0.1, 0.8, l));
   col *= mix(vec3(1.0), vec3(1.13, 1.0, 0.8), uWarm * (0.35 + 0.65 * smoothstep(0.05, 0.6, l)));   // golden hour: the light itself is orange
   col *= 1.0 - uVig * r2 * 1.7;
   // High g: vision greys and tunnels; negative g: red. Hits flash.
@@ -202,7 +215,7 @@ export function createStage(canvas) {
   composer.addPass(clouds);
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.22, 0.6, 1.0); composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  const lensU = { tDiffuse: { value: null }, uT: { value: 0 }, uDistort: { value: 0.16 }, uCA: { value: 0.035 }, uGrain: { value: 0.024 }, uVig: { value: 0.55 }, uBlur: { value: 0 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uRain: { value: 0 }, uBolt: { value: 0 }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
+  const lensU = { tDiffuse: { value: null }, uT: { value: 0 }, uDistort: { value: 0.16 }, uCA: { value: 0.035 }, uGrain: { value: 0.024 }, uVig: { value: 0.34 }, uBlur: { value: 0 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uRain: { value: 0 }, uBolt: { value: 0 }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   composer.addPass(new QuadPass(LENS_FRAG, lensU));
 
   let quality = 2, slow = 0; const sunScreen = new THREE.Vector3();

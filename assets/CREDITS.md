@@ -7,3 +7,7 @@
 | `ground.webp`, tiles 1, 3, 4, 5, 6, 7 (alpine meadow, sand, snow, asphalt, forest canopy, crop rows) | Pictures of ground seen from above | Generated with Higgsfield (Nano Banana 3), 28 December 2026, then evened out and made to repeat with `tools/ground.py` | Generated for this project |
 
 Everything else in the game (land shape, sea, sky, clouds, effects, sound, buildings, trees) is drawn or synthesised by the code.
+
+| `fonts/archivo.woff2` | Archivo variable (menus) | Omnibus-Type, from the `@fontsource-variable/archivo` package | SIL Open Font License 1.1 |
+| `fonts/b612mono-*.woff2` | B612 Mono (clock, key caps, head-up display) | Airbus / Intactile / PolarSys, from `@fontsource/b612-mono` | SIL Open Font License 1.1 |
+| `relief.png`, `relief_n.webp` | Erosion bake of the game's own terrain | Made with `tools/terrain.py` | Own work |

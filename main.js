@@ -1,14 +1,14 @@
 // Aviator: ties the flight and combat core to the picture, the controls, the menus, the save file, the network and the sound.
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
-import { createStage } from './gfx.js';
+import { createStage, loadRelief } from './gfx.js';
 import { createWorld, buildGroundUnit, burnOut, loadGround } from './world.js';
 import { buildAircraft, animateAircraft, SCHEMES, loadSkins, reskin } from './models.js';
 import { createFx } from './fx.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { Battle } from './battle.js';
-import { SPECS, Aircraft, steer, clamp, KT, FT } from './sim.js';
+import { SPECS, Aircraft, steer, aimAt, clamp, KT, FT } from './sim.js';
 import { EVENTS, SANDBOX, startMission, updateMission, medalFor, spawnPoint } from './missions.js';
 import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
 import { joinRoom } from './net.js';
@@ -16,6 +16,7 @@ import { joinRoom } from './net.js';
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator';
 const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage;
 const world = createWorld(scene), fx = createFx(scene, camera, stage.renderer), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle();
+for (const w of [400, 700]) document.fonts?.load(`${w} 16px "B612 Mono"`);   // the flight display is drawn on a canvas, which only uses a typeface that has already been fetched
 const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 // What is kept between visits: medals, best times, coins, paint, settings. Stored in this browser only.
@@ -28,6 +29,7 @@ function applySettings() { if (params.has('quality')) { stage.quality = +params.
 const ui = { tab: save.seen ? 'campaign' : 'help', dev: '', event: 0, level: 0, sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], groundMeshes = new Map(), gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
+if (new URLSearchParams(location.search).get('relief') !== '0') loadRelief().catch(e => console.warn('relief not loaded, flying over the plain formula:', e));
 loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => reskin(crafts.map(c => c.group)));   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
@@ -35,6 +37,7 @@ const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT
 stage.onThunder = () => audio.thunder();
 const aim = { yaw: 0, pitch: 0 }, aimDir = new THREE.Vector3(0, 0, -1), camDir = new THREE.Vector3(0, 0, -1), camUp = new THREE.Vector3(0, 1, 0);
 const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), rp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), q0 = new THREE.Quaternion();
+const AIRS = { golden: { x: 1.5, z: 1, gust: 0.13 }, day: { x: 4.2, z: 1.8, gust: 0.28 }, dusk: { x: 2.5, z: -1, gust: 0.16 }, storm: { x: 9, z: 4, gust: 1 } };   // wind (m/s, the way the air moves) and rough air for each sky
 const level = () => ui.tab === 'campaign' ? EVENTS[ui.event].levels[ui.level] : ui.tab === 'online' ? SANDBOX.arena : SANDBOX[ui.sub];
 
 // ---------------------------------------------------------------- who is holding what: a mouse, a touchpad, thumbs on glass, keys, a gamepad
@@ -67,7 +70,7 @@ function fly(o = {}) {
   const def = level(); gen++;
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn, name: save.name || 'You' });
   player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;
-  stage.setTime(ui.tab === 'free' ? ui.time : def.time); populate();
+  const sky = ui.tab === 'free' ? ui.time : def.time; stage.setTime(sky); Object.assign(battle.air, AIRS[sky] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
   hud.say(def.title.toUpperCase(), '#ffb238', 6); if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
@@ -149,17 +152,19 @@ drag($('zone'), e => { const st = $('stick'), R = st.offsetWidth / 2; if (hold &
   let x = (e.clientX - hold.x) / (R * 0.75), y = (e.clientY - hold.y) / (R * 0.75); const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } thumb.x = x; thumb.y = y; $('knob').style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`; },
   e => { if (hold && e.pointerId !== hold.id) return; hold = null; thumb.x = thumb.y = 0; $('knob').style.transform = ''; Object.assign($('stick').style, { left: '', top: '', bottom: '' }); });
 drag($('thr'), e => { const r = $('thr').getBoundingClientRect(); thumb.thr = clamp(1 - (e.clientY - r.top) / r.height, 0, 1); }, () => { thumb.thr = null; });
-const wingV = new THREE.Vector3();
+const wingV = new THREE.Vector3(), kb = { p: 0, r: 0, y: 0 };
 function wingGuard(p) { // Assisted, close to the ground: no more bank than keeps the low wingtip clear of it. (Flying toward a point, the aircraft would otherwise roll 50 degrees for a turn of 6.)
   if (!p.assist || p.onGround || p.agl > 60) return; const bank = -wingV.set(1, 0, 0).applyQuaternion(p.quat).y, cap = clamp((p.agl - 3) / 45, 0.06, 1.2);
   if (bank > cap) p.input.roll = Math.min(p.input.roll, (cap - bank) * 4); else if (bank < -cap) p.input.roll = Math.max(p.input.roll, (-cap - bank) * 4); }
 function control(dt) { // the player's hands on the aircraft, once per rules step
   const p = player; if (!p.alive || p.ai.mode !== 'player') return;
   const pad = [...(navigator.getGamepads?.() ?? [])].find(g => g), ax = i => { const v = pad?.axes[i] ?? 0; return Math.abs(v) > 0.12 ? v : 0; }, btn = i => pad?.buttons[i]?.pressed ?? false;
-  let pitchK = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp') + ax(1) * (save.invert ? -1 : 1), rollK = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft') + ax(0), yawK = down('KeyE') - down('KeyQ') + ax(2);
+  const kp = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp'), kr = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), ky = down('KeyE') - down('KeyQ');
+  kb.p += (kp - kb.p) * Math.min(1, dt * (kp ? 4.5 : 10)); kb.r += (kr - kb.r) * Math.min(1, dt * (kr ? 6 : 12)); kb.y += (ky - kb.y) * Math.min(1, dt * (ky ? 5 : 10));   // a key is all or nothing, a hand is not: a tap is a nudge, a held key builds to full travel in a quarter of a second
+  let pitchK = (Math.abs(kb.p) > 0.02 ? kb.p : 0) + ax(1) * (save.invert ? -1 : 1), rollK = (Math.abs(kb.r) > 0.02 ? kb.r : 0) + ax(0), yawK = kb.y + ax(2);
   const sch = scheme(), up = save.invert ? -1 : 1, dz = v => Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92;
   const sx = sch === 'touch' ? thumb.x : sch === 'pointer' ? dz(cur.x) : 0, sy = sch === 'touch' ? thumb.y : sch === 'pointer' ? dz(cur.y) : 0;
-  if (mouseAim && !pitchK && !rollK) { aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); steer(p, aimDir, 1); wingGuard(p); }
+  if (mouseAim && !pitchK && !rollK) { aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); aimAt(p, aimDir, dt); wingGuard(p); }
   else if (onScreen() && !pitchK && !rollK) { // thumb stick or free pointer: the aircraft is flown toward where the stick points
     p.forward(aimDir); const cap = p.assist ? Math.asin(clamp((p.ias / p.spec.vStall - 1.25) * (p.spec.power ? 0.45 : 0.9), 0.06, 0.93)) : 1.2;                     // Assisted: no steeper a climb than the speed can pay for
     const low = p.assist && !p.onGround ? clamp(p.agl / 160, 0.2, 1) : 1;                                                                                             // Assisted: no steep dives while close to the ground
@@ -170,6 +175,7 @@ function control(dt) { // the player's hands on the aircraft, once per rules ste
   p.input.yaw = clamp(p.input.yaw + yawK, -1, 1);
   p.input.throttle = clamp(p.input.throttle + (down('ShiftLeft', 'ShiftRight') - down('KeyZ') + (pad ? (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0) : 0)) * 0.7 * dt + mouse.wheel, 0, 1); mouse.wheel = 0; if (thumb.thr != null) p.input.throttle = thumb.thr;
   p.input.brake = down('KeyB') || btn(10) ? 1 : 0;
+  p.aimHelp = p.assist ? (sch === 'touch' ? 0.04 : mouseAim ? 0.014 : 0.03) : 0;                                   // Assisted: the guns are laid on the firing solution once the nose is nearly on it. More help where the controls are coarser
   p.trigger.gun = !!(down('Space') || (mouse.l && (mouseAim || sch === 'pointer')) || btn(0)); p.trigger.fire = !!(down('Enter') || (mouse.r && (mouseAim || sch === 'pointer')) || btn(1) || btn(2)); p.trigger.flare = !!(down('KeyX') || btn(4));
   if (!p.target || !p.target.alive) { if ((hintT += dt) > 0.5) { hintT = 0; battle.cycleTarget(p, false); } }
 }
@@ -253,7 +259,7 @@ function updateCamera(dt, alpha) {
   camera.fov += (fov - camera.fov) * ease(dt, 3); camera.near = clamp(p.agl * 0.03, 2, 9); camera.updateProjectionMatrix();
   // The lens reacts: streaks at speed down low, grey-out under sustained g, red-out pushing over.
   const fly = mode === 'fly' && p.alive;
-  lens.uBlur.value += ((fly ? clamp((speed - 70) / 330, 0, 1) * (0.3 + 0.4 * clamp(1 - p.agl / 900, 0, 1)) : 0.1) - lens.uBlur.value) * ease(dt, 2);
+  lens.uBlur.value += ((fly ? clamp((speed - 70) / 330, 0, 1) * (0.1 + 0.3 * clamp(1 - p.agl / 500, 0, 1)) : 0.05) - lens.uBlur.value) * ease(dt, 2);
   gLoc = clamp(gLoc + (fly ? (p.g > 8 ? (p.g - 8) * 0.14 : -0.6) : -1) * dt, 0, 1); lens.uG.value = gLoc;
   lens.uRed.value += ((fly && p.g < -1.6 ? clamp((-p.g - 1.6) / 2, 0, 1) : 0) - lens.uRed.value) * ease(dt, 3); lens.uFlash.value = Math.max(0, lens.uFlash.value - dt * 2.5);
 }

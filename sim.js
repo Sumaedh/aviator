@@ -28,6 +28,10 @@ function liftCurve(x, a, a0, sharp) {
 
 const machLift = (M, jet) => 1 + 0.2 * ss(0.5, 0.93, M) - (jet ? 0.48 : 0.3) * ss(1.0, 2.0, M); // lift slope rises toward Mach 1, then falls
 
+// What hangs under the wings: weight in kg and drag area in square metres of each missile, rocket and bomb, carried until it is fired or dropped.
+// An aircraft's listed weight and drag are with a full load, so every one that leaves makes it lighter and cleaner than that.
+export const STORE = { aam: { m: 85, cdA: 0.008 }, rocket: { m: 12, cdA: 0.0012 }, bomb: { m: 230, cdA: 0.02 } };
+
 // ---------------------------------------------------------------- aircraft definitions
 // wing/tail/fin: a = lift slope per radian, a0 = where the flow lets go, z = distance of its lift centre behind the centre of gravity.
 function design(o) {
@@ -120,7 +124,7 @@ export class Aircraft {
     const s = this.spec;
     Object.assign(this, { thr: 0.8, ab: 0, thrust: 0, shaft: 0, washQ: 0, swirl: 0, gearDown: false, gear: 0, flaps: 0, flapsDown: false, hp: s.hp, alive: true, onGround: false, wow: 0, alpha: 0, beta: 0, alphaDot: 0, betaDot: 0, sep: 0,
       g: 1, ias: 0, mach: 0, agl: 1000, ammo: s.gun.ammo, stores: { ...s.stores }, flares: s.flares, gunHeat: 0, airTime: 9, trapped: false, cat: false, crashed: null, crashWhy: null, touchdown: null,
-      de: 0, da: 0, dr: 0, trimE: 0, aBias: 0, holdPsi: 0, psiI: 0, steerAngle: 0, fuel: s.fuelMax * 0.8, mass: s.mass });
+      de: 0, da: 0, dr: 0, trimE: 0, aBias: 0, aimA: null, aimT: 0, cdStores: 0, holdPsi: 0, psiI: 0, steerAngle: 0, fuel: s.fuelMax * 0.8, mass: s.mass });
     this.omega.set(0, 0, 0); this.omegaDot.set(0, 0, 0);
   }
   // In the air: position, heading, speed along the flight path (pitch = climb angle). The nose is raised to the angle of attack that carries the weight.
@@ -154,7 +158,7 @@ export class Aircraft {
     const s = this.spec, q = this.quat, v = this.vel, o = this.omega, inp = this.input, st = this.stick;
     atmosphere(this.pos.y, A);
     qi.copy(q).invert();
-    if (env.wind) env.wind(this.pos, wind); else wind.set(0, 0, 0);
+    if (env.wind) env.wind(this.pos, wind, this.agl); else wind.set(0, 0, 0);
     vb.copy(v).sub(wind).applyQuaternion(qi);                               // velocity through the air, in body axes
     const V = vb.length(), qbar = 0.5 * A.rho * V * V;
     this.ias = V * Math.sqrt(A.rho / 1.225);
@@ -196,7 +200,10 @@ export class Aircraft {
       this.thrust = (Tmil * (0.05 + 0.95 * Math.min(this.thr / 0.9, 1)) + (Tab - Tmil) * this.ab) * dmg;
       if (this.realistic) this.fuel -= this.thrust * (2.25e-5 + 3.3e-5 * this.ab) * dt;
     }
-    if (this.realistic) { this.fuel = Math.max(0, this.fuel); this.mass = s.empty + s.payload + this.fuel; }
+    const L = s.stores, N = this.stores, na = L.aam - N.aam, nr = L.rocket - N.rocket, nb = L.bomb - N.bomb;                // missiles, rockets and bombs gone
+    if (this.realistic) this.fuel = Math.max(0, this.fuel);
+    this.mass = (this.realistic ? s.empty + s.payload + this.fuel : s.mass) - na * STORE.aam.m - nr * STORE.rocket.m - nb * STORE.bomb.m;
+    this.cdStores = -(na * STORE.aam.cdA + nr * STORE.rocket.cdA + nb * STORE.bomb.cdA) / s.S;
   }
 
   // Flight controls. Jets, AI pilots and Assisted mode fly by wire: the stick asks for angle of attack (g at speed), roll rate and
@@ -210,17 +217,18 @@ export class Aircraft {
     const ease = this.assist && V > 20 ? clamp(-this.vel.y / V * 2.5, -0.5, 0.6) * clamp(upY, 0, 1) * (1 - Math.min(1, Math.abs(st.pitch) * 3)) : 0;
     const a1g = clamp((upY + ease) / gPerRad + s.aZero - this.flaps * 0.07 + this.aBias, -0.05, as * 0.75);                               // angle of attack that holds 1 g: where a neutral stick sits
     const stiff = s.power ? Math.min(1, s.qStick / Math.max(qbar, 1)) : 1;
+    if (this.aimT > 0) this.aimT--; else this.aimA = null;                                                               // the instructor's request lasts one rules step: no call, no request
     let eT, aT, rT; const onWheels = this.onGround, direct = this.realistic && !!s.power, up = fwd.set(0, 0, -1).applyQuaternion(this.quat).y;
     if (onWheels && !this.assist) eT = st.pitch * limE;                                                                    // on the wheels: stick straight to the tail
-    else if (onWheels && s.jet) eT = st.pitch > 0 ? limE * clamp(6 * (st.pitch * 0.8 * s.tailAngle - up) - 1.5 * o.x, -1, 1) : st.pitch * limE; // Assisted jets: the stick asks for a nose-up angle that keeps the tail off the runway
+    else if (onWheels && s.jet) eT = st.pitch > 0 ? limE * clamp(6 * (Math.min(st.pitch * 1.6, 1) * 0.88 * s.tailAngle - up) - 1.5 * o.x, -1, 1) : st.pitch * limE; // Assisted jets: the stick asks for a nose-up angle that keeps the tail off the runway; a firm pull asks for nearly all of it
     else if (direct) {
       if (Math.abs(st.pitch) < 0.06 && upY > 0.8 && Math.abs(this.vel.y) < 0.15 * V) this.trimE = clamp(this.trimE + clamp((a1g - this.alpha) * 0.7 - this.alphaDot * 0.25, -0.1, 0.1) * dt, -limE * 0.7, limE * 0.7); // near level with the stick centred, the pilot retrims; otherwise the trim stays where it was
       eT = this.trimE + st.pitch * limE * stiff;
     } else { // also Assisted propeller aircraft on the runway: the tail is held down, comes up as speed builds, and a landing does not balloon
-      if (!onWheels && Math.abs(st.pitch) < 0.05) this.aBias = clamp(this.aBias + (upY + ease - this.g) / gPerRad * 1.5 * dt, -0.04, 0.04);                 // stick centred: it holds the g it should, whatever the trim
+      if (!onWheels && this.aimA == null && Math.abs(st.pitch) < 0.05) this.aBias = clamp(this.aBias + (upY + ease - this.g) / gPerRad * 1.5 * dt, -0.04, 0.04);                 // stick centred: it holds the g it should, whatever the trim
       const a0 = onWheels ? Math.max(s.aZero + (this.input.throttle > 0.5 ? 1.08 : 0.5) * (a1g - s.aZero), (s.groundPitch + 0.01) * clamp((1 - this.ias / s.vStall) / 0.4, 0, 1)) : a1g;
       const aTop = s.jet && this.gear > 0.5 ? Math.min(s.aLimit, s.tailAngle * 0.95) : s.aLimit, aMax = Math.min(aTop, s.gMax / gPerRad + s.aZero), aMin = -Math.min(as * 0.45, 3 / gPerRad) + s.aZero;
-      const aCmd = st.pitch >= 0 ? a0 + st.pitch * (Math.max(aMax, a0) - a0) : a0 + st.pitch * (a0 - aMin);
+      const aCmd = this.aimA != null && !onWheels ? clamp(this.aimA, aMin, Math.max(aMax, a0)) : st.pitch >= 0 ? a0 + st.pitch * (Math.max(aMax, a0) - a0) : a0 + st.pitch * (a0 - aMin);   // aimA: the instructor asks for an angle of attack outright
       const wn = Math.min(s.wn, Math.sqrt(2.3 * Ge * limE));                                                               // no quicker than the tail has the strength for (thin air, low speed)
       eT = this.de + 0.55 * ((wn * wn * (aCmd - this.alpha) - 1.5 * wn * this.alphaDot) - od.x) / Ge;                       // pitch: track the commanded angle of attack
       this.trimE += (this.de - this.trimE) * Math.min(1, dt);
@@ -236,7 +244,7 @@ export class Aircraft {
     else {
       const pLim = Math.min(s.pMax, Math.sqrt(0.36 * Ge * limE / (s.couple * Math.max(Math.tan(Math.abs(this.alpha)), 0.02))));      // rolling while pulling pitches the nose up (inertia coupling): roll no faster than the tail can hold
       aT = this.da + 0.55 * ((st.roll * pLim + o.z) / s.tauRoll + od.z) / Ga;                                              // roll: track the commanded roll rate
-      rT = this.dr + 0.55 * ((9 * (this.beta + st.yaw * 0.14) + 4.5 * this.betaDot) + od.y) / Gr;                          // yaw: keep the slip at what the pedals ask, normally zero
+      rT = this.dr + 0.55 * ((YAW.w * YAW.w * (this.beta + st.yaw * 0.14) + 1.5 * YAW.w * this.betaDot) + od.y) / Gr;      // yaw: keep the slip at what the pedals ask, normally zero
       if (this.alpha > as + 0.12 || this.alpha < -0.3 || Math.abs(this.beta) > 0.45) { aT = 0; rT = limR * clamp(o.y * 1.5, -1, 1); } // out of control: ailerons neutral, rudder against the spin, nose down
     }
     const rate = T.rate * dt, rateA = 2.2 * dt;
@@ -277,7 +285,7 @@ export class Aircraft {
     }
     this.sep = sep;
     const dmg = 1 - this.hp / s.hp, wave = (s.jet ? 1.35 : 7) * ss(s.jet ? 0.88 : 0.68, s.jet ? 1.08 : 0.9, M) * (1 - 0.22 * ss(1.2, 2.2, M));
-    const cd0 = s.cd0 * (1 + wave) + this.gear * 0.022 + flap * 0.035 + (s.jet && this.wow < 0.25 ? this.input.brake * 0.06 : 0) + dmg * 0.02;
+    const cd0 = s.cd0 * (1 + wave) + this.cdStores + this.gear * 0.022 + flap * 0.035 + (s.jet && this.wow < 0.25 ? this.input.brake * 0.06 : 0) + dmg * 0.02;
     if (V > 0.5) { const kd = qbar * s.S * cd0 / V; Fb.x -= kd * vb.x; Fb.y -= kd * vb.y; Fb.z -= kd * vb.z; }
     const cy = 0.45 * rho * s.sideArea * vb.x * Math.abs(vb.x), cz = 0.45 * rho * s.planArea * vb.y * Math.abs(vb.y);      // fuselage broadside to the air
     Fb.x -= cy; Fb.y -= cz; Tb.y -= s.sideZ * cy; Tb.x += s.planZ * cz;
@@ -345,3 +353,38 @@ export function steer(ac, dir, pull = 1, out = ac.input) {
   out.yaw = clamp(d.x * 5, -1, 1) * fine;
   return off;
 }
+
+// The instructor behind mouse aim: puts the nose on a world direction and holds it there. Where steer() works the stick, this asks the
+// fly-by-wire for the angle of attack and the sideslip that put the nose on the point now, and banks only as far as bringing the flight
+// path round behind the nose needs. Small corrections are made with pitch and rudder; a point far off the nose is rolled toward, then pulled to.
+const upB = new Vector3(), aimV = new Vector3();
+export function aimAt(ac, dir, dt = 1 / 60, out = ac.input) {
+  const s = ac.spec, o = ac.omega, R = ac.aimR ??= { prev: new Vector3().copy(dir), v: new Vector3() };
+  aimV.copy(dir).sub(R.prev).divideScalar(dt); R.prev.copy(dir);                                         // how fast the point itself is being moved across the sky
+  if (aimV.length() * dt > 0.012) aimV.set(0, 0, 0);                                                      // a flick to somewhere new is a new place to go, not a speed to keep up with
+  R.v.lerp(aimV, Math.min(1, dt / AIM.tf));
+  if (ac.onGround || (ac.realistic && s.power) || ac.ias < s.vStall * 0.7) { ac.aimA = null; return steer(ac, dir, 1, out); }   // on the wheels, with direct controls, or too slow to fly: plain stick
+  d.copy(dir).applyQuaternion(qi.copy(ac.quat).invert());                                                 // the point in body axes: x right, y up, z back
+  const off = Math.acos(clamp(-d.z, -1, 1)), lat = Math.hypot(d.x, d.y) || 1e-6, ex = off * d.x / lat, ey = off * d.y / lat;
+  atmosphere(ac.pos.y, A); const V = Math.max(ac.vel.length(), 30), gpr = Math.max(0.5 * A.rho * V * V * s.S * s.claTot * machLift(ac.mach, s.jet) / (ac.mass * G), 0.01);
+  upB.set(0, 1, 0).applyQuaternion(qi);                                                                   // which way is up, in body axes
+  aimV.copy(R.v).applyQuaternion(qi); const wLim = s.gMax * G / V, ax = clamp(aimV.x, -wLim, wLim), ay = clamp(aimV.y, -wLim, wLim);   // the point's own motion: toward the right wing, and up over the canopy
+  const hold = s.aZero + upB.y / gpr;                                                                     // the angle of attack that just carries the weight
+  const qp = G * (ac.g - upB.y) / V, rp = -G * upB.x / V;                                                 // how fast the flight path is swinging: up over the canopy, and toward the right wing
+  // Roll: the force that swings the flight path round behind the nose and keeps up with the point, plus what holds the aircraft up, should lie along the lift.
+  // The sideways path error is taken where it will be once a roll-out is done, so the bank comes off before the path arrives, not after.
+  const k = AIM.k * V, wMax = s.gMax * G;
+  let Fx = clamp(k * (ex - ac.beta + AIM.tr * (ax - rp)) + V * ax, -wMax, wMax) + G * upB.x, Fy = clamp(k * (ey + ac.alpha - hold) + V * ay, -wMax, wMax) + G * upB.y;
+  if (off < 0.5) Fy = Math.max(Fy, 0.35 * G);                                                             // a little below the nose: push, do not roll onto its back
+  out.roll = clamp(AIM.kr / s.tauRoll * Math.atan2(Fx, Fy) / s.pMax, -1, 1);
+  // Pitch: the angle of attack that puts the nose on the point. While the path is still swinging up behind the nose that angle is shrinking,
+  // and the fly-by-wire follows a moving target late, so it is asked for where the angle will be, not where it is.
+  let aim = ac.alpha + ey - AIM.tg * (1.5 / s.wn) * (qp - ay) - AIM.tq * o.x;
+  if (aim < hold && off > 0.5) aim = hold + (aim - hold) * 0.15;                                          // far below the nose: roll over and pull, do not bunt
+  ac.aimA = aim; ac.aimT = 2; out.pitch = clamp((aim - hold) * gpr / s.gMax, -1, 1);                                   // pitch: for the stick in the cockpit, what a hand would be doing
+  // Rudder: skid the nose the last few degrees, straight away; the bank brings the flight path round after it.
+  out.yaw = (1 - ss(AIM.r0, AIM.r1, off)) * clamp((ex - ac.beta + AIM.tb * 1.5 / YAW.w * (ax - rp) + AIM.ty * o.y) / 0.14, -1, 1);
+  return off;
+}
+export const YAW = { w: 4.5 };
+export const AIM = { k: 0.6, tr: 0.6, kr: 0.35, tg: 1.3, tq: 0.04, tb: 1, ty: 0.25, r0: 0.06, r1: 0.12, tf: 0.25 };

@@ -32,6 +32,11 @@ Browser test hook: `index.html?test=1` stops the draw loop and exposes `__fly({t
 - `fx.js` particles (lumpy puffs: edge eaten by noise, smoke lit by sun and sky, fire that cools from white to red as it ages), tracers, missiles. `hud.js` 2D head-up display. `audio.js` synthesised sound. `main.js` loop, controls, camera, menus, save file (`localStorage` key `aviator.save.v2`), online play. Control schemes (`scheme()`): `mouse` (locked pointer), `pointer` (free pointer as a stick, for touchpads), `touch` (on-screen stick), `keys`; `auto` follows the last pointing device used. The on-screen buttons in `index.html` (`#pad [data-key]`) press the same key codes as the keyboard.
 - `index.html` all markup and CSS: top bar, menu pages are built in `drawMenu()`, on-screen controls, result card. Local modules are listed in the import map with `?v=dev`; `deploy.sh` stamps a new version at release so browsers never mix old and new files.
 
+- `weapons.js` the weapons as models: one merged, vertex-coloured shape per weapon (`weaponGeo`), used for the stores under the wings (`models.js`, with `hardware()` pylons and rails at `SKIN[name].st` stations) and for rounds in flight (`fx.js`); `Trails` draws smoke as camera-facing ribbons.
+- Relief: `tools/terrain.py` (with `tools/erode.c`, `tools/terrain_dump.mjs`) runs droplet erosion on the formula terrain and writes `assets/relief.png` (height change, two bytes per 24 m cell, 5 cm steps) and `assets/relief_n.webp` (normal x, z and sky visibility). `loadRelief()` in `gfx.js` puts the change into `RELIEF.data` (read by `terrainHeight`) and into the `uRelief` texture (read by `terrainH` in GLSL), so physics and picture still agree. Airfields, the town, bridge ends, sea and shore are locked in the bake. Node tests run without it. `?relief=0` flies the plain formula.
+- Aircraft clean-up: `tools/models.mjs` calls `tools/paint.py` and `tools/bake.c`: Taubin smoothing, ray-traced occlusion per vertex, then every texel repainted from its place on the aircraft (scheme, markings, panel joints, glass canopy, burnt nozzles). The generated colour and normal textures are no longer used. Build arguments: `peregrine 90 15 0`, `condor 180 19.3 2`, `swift 180 11.2 0`, `marlin 90 12.4 2`.
+- Round 5 additions in the flight code: `aimAt()` (mouse-aim instructor, `tests/handling.mjs`), `STORE` weight and drag, `battle.wind()`, proportional-navigation missiles, `gunLine()` aim help. `PLAN.md` and `docs/RESEARCH.md` hold what is still to do and why.
+
 ## Rules of the codebase
 
 - World: metres, +x east, +y up, -z north, heading 0 = north. Aircraft body: nose -z, up +y, right wing +x. Positive `omega.x` pitches up, positive `omega.y` yaws left, positive `omega.z` rolls left.
@@ -48,6 +53,8 @@ Browser test hook: `index.html?test=1` stops the draw loop and exposes `__fly({t
 - Ground detail that depends on the interpolated height or on metre-scale noise fades out with distance (`nearK`, `dCam`): on the coarse far mesh it turns to hatching.
 
 ## State of the work
+
+Fifth round (2026-12-28, evening): node tests pass (flight, handsoff, handling, shadows, fights run), all 35 levels start in both eras with the relief loaded, `tests/phone.py` passes, a takeoff and a 3-v-3 dogfight run on autopilot; repainted aircraft, weapons under the wings, a missile launch with its trail and the eroded land were looked at in pictures. Not done yet from `PLAN.md`: trees and buildings, PBR ground set, sea reflection, sun shafts, sound, menu and HUD layout.
 
 Checked in headless Chrome (software rendering) on 2026-12-28, third round: page loads without errors with the models and ground photographs; all four fighters draw as models in chase view, from the cockpit, on the runway on their wheels and beside other aircraft; all 35 levels start in both eras; `tests/phone.py` passes sideways and upright (it found and fixed a real fault: a turn straight after takeoff rolled a wingtip into the ground); keyboard weapon change with R; node tests pass.
 

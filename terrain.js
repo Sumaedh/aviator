@@ -62,6 +62,11 @@ function ridge(x, z) { // 4 octaves of sharp ridges, 0..1
 }
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+// Relief: an erosion simulation run offline (tools/terrain.py) carved valleys and gullies into the formula's hills. Its change in height is two bytes per
+// 24 m cell (assets/relief.png), added here and, as a texture, in the shader. Until the picture has loaded both sides add nothing, so they always agree.
+export const RELIEF = { x0: -22000, z0: -55000, cell: 24, nx: 1840, nz: 3380, unit: 0.05, data: null };   // data: Int16Array of height change in `unit` metres
+function carve(x, z) { const R = RELIEF, fx = (x - R.x0) / R.cell - 0.5, fz = (z - R.z0) / R.cell - 0.5, i = Math.floor(fx), j = Math.floor(fz); if (i < 0 || j < 0 || i >= R.nx - 1 || j >= R.nz - 1) return 0;
+  const u = fx - i, v = fz - j, k = j * R.nx + i, D = R.data; return ((D[k] * (1 - u) + D[k + 1] * u) * (1 - v) + (D[k + R.nx] * (1 - u) + D[k + R.nx + 1] * u) * v) * R.unit; }
 export function terrainHeight(x, z) {
   let c = -9, shore = 0.1, relief = 1;
   for (const L of LANDS) { const v = 1 - Math.hypot(x - L[0], z - L[1]) / L[2]; if (v > c) { c = v; shore = L[3]; relief = L[4]; } }
@@ -76,7 +81,7 @@ export function terrainHeight(x, z) {
     const t = smooth(0, F[5], Math.hypot(dx, dz));
     h = F[4] + (h - F[4]) * t;
   }
-  return h;
+  return RELIEF.data ? h + carve(x, z) : h;
 }
 
 // What an aircraft's wheels or belly would meet at (x, z): height and kind.
@@ -93,6 +98,7 @@ export function surface(x, z) {
 
 const vec = (a, n) => a.map(v => `vec${n}(${v.map(x => x.toFixed(1)).join(', ')})`).join(', ');
 export const TERRAIN_GLSL = `
+uniform sampler2D uRelief, uReliefN; uniform vec4 uReliefBox; uniform float uReliefOn;   // height change, and normal + sky visibility, from the erosion bake (grey and flat until loaded)
 const vec4 LANDS[${LANDS.length}] = vec4[](${vec(LANDS.map(l => l.slice(0, 3).concat(l[3] * 1000)), 4)}); // shore x1000
 const float RELIEF[${LANDS.length}] = float[](${LANDS.map(l => l[4].toFixed(3)).join(', ')});
 const vec4 FLAT_A[${FLATS.length}] = vec4[](${vec(FLATS.map(f => f.slice(0, 4)), 4)});
@@ -135,5 +141,5 @@ float terrainH(vec2 p) {
     vec2 d = max(abs(p - FLAT_A[i].xy) - FLAT_A[i].zw, 0.0);
     h = mix(FLAT_B[i].x, h, smoothstep(0.0, FLAT_B[i].y, length(d)));
   }
-  return h;
+  return h + textureLod(uRelief, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
 }`;

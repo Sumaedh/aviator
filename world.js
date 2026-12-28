@@ -48,7 +48,9 @@ function terrainMaterial(cell, centre, hole) {
         return c * 4.0; }\n` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vWp.x - uHole.x) < uHole.z && abs(vWp.z - uHole.y) < uHole.z) discard;         // a finer grid draws this part
-        vec3 nGeo = normalize(vWn); float slope = 1.0 - nGeo.y, h = vWp.y, dCam = distance(vWp, cameraPosition), nearK = 1.0 - smoothstep(350.0, 2200.0, dCam); // fine grain is dropped with distance, before it turns to shimmer
+        vec4 rl = texture2D(uReliefN, (vWp.xz - uReliefBox.xy) * uReliefBox.zw); vec3 nMap = vec3(rl.r * 2.0 - 1.0, 0.0, rl.g * 2.0 - 1.0); nMap.y = sqrt(max(1.0 - dot(nMap.xz, nMap.xz), 0.01));   // the baked normal carries gullies the far mesh is too coarse to hold
+        float skyVis = mix(1.0, rl.b, uReliefOn);
+        vec3 nGeo = normalize(mix(normalize(vWn), nMap, uReliefOn)); float slope = 1.0 - nGeo.y, h = vWp.y, dCam = distance(vWp, cameraPosition), nearK = 1.0 - smoothstep(350.0, 2200.0, dCam); // fine grain is dropped with distance, before it turns to shimmer
         vec3 dpx = dFdx(vWp), dpy = dFdy(vWp); float kN = 1.0 - smoothstep(300.0, 1500.0, dCam), kF = smoothstep(4000.0, 14000.0, dCam);                  // which sizes of the ground photographs show at this distance
         float nBig = tFbm(vWp.xz / 1100.0), nMid = tFbm(vWp.xz / 95.0), nFine = mix(0.5, tNoise(vWp.xz / 6.0), nearK), moist = tNoise(vWp.xz / 430.0 + 31.7) * 0.6 + nBig * 0.4;
         vec3 dA = tNoiseD(vWp.xz / 46.0), dB = tNoiseD(vWp.xz / 9.0); dB.x = mix(0.5, dB.x, nearK);
@@ -109,7 +111,7 @@ function terrainMaterial(cell, centre, hole) {
             rough = 0.85; trees = 0.0;
           }
         }
-        diffuseColor.rgb = col * (0.42 + 0.58 * cloudShadow(vWp));                                         // cloud shadows drift over the land`)
+        diffuseColor.rgb = col * (0.42 + 0.58 * cloudShadow(vWp)) * (0.4 + 0.6 * skyVis);                                         // cloud shadows drift over the land`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(rough, 0.25, wet * 0.8);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = clamp(1.0 - dCam / 9000.0, 0.0, 1.0);

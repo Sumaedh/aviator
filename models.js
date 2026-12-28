@@ -5,6 +5,7 @@ import { air, AIR } from './gfx.js';
 import { SPECS } from './sim.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { weaponGeo, weaponMat, hardware, STORE_SHAPE, HANG } from './weapons.js';
 
 // A skin stretched over cross-sections. Each station: z, width, height, y offset, e (2 = ellipse, higher = boxier).
 export function loft(stations, seg = 24, hole) { // hole = [z0, z1]: leave the top open between those stations, for a cockpit
@@ -233,28 +234,23 @@ let discTex, puffTex;
 function gradients() {
   let x, g;
   const d = document.createElement('canvas'); d.width = d.height = 128; x = d.getContext('2d'); g = x.createRadialGradient(64, 64, 6, 64, 64, 64);
-  g.addColorStop(0, 'rgba(30,30,30,0)'); g.addColorStop(0.25, 'rgba(40,40,40,0.12)'); g.addColorStop(0.9, 'rgba(60,60,55,0.2)'); g.addColorStop(0.96, 'rgba(220,190,60,0.3)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  g.addColorStop(0, 'rgba(20,20,20,0)'); g.addColorStop(0.12, 'rgba(25,25,25,0.34)'); g.addColorStop(0.5, 'rgba(35,35,35,0.2)'); g.addColorStop(0.9, 'rgba(45,45,42,0.11)'); g.addColorStop(0.955, 'rgba(170,150,70,0.13)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  x.translate(64, 64); for (let i = 0; i < 3; i++) { x.rotate(Math.PI * 2 / 3); const b = x.createLinearGradient(0, -9, 0, 9); b.addColorStop(0, 'rgba(20,20,20,0)'); b.addColorStop(0.5, 'rgba(20,20,20,0.16)'); b.addColorStop(1, 'rgba(20,20,20,0)'); x.fillStyle = b; x.beginPath(); x.moveTo(8, -3); x.lineTo(60, -9); x.lineTo(60, 9); x.lineTo(8, 3); x.fill(); } // blade smears that strobe slowly
   discTex = new THREE.CanvasTexture(d);
   const e = document.createElement('canvas'); e.width = e.height = 64; x = e.getContext('2d'); g = x.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.5, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   puffTex = new THREE.CanvasTexture(e);
 }
 const mesh = (g, m, shadow = true) => { const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = shadow; return o; };
-function store(kind, M) { // what hangs under the wings
-  const g = new THREE.Group();
-  if (kind === 'aam') { const b = mesh(new THREE.CylinderGeometry(0.075, 0.075, 2.7, 8), M.white); b.rotation.x = Math.PI / 2; const n = mesh(new THREE.ConeGeometry(0.075, 0.3, 8), M.dark); n.rotation.x = -Math.PI / 2; n.position.z = -1.5; g.add(b, n); for (const r of [0, Math.PI / 2]) { const f = mesh(new THREE.BoxGeometry(0.5, 0.012, 0.32), M.metal); f.rotation.z = r + Math.PI / 4; f.position.z = 1.15; const f2 = f.clone(); f2.position.z = -0.9; f2.scale.setScalar(0.7); g.add(f, f2); } }
-  else if (kind === 'bomb') { const b = mesh(loft([S(-1.1, 0.03, 0.03), S(-0.7, 0.34, 0.34), S(0, 0.42, 0.42), S(0.7, 0.3, 0.3), S(1.15, 0.1, 0.1)], 10), M.olive); g.add(b); for (const r of [0, Math.PI / 2]) { const f = mesh(new THREE.BoxGeometry(0.5, 0.012, 0.35), M.olive); f.rotation.z = r; f.position.z = 1; g.add(f); } }
-  else { const b = mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.5, 6), M.olive); b.rotation.x = Math.PI / 2; const n = mesh(new THREE.ConeGeometry(0.06, 0.25, 6), M.dark); n.rotation.x = -Math.PI / 2; n.position.z = -0.87; g.add(b, n); }
-  return g;
-}
+const store = (kind, jet) => { const o = mesh(weaponGeo(STORE_SHAPE(kind, jet)), weaponMat()); o.userData.shape = STORE_SHAPE(kind, jet); return o; }; // what hangs under the wings (weapons.js)
 // ---------------------------------------------------------------- modelled airframes
 // The four fighters are sculpted models (assets/<name>.glb, made with PicoBerry's Tripo text-to-3D, licence CC BY 4.0), drawn in place of the code-built
 // airframe once they have loaded. Each file holds the mesh twice: 'hi' for the aircraft you fly and 'lo', a fifth of the triangles, for everyone else.
 // Still built from code: the wheels (they stand where the flight model's wheels are), the spinning propeller, the afterburner, and the cockpit you sit in.
 const SKIN = { // y: lift that puts the model's thrust line on the flight model's. nozzles: [x, y, z, radius] of each jet pipe. prop: z of the propeller disc. tip: a wingtip
-  peregrine: { y: 0.99, nozzles: [[0, 0.06, 7.4, 0.45]], tip: [4.35, 0.1, 2.0] },
-  condor: { y: 0.95, nozzles: [[0.8, 0, 9.5, 0.55], [-0.8, 0, 9.5, 0.55]], tip: [6.48, -0.3, 6.1] },
-  swift: { y: 0.42, prop: -3.98, tip: [5.6, 0.19, -1.37], open: true },    // open: holes were left where the blades and wheels were cut away, so both faces are drawn
-  marlin: { y: -0.09, prop: -4.81, tip: [6.2, -0.15, -2.2], open: true } };
+  peregrine: { y: 0.99, nozzles: [[0, 0.06, 7.4, 0.45]], tip: [4.35, 0.1, 2.0], st: { aam: [[4.3, -0.92, 2.0], [3.0, -0.85, 1.9]], bomb: [[1.9, -0.81, 1.6]], rocket: [[2.45, -0.83, 1.7]] } },   // st: [x, underside of the wing, z] of each store station, in the model's own coordinates
+  condor: { y: 0.95, nozzles: [[0.8, 0, 9.5, 0.55], [-0.8, 0, 9.5, 0.55]], tip: [6.48, -0.3, 6.1], st: { aam: [[6.2, -1.22, 4.9], [4.9, -1.3, 4.3], [3.6, -1.39, 3.5]], bomb: [[2.4, -1.46, 2.6], [1.3, -1.5, 2.2]], rocket: [[4.25, -1.31, 3.9]] } },
+  swift: { y: 0.42, prop: -3.98, tip: [5.6, 0.19, -1.37], open: true, st: { aam: [], bomb: [[0, -1.08, -1.2]], rocket: [[2.6, -0.75, -1.3], [3.3, -0.65, -1.3], [4.0, -0.54, -1.3]] } },    // open: holes were left where the blades and wheels were cut away, so both faces are drawn
+  marlin: { y: -0.09, prop: -4.81, tip: [6.2, -0.15, -2.2], open: true, st: { aam: [], bomb: [[1.9, -0.85, -2.2]], rocket: [[2.9, -0.7, -2.3], [3.5, -0.59, -2.3], [4.1, -0.48, -2.3], [4.7, -0.37, -2.3], [5.2, -0.29, -2.3]] } } };
 const skins = {}, paints = new Map();
 export function loadSkins(base = 'assets/') { const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // a model that fails to load leaves its aircraft code-built
   return Promise.allSettled(Object.keys(SKIN).map(key => loader.loadAsync(`${base}${key}.glb`).then(f => { const k = {}; f.scene.traverse(o => { if (o.isMesh) k[o.name] = o; }); if (k.hi && k.lo) skins[key] = k; })));
@@ -271,6 +267,8 @@ function applySkin(g) { const P = g.userData, S = SKIN[P.key], K = skins[P.key];
   P.skin = m; m.visible = !P.inPit; P.frame.visible = !!P.inPit; if (P.spinner) P.spinner.visible = false; if (P.hub && S.prop) P.hub.position.z = S.prop;
   P.burners.forEach((b, i) => { const [x, y, z, r] = S.nozzles[i >> 1]; b.position.x = x; b.position.y = y; b.userData.z = z; b.scale.x = b.scale.z = r / DESIGN[P.key].nozzles[i >> 1][3]; });
   P.tips[0].set(-S.tip[0], S.tip[1], S.tip[2]); P.tips[1].set(S.tip[0], S.tip[1], S.tip[2]);
+  for (const kind of ['aam', 'bomb', 'rocket']) { let k = 0; for (const [x, y, z] of S.st[kind]) for (const side of x === 0 ? [1] : [1, -1]) { const w = P.stores[kind][k++]; if (!w) break; // weapons move to the model's own wing, each on its pylon, rail or stubs
+    const tip = kind === 'aam' && x === S.st.aam[0][0] && x > S.tip[0] - 0.4, h = hardware(w.userData.shape, tip); h.position.set(x * side, y + S.y, z); h.layers.mask = g.layers.mask; g.add(h); w.position.set(x * side, y + S.y - HANG[w.userData.shape], z); } }
 }
 export const reskin = groups => groups.forEach(applySkin); // for aircraft built before their model arrived
 
@@ -303,7 +301,7 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
     hub.add(blades, disc); g.add(hub); Object.assign(parts, { hub, blades, disc, spinner: sp });
     if (key === 'marlin') { const face = mesh(new THREE.CircleGeometry(0.56, 20), M.dark, false); face.position.z = -4.36; face.rotation.y = Math.PI; g.add(face); }
   }
-  const hang = (kind, list, n) => { let k = 0; outer: for (const [x, y, z] of list) for (const side of x === 0 ? [1] : [1, -1]) { if (k >= n) break outer; const s = store(kind, M); s.position.set(x * side, y, z); g.add(s); parts.stores[kind].push(s); k++; } };
+  const hang = (kind, list, n) => { let k = 0; outer: for (const [x, y, z] of list) for (const side of x === 0 ? [1] : [1, -1]) { if (k >= n) break outer; const s = store(kind, !D.prop); s.position.set(x * side, y, z); g.add(s); parts.stores[kind].push(s); k++; } };
   hang('aam', D.rails, 99); hang('bomb', D.bombs, 99); hang('rocket', D.pods, 99);
   const gear = new THREE.Group(); // wheels stand exactly where the flight model's wheels are
   for (const w of SPECS[key].wheels) { const main = w.x !== 0, r = main ? (D.prop ? 0.4 : 0.37) : w.z > 0 ? 0.15 : 0.26, wide = main ? 0.26 : 0.14, top = main || w.z < 0 ? -0.3 : 0.05, len = top - (w.y + r);
@@ -319,7 +317,7 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
   parts.vapor = [1, -1].map(side => { const w = D.wings[0], v = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: puffTex, transparent: true, opacity: 0, depthWrite: false, fog: false, side: THREE.DoubleSide })); // cloud that forms over the wings in a hard pull
     v.rotation.x = -Math.PI / 2; v.position.set(side * (w.at[0] + w.span * 0.42), w.at[1] + 0.3, w.at[2] + w.sections[0].chord * 0.55); v.scale.set(w.span * 0.95, w.sections[0].chord * 0.85, 1); g.add(v); return v; });
   g.add(gear); parts.gear = gear;
-  const frame = new THREE.Group(), stay = new Set([gear, parts.hub, ...parts.burners, ...parts.vapor]); for (const c of [...g.children]) if (!stay.has(c)) frame.add(c); g.add(frame); // everything a modelled airframe replaces
+  const frame = new THREE.Group(), stay = new Set([gear, parts.hub, ...parts.burners, ...parts.vapor, ...parts.stores.aam, ...parts.stores.bomb, ...parts.stores.rocket]); for (const c of [...g.children]) if (!stay.has(c)) frame.add(c); g.add(frame); // everything a modelled airframe replaces
   Object.assign(parts, { frame, key, team, scheme, own: pit });
   g.scale.setScalar(scale); g.userData = parts; applySkin(g);
   return g;
@@ -336,7 +334,7 @@ export function animateAircraft(g, ac, dt) {
   for (const t of p.tails) t.rotation.x = -(ac.de || 0) * (p.hub ? 0.4 : 1) - t.userData.side * (ac.da || 0) * (p.hub ? 0 : 0.5);
   if (p.stick) { p.stick.rotation.set(ac.stick.pitch * 0.2, 0, -ac.stick.roll * 0.2); p.lever.position.z = p.lever.userData.z - 0.1 * ac.thr;
     vA.set(1, 0, 0).applyQuaternion(ac.quat); vB.set(0, 1, 0).applyQuaternion(ac.quat); p.adi.rotation = Math.atan2(-vA.y, vB.y); p.adi.offset.y = Math.asin(Math.max(-1, Math.min(1, vA.set(0, 0, -1).applyQuaternion(ac.quat).y))) * 0.57; } // the attitude display follows the real horizon
-  if (p.hub) { const rpm = ac.alive ? 6 + ac.thr * 34 : 0; p.blades.rotation.z -= rpm * dt * 6.28; p.blades.visible = rpm < 14; p.disc.visible = rpm >= 14; }
+  if (p.hub) { const rpm = ac.alive ? 6 + ac.thr * 34 : 0; p.blades.rotation.z -= rpm * dt * 6.28; p.blades.visible = rpm < 14; p.disc.visible = rpm >= 14; p.disc.rotation.z += dt * 2.3; }
   const blink = performance.now() % 1300; p.lights[0].visible = p.lights[1].visible = ac.alive; p.lights[2].visible = ac.alive && blink < 90;
   for (const k of ['aam', 'bomb', 'rocket']) { const list = p.stores[k], left = ac.stores[k], per = k === 'rocket' ? Math.max(1, Math.ceil(ac.spec.stores.rocket / Math.max(1, list.length))) : 1; list.forEach((s, i) => s.visible = i < Math.ceil(left / per) && ac.spec.stores[k] > 0); }
 }

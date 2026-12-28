@@ -26,9 +26,18 @@ export function leadDirection(from, fromVel, to, toVel, muzzle, out) {
 }
 
 export class Battle {
-  constructor() { this.env = { surface }; this.b = { p: new Float32Array(MAXB * 3), v: new Float32Array(MAXB * 3), life: new Float32Array(MAXB), dmg: new Float32Array(MAXB), team: new Uint8Array(MAXB), owner: new Int16Array(MAXB) }; this.reset(); }
-  reset() { this.aircraft = []; this.ground = []; this.missiles = []; this.flares = []; this.events = []; this.nb = 0; this.time = 0; this.era = 'jet'; this.kills = [0, 0]; }
+  constructor() { this.air = { x: 0, z: 0, gust: 0 }; this.env = { surface, wind: (pos, out, agl) => this.wind(pos, out, agl) }; this.b = { p: new Float32Array(MAXB * 3), v: new Float32Array(MAXB * 3), life: new Float32Array(MAXB), dmg: new Float32Array(MAXB), team: new Uint8Array(MAXB), owner: new Int16Array(MAXB) }; this.reset(); }
+  reset() { this.air.x = this.air.z = this.air.gust = 0; this.aircraft = []; this.ground = []; this.missiles = []; this.flares = []; this.events = []; this.nb = 0; this.time = 0; this.era = 'jet'; this.kills = [0, 0]; }
 
+  // The air itself moves: a steady wind that slackens toward the ground, and rough air that is worst low down among the hills.
+  // Four sizes of gust (from 2 km down to 85 m across) drift past, so a jet feels a quick chop and a propeller fighter a slow heave. main.js sets `air` for the weather.
+  wind(pos, out, agl = 1000) {
+    const W = this.air; if (!W.gust && !W.x && !W.z) return out.set(0, 0, 0);
+    const t = this.time, x = pos.x, y = pos.y, z = pos.z, k = 0.45 + 0.55 * clamp(agl / 400, 0, 1), g = W.gust * (1 + 1.6 * Math.exp(-Math.max(agl, 0) / 250)) * 0.77;
+    return out.set(W.x * k + g * (Math.sin(0.0031 * x + 0.0017 * z + 0.37 * t) + 0.7 * Math.sin(0.0093 * z - 0.0051 * y + 0.91 * t + 1.3) + 0.6 * Math.sin(0.021 * x + 0.017 * y + 1.7 * t + 4.1) + 0.5 * Math.sin(0.071 * z + 0.043 * x + 2.9 * t + 0.7)),
+      g * (0.8 * Math.sin(0.0027 * z - 0.0021 * x + 0.43 * t + 2.2) + 0.7 * Math.sin(0.0101 * x + 0.0047 * z + 1.03 * t + 0.4) + 0.7 * Math.sin(0.023 * z - 0.019 * x + 1.9 * t + 5.3) + 0.8 * Math.sin(0.067 * x - 0.052 * z + 3.3 * t + 3.6)),
+      W.z * k + g * (Math.sin(0.0029 * x - 0.0023 * z + 0.31 * t + 4.0) + 0.7 * Math.sin(0.0087 * x + 0.0061 * y + 0.83 * t + 2.9) + 0.6 * Math.sin(0.019 * z + 0.022 * y + 1.5 * t + 1.1) + 0.5 * Math.sin(0.075 * x - 0.039 * z + 2.7 * t + 5.9)));
+  }
   addAircraft(key, team, { skill = 'veteran', mode = 'fighter', name = '', player = false } = {}) {
     const ac = new Aircraft(SPECS[key], team);
     Object.assign(ac, { key, name, player, ai: { mode: player ? 'player' : mode, skill: SKILL[skill], target: null, think: Math.random(), avoid: 0, breakT: 0, breakDir: new Vector3(), lockT: 0, aamT: 3 + Math.random() * 6, flareT: 0, burstT: 0, waypoint: null, leader: null, slot: 0, patrol: null },
@@ -71,20 +80,21 @@ export class Battle {
     ac.fireT -= dt; ac.flareT -= dt;
     if (tr.gun && ac.ammo > 0) {
       ac.gunAcc += s.gun.rate * dt; let n = 0;
-      while (ac.gunAcc >= 1 && ac.ammo > 0) { ac.gunAcc -= 1; ac.ammo--; n++; const p = s.gun.ports[ac.port++ % s.gun.ports.length]; this.shoot(ac, a.set(p[0], p[1], p[2]).multiplyScalar(s.scale || 1).applyQuaternion(ac.quat).add(ac.pos), ac.forward(b), s.gun, ac.idx); }
+      while (ac.gunAcc >= 1 && ac.ammo > 0) { ac.gunAcc -= 1; ac.ammo--; n++; const p = s.gun.ports[ac.port++ % s.gun.ports.length]; this.shoot(ac, a.set(p[0], p[1], p[2]).multiplyScalar(s.scale || 1).applyQuaternion(ac.quat).add(ac.pos), this.gunLine(ac, b), s.gun, ac.idx); }
       if (n) this.events.push({ type: 'gun', ac });
     } else ac.gunAcc = Math.min(ac.gunAcc, 1);
     // Missile lock: hold the target inside the seeker cone.
     const t = ac.target;
     if (ac.weapon === 'aam' && ac.stores.aam > 0 && t && t.alive && t.spec) {
       c.copy(t.pos).sub(ac.pos); const range = c.length(), off = Math.acos(clamp(c.dot(ac.forward(b)) / range, -1, 1));
-      ac.lock = off < 0.36 && range < 7500 && range > 300 ? Math.min(1, ac.lock + dt / 1.4) : Math.max(0, ac.lock - dt * 2);
+      const heat = clamp(0.45 + 0.55 * c.dot(t.forward(d)) / range + 0.4 * (t.ab || 0), 0.35, 1.3);                       // a heat seeker sees a tailpipe from far off, a nose from close in, an afterburner from anywhere
+      ac.heat = heat; ac.lock = off < 0.36 && range < 7500 * heat && range > 300 ? Math.min(1, ac.lock + dt * heat / 1.4) : Math.max(0, ac.lock - dt * 2);
     } else ac.lock = 0;
     if (tr.fire && ac.fireT <= 0 && ac.stores[ac.weapon] > 0 && !ac.onGround) {
       const w = ac.weapon; ac.stores[w]--; ac.fireT = w === 'aam' ? 0.9 : w === 'rocket' ? 0.14 : 0.45;
-      const side = ac.stores[w] % 2 ? 1 : -1, m = { kind: w, team: ac.team, owner: ac, pos: a.set(side * 2.2, -0.7, 0).applyQuaternion(ac.quat).add(ac.pos).clone(), vel: ac.vel.clone(), target: w === 'aam' && ac.lock >= 1 ? t : null, life: WEAPON[w].life, burn: WEAPON[w].burn, alive: true, age: 0 };
-      if (w !== 'bomb') m.vel.addScaledVector(ac.forward(b), 25);
-      m.vel.addScaledVector(a.set(0, -1, 0).applyQuaternion(ac.quat), 4);
+      const side = ac.stores[w] % 2 ? 1 : -1, m = { kind: w, team: ac.team, owner: ac, pos: a.set(side * 2.2, -0.7, 0).applyQuaternion(ac.quat).add(ac.pos).clone(), vel: ac.vel.clone(), target: w === 'aam' && ac.lock >= 1 ? t : null, life: WEAPON[w].life, burn: WEAPON[w].burn, wait: w === 'aam' ? 0.22 : 0, alive: true, age: 0, quat: ac.quat.clone() };
+      if (w === 'rocket') m.vel.addScaledVector(ac.forward(b), 25);                                         // rockets leave their tubes under power; missiles and bombs are let go and fall clear
+      m.vel.addScaledVector(a.set(0, -1, 0).applyQuaternion(ac.quat), w === 'aam' ? 6 : 4);
       this.missiles.push(m); this.events.push({ type: 'launch', kind: w, ac, pos: m.pos });
       if (m.target && m.target.player) this.events.push({ type: 'warn' });
     }
@@ -94,6 +104,15 @@ export class Battle {
       this.flares.push(fl); this.events.push({ type: 'flare', ac });
       for (const m of this.missiles) if (m.alive && m.target === ac && Math.random() < (ac.ab > 0.5 ? 0.22 : 0.4)) m.target = fl; // decoyed
     }
+  }
+  // Where the player's rounds go. Assisted: if the nose is within `aimHelp` radians of the firing solution on the chosen target, the guns are
+  // laid on the solution (as a gunsight that moves the barrels would). Otherwise, and for everyone else, straight down the nose.
+  gunLine(ac, out) {
+    ac.forward(out); const t = ac.target, help = ac.aimHelp || 0;
+    if (!help || !t || !t.alive || !t.spec) return out;
+    const range = t.pos.distanceTo(ac.pos); if (range > 1500) return out;
+    leadDirection(ac.pos, ac.vel, t.pos, t.vel, ac.spec.gun.speed, e); const off = Math.acos(clamp(e.dot(out), -1, 1));
+    return off < help ? out.lerp(e, off < help * 0.6 ? 1 : (help - off) / (help * 0.4)).normalize() : out;
   }
   shoot(owner, pos, dir, gun, ownerIdx) {
     if (this.nb >= MAXB) return;
@@ -130,24 +149,29 @@ export class Battle {
   stepMissiles(dt) {
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i], W = WEAPON[m.kind], speed = m.vel.length();
-      m.life -= dt; m.age += dt; m.burn -= dt;
+      m.life -= dt; m.age += dt; if (m.wait > 0) m.wait -= dt; else m.burn -= dt;
       const dir = a.copy(m.vel).divideScalar(Math.max(speed, 1)), t = m.target;
-      if (t && (t.alive !== false) && (t.life === undefined || t.life > 0)) { // guided: turn toward the predicted meeting point, within its g limit
-        b.copy(t.pos).sub(m.pos); const dist = b.length(), tv = t.vel || ZERO;
-        if (b.dot(dir) / dist < 0.5 && m.age > 0.6) m.target = null; // target left the seeker's view
+      if (t && (t.alive !== false) && (t.life === undefined || t.life > 0)) {
+        // Guided the way real ones are (proportional navigation): the missile does not chase the target, it turns at a few times the rate
+        // the line of sight to it is swinging. Held to that, the line of sight stops swinging, and two things on a steady bearing collide.
+        b.copy(t.pos).sub(m.pos); const dist = b.length(), tv = t.vel || ZERO; b.divideScalar(dist);
+        if (b.dot(dir) < 0.5 && m.age > 0.6) m.target = null; // target left the seeker's view
         else {
-          const closing = Math.max(150, speed - tv.dot(dir)), tgo = Math.min(dist / closing, 6);
-          b.addScaledVector(tv, tgo).normalize();
-          const ang = Math.acos(clamp(b.dot(dir), -1, 1)), maxTurn = W.gLimit * G / Math.max(speed, 200) * dt * (m.age < 0.4 ? 0.1 : 1);
-          if (ang > 1e-4) { dir.lerp(b, Math.min(1, maxTurn / ang)).normalize(); m.vel.copy(dir).multiplyScalar(speed * (1 - Math.min(ang, maxTurn) * 0.35)); }
+          c.copy(tv).sub(m.vel); const closing = Math.max(-c.dot(b), 120);
+          d.crossVectors(b, c).divideScalar(dist); e.crossVectors(d, b).multiplyScalar(3.5 * closing);        // d: how the line of sight is turning. e: the sideways acceleration that answers it
+          e.y += G * 0.9; e.addScaledVector(dir, -e.dot(dir));                                                 // hold itself up, and steer only across its own flight, as fins do
+          const lim = W.gLimit * G * (m.wait > 0 ? 0 : m.age < 0.5 ? 0.15 : 1) * Math.min(1, airDensity(m.pos.y) / 0.5 * (speed / 500) ** 2), acc = e.length();   // fins bite less in thin air and at low speed
+          if (acc > lim) e.multiplyScalar(lim / Math.max(acc, 1e-6));
+          const turn = Math.min(acc, lim) * dt / Math.max(speed, 100);
+          m.vel.addScaledVector(e, dt).setLength(speed * (1 - turn * 0.35)); dir.copy(m.vel).normalize();     // turning costs speed
           const rr = t.spec ? t.spec.radius * 0.5 : 2;
           if (dist < W.fuse + rr || (dist < 60 && dist > m.lastDist)) { if (t.spec) this.hurt(t, W.dmg * clamp(1.6 - dist / 25, 0.3, 1), m.owner.spec ? m.owner : null, 'missile'); this.explode(m, 12); continue; }
           m.lastDist = dist;
         }
       } else if (t) m.target = null;
-      if (m.burn > 0) m.vel.addScaledVector(dir, W.accel * dt);
+      if (m.burn > 0 && !(m.wait > 0)) m.vel.addScaledVector(dir, W.accel * dt);
       const rho = airDensity(m.pos.y) / 1.225;
-      m.vel.multiplyScalar(1 - (m.kind === 'bomb' ? 0.00002 : 0.00007) * speed * rho * dt); m.vel.y -= G * dt * (m.kind === 'aam' || m.kind === 'sam' ? 0.25 : 1);
+      m.vel.multiplyScalar(1 - (m.kind === 'bomb' ? 0.00002 : 0.00007) * speed * rho * dt); m.vel.y -= G * dt * ((m.kind === 'aam' || m.kind === 'sam') && m.target && !(m.wait > 0) ? 0.1 : m.kind === 'aam' || m.kind === 'sam' ? 0.5 : 1);   // a guided missile holds itself up (above); one that has lost its target flies on, sinking
       m.pos.addScaledVector(m.vel, dt);
       let hit = m.life <= 0 || m.pos.y < Math.max(0, terrainHeight(m.pos.x, m.pos.z));
       if (!hit && W.splash) { // unguided: direct hits
