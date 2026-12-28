@@ -4,6 +4,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR, AIR_GLSL, air } from './gfx.js';
 import { TERRAIN_GLSL, HOME, ENEMY_BASE, CARRIER, BRIDGE, FLATS, terrainHeight, fbm } from './terrain.js';
 
+// Photographs of the ground seen from above (assets/ground.webp: 8 tiles of 1024 px, 2 across), kept as one texture array so the terrain shader reads any of them
+// through a single sampler. Layers: 0 grass, 1 alpine meadow, 2 rock, 3 sand, 4 snow, 5 asphalt, 6 forest canopy, 7 crop rows. Each tile averages a quarter of white,
+// so until the sheet has loaded a flat quarter-grey stands in and the land looks as it did without photographs.
+const GROUND_N = 8, GROUND = { value: groundArray(new Uint8Array(GROUND_N * 4).fill(137), 1) };
+function groundArray(data, size) { const t = new THREE.DataArrayTexture(data, size, size, GROUND_N); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; }
+export function loadGround(url, size = 1024) { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d', { willReadFrequently: true }), data = new Uint8Array(size * size * 4 * GROUND_N);
+  for (let i = 0; i < GROUND_N; i++) { x.drawImage(im, (i % 2) * 1024, (i >> 1) * 1024, 1024, 1024, 0, 0, size, size); data.set(x.getImageData(0, 0, size, size).data, i * size * size * 4); }
+  GROUND.value.dispose(); GROUND.value = groundArray(data, size); }; im.src = url; }
+
 const TOWN = { x: HOME.x + 1232, z: HOME.z + 476, nx: 11, nz: 20, px: 62, pz: 72 }; // the harbour town beside the home base: a grid of streets, one building to a block
 // ---------------------------------------------------------------- terrain: nested grids, heights computed in the vertex shader
 const N = 128, CELLS = [12, 48, 192, 768];
@@ -21,40 +30,59 @@ const BASES_GLSL = `const vec4 BASES[2] = vec4[](vec4(${HOME.x}.0, ${HOME.z}.0, 
 function terrainMaterial(cell, centre, hole) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   return air(m, sh => {
-    Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole } });
+    Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole }, uGround: GROUND });
     sh.vertexShader = `attribute float skirt; uniform float uCell; uniform vec2 uCentre; varying vec3 vWp; varying vec3 vWn;\n${TERRAIN_GLSL}\n` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `
         vec2 wxz = position.xz * uCell + uCentre; float e = uCell * 0.6, hC = terrainH(wxz);
         vec3 objectNormal = normalize(vec3(terrainH(wxz - vec2(e, 0.0)) - terrainH(wxz + vec2(e, 0.0)), 2.0 * e, terrainH(wxz - vec2(0.0, e)) - terrainH(wxz + vec2(0.0, e))));
         vWn = objectNormal;`)
       .replace('#include <begin_vertex>', `vec3 transformed = vec3(wxz.x, (hC < 0.0 ? hC * 2.0 - 1.0 : hC) - skirt * uCell * 4.0, wxz.y); vWp = vec3(wxz.x, hC, wxz.y);`);
-    sh.fragmentShader = `uniform vec4 uHole; varying vec3 vWp; varying vec3 vWn;\n${TERRAIN_GLSL}\n${BASES_GLSL}\n` + sh.fragmentShader
+    sh.fragmentShader = `uniform vec4 uHole; uniform highp sampler2DArray uGround; varying vec3 vWp; varying vec3 vWn;\n${TERRAIN_GLSL}\n${BASES_GLSL}
+      // A photograph of the ground (layer L of the sheet) at three sizes, each far larger than life: this land is seen from a cockpit, and true-size grain would blur away.
+      // One tile every 60 m close to the ground, every 420 m from a few hundred metres up, every 2.6 km from high up.
+      // The result is a detail layer around 1 that multiplies the terrain's own colours. Explicit gradients, because it is called inside branches.
+      vec3 gnd(vec2 p, vec2 dx, vec2 dy, float L, float kN, float kF) {
+        vec3 c = textureGrad(uGround, vec3(p / 420.0, L), dx / 420.0, dy / 420.0).rgb;
+        if (kN > 0.01) c = mix(c, textureGrad(uGround, vec3(p / 60.0, L), dx / 60.0, dy / 60.0).rgb, kN);
+        if (kF > 0.01) { const mat2 R = mat2(0.8, -0.6, 0.6, 0.8); c = mix(c, textureGrad(uGround, vec3(R * p / 2600.0, L), R * dx / 2600.0, R * dy / 2600.0).rgb, kF); }
+        return c * 4.0; }\n` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vWp.x - uHole.x) < uHole.z && abs(vWp.z - uHole.y) < uHole.z) discard;         // a finer grid draws this part
         vec3 nGeo = normalize(vWn); float slope = 1.0 - nGeo.y, h = vWp.y, dCam = distance(vWp, cameraPosition), nearK = 1.0 - smoothstep(350.0, 2200.0, dCam); // fine grain is dropped with distance, before it turns to shimmer
+        vec3 dpx = dFdx(vWp), dpy = dFdy(vWp); float kN = 1.0 - smoothstep(300.0, 1500.0, dCam), kF = smoothstep(4000.0, 14000.0, dCam);                  // which sizes of the ground photographs show at this distance
         float nBig = tFbm(vWp.xz / 1100.0), nMid = tFbm(vWp.xz / 95.0), nFine = mix(0.5, tNoise(vWp.xz / 6.0), nearK), moist = tNoise(vWp.xz / 430.0 + 31.7) * 0.6 + nBig * 0.4;
         vec3 dA = tNoiseD(vWp.xz / 46.0), dB = tNoiseD(vWp.xz / 9.0); dB.x = mix(0.5, dB.x, nearK);
         // Ground cover: lush where it is wet and low, dry and brown toward the heights, never one flat green.
         vec3 grass = mix(vec3(0.2, 0.17, 0.07), vec3(0.07, 0.12, 0.034), smoothstep(0.36, 0.6, moist));
-        grass = mix(grass, vec3(0.135, 0.112, 0.066), smoothstep(420.0, 1150.0, h + dA.x * 220.0)) * (0.72 + 0.56 * nFine);
+        grass = mix(grass, vec3(0.135, 0.112, 0.066), smoothstep(420.0, 1150.0, h + dA.x * 220.0)) * (0.86 + 0.28 * nFine);
         vec3 forest = vec3(0.022, 0.052, 0.022) * (0.6 + 0.8 * dB.x);
         vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
         vec3 sand = vec3(0.55, 0.49, 0.36) * (0.85 + 0.3 * nFine);
         float trees = smoothstep(0.42, 0.58, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h);
+        float lush = smoothstep(0.36, 0.6, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
+        if (trees < 0.99) { if (lush > 0.01) turf = gnd(vWp.xz, dpx.xz, dpy.xz, 0.0, kN, kF); if (lush < 0.99) turf = mix(gnd(vWp.xz, dpx.xz, dpy.xz, 1.0, kN, kF), turf, lush); grass *= turf; }
+        if (trees > 0.01) forest *= gnd(vWp.xz, dpx.xz, dpy.xz, 6.0, kN, kF);                                                             // tree crowns from above
+        if (h < 12.0) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
         vec3 col = mix(grass, forest, trees);
         // Farmland on the low, level ground: fields of pasture, stubble, plough and crop, with hedges between them.
         float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees);
         if (farm > 0.01) { vec2 fp = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z) / vec2(150.0, 95.0) + vec2(nBig, moist) * 3.0, fi = floor(fp), ff = fract(fp);
           float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0);
           vec3 crop = fr < 0.3 ? vec3(0.08, 0.135, 0.04) : fr < 0.55 ? vec3(0.23, 0.2, 0.085) : fr < 0.75 ? vec3(0.125, 0.092, 0.058) : vec3(0.055, 0.105, 0.042);
-          crop *= (0.88 + 0.12 * nearK * sin((fr > 0.5 ? ff.x * 150.0 : ff.y * 95.0) * 1.9)) * (0.85 + 0.3 * nFine);               // rows left by the plough
+          vec2 fm = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z), fdx = vec2(0.8 * dpx.x - 0.6 * dpx.z, 0.6 * dpx.x + 0.8 * dpx.z), fdy = vec2(0.8 * dpy.x - 0.6 * dpy.z, 0.6 * dpy.x + 0.8 * dpy.z);
+          bool along = fr > 0.5; vec3 rowsT = textureGrad(uGround, vec3((along ? fm : fm.yx) / 90.0, 7.0), (along ? fdx : fdx.yx) / 90.0, (along ? fdy : fdy.yx) / 90.0).rgb * 4.0;     // crop rows, lying along each field
+          crop *= (fr < 0.3 ? rowsT : fr < 0.55 || fr >= 0.75 ? turf : vec3(dot(rowsT, vec3(0.333)))) * (0.9 + 0.2 * nFine);                              // crop, stubble or pasture, and bare furrows
           col = mix(col, mix(vec3(0.028, 0.055, 0.024), crop, smoothstep(2.0, 5.5, edge)), farm); }
         col = mix(sand, col, smoothstep(1.5, 8.0, h + nFine * 3.0));
         float cliff = smoothstep(0.2, 0.38, slope + (nMid - 0.5) * 0.14);
         if (cliff > 0.01) rock *= 0.8 + 0.4 * mix(0.5, tNoise(vec2((vWp.x + vWp.z) * 0.045, h * 0.006)), 1.0 - smoothstep(900.0, 3200.0, dCam)); // streaks running down the face
+        if (cliff > 0.01) { vec3 an = abs(nGeo); float wall = smoothstep(0.3, 0.55, slope);                                                               // rock faces are seen from the side: the photograph goes on the wall, so its layers lie level
+          vec3 rt = gnd(vWp.xz * 1.6, dpx.xz * 1.6, dpy.xz * 1.6, 2.0, kN, kF);
+          if (wall > 0.01) rt = mix(rt, mix(gnd(vWp.xy * 1.6, dpx.xy * 1.6, dpy.xy * 1.6, 2.0, kN, kF), gnd(vWp.zy * 1.6, dpx.zy * 1.6, dpy.zy * 1.6, 2.0, kN, kF), an.x / (an.x + an.z + 0.001)), wall);
+          rock *= rt; }
         col = mix(col, rock, cliff);
         float snowLine = 1650.0 + nBig * 500.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6, 0.36, slope);
-        col = mix(col, vec3(0.86, 0.89, 0.95), snow);
+        if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.55), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
         float rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
@@ -66,7 +94,8 @@ function terrainMaterial(cell, centre, hole) {
           vec2 q = vWp.xz - BASES[b].xy; float L = BASES[b].z;
           if (abs(q.x) < 30.0 && abs(q.y) < L) {
             float ax = abs(q.x), end = L - abs(q.y);
-            col = vec3(0.045, 0.047, 0.05) * (0.8 + 0.4 * nFine) + vec3(0.02) * tNoise(vWp.xz * vec2(1.5, 0.02));
+            vec3 tar = gnd(vWp.xz * 2.0, dpx.xz * 2.0, dpy.xz * 2.0, 5.0, kN, kF);                              // worn asphalt
+            col = vec3(0.045, 0.047, 0.05) * tar + vec3(0.02) * tNoise(vWp.xz * vec2(1.5, 0.02));
             float paint = step(ax, 0.45) * step(fract(q.y / 60.0), 0.5) * step(90.0, end) + step(abs(ax - 27.5), 0.45)
               + step(6.0, end) * step(end, 36.0) * step(3.0, ax) * step(ax, 24.0) * step(fract(ax / 3.6), 0.5)
               + step(150.0, end) * step(end, 172.0) * step(8.0, ax) * step(ax, 14.0) + step(300.0, end) * step(end, 345.0) * step(7.0, ax) * step(ax, 15.0);
@@ -75,7 +104,7 @@ function terrainMaterial(cell, centre, hole) {
             rough = 0.8; trees = 0.0;
           } else if (q.x > 30.0 && q.x < 420.0 && abs(q.y) < 700.0) {
             vec2 j = abs(fract(q / 7.5) - 0.5);
-            col = vec3(0.21, 0.205, 0.195) * (0.85 + 0.3 * nFine) * (1.0 - 0.35 * step(0.485, max(j.x, j.y)));
+            col = vec3(0.21, 0.205, 0.195) * gnd(vWp.xz * 2.0, dpx.xz * 2.0, dpy.xz * 2.0, 5.0, kN, kF) * (1.0 - 0.35 * step(0.485, max(j.x, j.y)));
             if (q.x < 58.0 || (q.x < 260.0 && abs(abs(q.y) - 560.0) < 14.0)) col = mix(col, vec3(0.6, 0.5, 0.08), step(abs(q.x - 44.0), 0.3) + step(abs(abs(q.y) - 560.0), 0.3) * step(58.0, q.x));
             rough = 0.85; trees = 0.0;
           }

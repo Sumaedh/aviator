@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { air, AIR } from './gfx.js';
 import { SPECS } from './sim.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 // A skin stretched over cross-sections. Each station: z, width, height, y offset, e (2 = ellipse, higher = boxier).
 export function loft(stations, seg = 24, hole) { // hole = [z0, z1]: leave the top open between those stations, for a cockpit
@@ -244,6 +246,34 @@ function store(kind, M) { // what hangs under the wings
   else { const b = mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.5, 6), M.olive); b.rotation.x = Math.PI / 2; const n = mesh(new THREE.ConeGeometry(0.06, 0.25, 6), M.dark); n.rotation.x = -Math.PI / 2; n.position.z = -0.87; g.add(b, n); }
   return g;
 }
+// ---------------------------------------------------------------- modelled airframes
+// The four fighters are sculpted models (assets/<name>.glb, made with PicoBerry's Tripo text-to-3D, licence CC BY 4.0), drawn in place of the code-built
+// airframe once they have loaded. Each file holds the mesh twice: 'hi' for the aircraft you fly and 'lo', a fifth of the triangles, for everyone else.
+// Still built from code: the wheels (they stand where the flight model's wheels are), the spinning propeller, the afterburner, and the cockpit you sit in.
+const SKIN = { // y: lift that puts the model's thrust line on the flight model's. nozzles: [x, y, z, radius] of each jet pipe. prop: z of the propeller disc. tip: a wingtip
+  peregrine: { y: 0.99, nozzles: [[0, 0.06, 7.4, 0.45]], tip: [4.35, 0.1, 2.0] },
+  condor: { y: 0.95, nozzles: [[0.8, 0, 9.5, 0.55], [-0.8, 0, 9.5, 0.55]], tip: [6.48, -0.3, 6.1] },
+  swift: { y: 0.42, prop: -3.98, tip: [5.6, 0.19, -1.37], open: true },    // open: holes were left where the blades and wheels were cut away, so both faces are drawn
+  marlin: { y: -0.09, prop: -4.81, tip: [6.2, -0.15, -2.2], open: true } };
+const skins = {}, paints = new Map();
+export function loadSkins(base = 'assets/') { const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // a model that fails to load leaves its aircraft code-built
+  return Promise.allSettled(Object.keys(SKIN).map(key => loader.loadAsync(`${base}${key}.glb`).then(f => { const k = {}; f.scene.traverse(o => { if (o.isMesh) k[o.name] = o; }); if (k.hi && k.lo) skins[key] = k; })));
+}
+function paint(key, team, scheme) { // one material per look: the model's own paint, tinted for the other side or for a scheme bought in the hangar
+  const id = `${key}/${team}/${scheme}`; if (paints.has(id)) return paints.get(id);
+  const m = air(skins[key].hi.material.clone()), jet = !DESIGN[key].prop, sc = scheme !== 'standard' && SCHEMES[scheme];
+  if (sc) { const a = new THREE.Color(sc.top), b = new THREE.Color(PAINT[jet ? 'jet0' : 'prop0'].top), k = c => Math.min(1.9, Math.max(0.35, c)); m.color.setRGB(k(a.r / b.r), k(a.g / b.g), k(a.b / b.b)); }
+  else if (team) m.color.setRGB(...(jet ? [0.6, 0.5, 0.47] : [0.95, 0.78, 0.6]));
+  m.side = SKIN[key].open ? THREE.DoubleSide : THREE.FrontSide; paints.set(id, m); return m;
+}
+function applySkin(g) { const P = g.userData, S = SKIN[P.key], K = skins[P.key]; if (!S || !K || P.skin) return;
+  const m = (P.own ? K.hi : K.lo).clone(); m.material = paint(P.key, P.team, P.scheme); m.position.y += S.y; m.castShadow = m.receiveShadow = true; m.layers.mask = g.layers.mask; g.add(m);
+  P.skin = m; m.visible = !P.inPit; P.frame.visible = !!P.inPit; if (P.spinner) P.spinner.visible = false; if (P.hub && S.prop) P.hub.position.z = S.prop;
+  P.burners.forEach((b, i) => { const [x, y, z, r] = S.nozzles[i >> 1]; b.position.x = x; b.position.y = y; b.userData.z = z; b.scale.x = b.scale.z = r / DESIGN[P.key].nozzles[i >> 1][3]; });
+  P.tips[0].set(-S.tip[0], S.tip[1], S.tip[2]); P.tips[1].set(S.tip[0], S.tip[1], S.tip[2]);
+}
+export const reskin = groups => groups.forEach(applySkin); // for aircraft built before their model arrived
+
 export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = false) { // pit: build the cockpit too (the player's own aircraft)
   if (!discTex) gradients();
   const D = DESIGN[key], M = materials(key, team, scheme), g = new THREE.Group(), parts = { burners: [], glows: [], stores: { aam: [], bomb: [], rocket: [] }, tips: [new THREE.Vector3(-D.tips, 0, D.tipZ), new THREE.Vector3(D.tips, 0, D.tipZ)], nozzles: D.nozzles.map(n => new THREE.Vector3(n[0], n[1], n[2])), len: D.len, eye: new THREE.Vector3(0, D.canopy[2].y + 0.22, D.canopy[2].z) };
@@ -270,7 +300,7 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
     const sp = mesh(new THREE.ConeGeometry(D.prop.spinner, D.prop.spinner * 2.2, 16), M.accent); sp.rotation.x = -Math.PI / 2; sp.position.z = -D.prop.spinner * 0.6; hub.add(sp);
     const blades = new THREE.Group(); for (let i = 0; i < D.prop.blades; i++) { const b = mesh(new THREE.BoxGeometry(0.17, D.prop.r, 0.03), M.dark); b.position.y = D.prop.r / 2; b.rotation.y = 0.5; const arm = new THREE.Group(); arm.rotation.z = i / D.prop.blades * Math.PI * 2; arm.add(b); blades.add(arm); }
     const disc = new THREE.Mesh(new THREE.CircleGeometry(D.prop.r, 32), new THREE.MeshBasicMaterial({ map: discTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-    hub.add(blades, disc); g.add(hub); Object.assign(parts, { hub, blades, disc });
+    hub.add(blades, disc); g.add(hub); Object.assign(parts, { hub, blades, disc, spinner: sp });
     if (key === 'marlin') { const face = mesh(new THREE.CircleGeometry(0.56, 20), M.dark, false); face.position.z = -4.36; face.rotation.y = Math.PI; g.add(face); }
   }
   const hang = (kind, list, n) => { let k = 0; outer: for (const [x, y, z] of list) for (const side of x === 0 ? [1] : [1, -1]) { if (k >= n) break outer; const s = store(kind, M); s.position.set(x * side, y, z); g.add(s); parts.stores[kind].push(s); k++; } };
@@ -289,7 +319,9 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
   parts.vapor = [1, -1].map(side => { const w = D.wings[0], v = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: puffTex, transparent: true, opacity: 0, depthWrite: false, fog: false, side: THREE.DoubleSide })); // cloud that forms over the wings in a hard pull
     v.rotation.x = -Math.PI / 2; v.position.set(side * (w.at[0] + w.span * 0.42), w.at[1] + 0.3, w.at[2] + w.sections[0].chord * 0.55); v.scale.set(w.span * 0.95, w.sections[0].chord * 0.85, 1); g.add(v); return v; });
   g.add(gear); parts.gear = gear;
-  g.scale.setScalar(scale); g.userData = parts;
+  const frame = new THREE.Group(), stay = new Set([gear, parts.hub, ...parts.burners, ...parts.vapor]); for (const c of [...g.children]) if (!stay.has(c)) frame.add(c); g.add(frame); // everything a modelled airframe replaces
+  Object.assign(parts, { frame, key, team, scheme, own: pit });
+  g.scale.setScalar(scale); g.userData = parts; applySkin(g);
   return g;
 }
 // Called every frame: moving parts follow the aircraft's state.

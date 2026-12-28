@@ -2,8 +2,8 @@
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
 import { createStage } from './gfx.js';
-import { createWorld, buildGroundUnit, burnOut } from './world.js';
-import { buildAircraft, animateAircraft, SCHEMES } from './models.js';
+import { createWorld, buildGroundUnit, burnOut, loadGround } from './world.js';
+import { buildAircraft, animateAircraft, SCHEMES, loadSkins, reskin } from './models.js';
 import { createFx } from './fx.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
@@ -28,6 +28,7 @@ function applySettings() { if (params.has('quality')) { stage.quality = +params.
 const ui = { tab: save.seen ? 'campaign' : 'help', dev: '', event: 0, level: 0, sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], groundMeshes = new Map(), gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
+loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => reskin(crafts.map(c => c.group)));   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
 const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; hud.say(`${who}: ${text}`, color, 4); };
@@ -40,7 +41,10 @@ const level = () => ui.tab === 'campaign' ? EVENTS[ui.event].levels[ui.level] : 
 // mouse = locked pointer, fly to where you point. pointer = no lock: the cursor's distance from the middle of the screen is the stick (good on touchpads). touch = on-screen stick. keys = keyboard only.
 let touchOn = false; const thumb = { x: 0, y: 0, thr: null }, cur = { x: 0, y: 0 }, JERSEY = { school: '#e9eef2', dogfight: '#e5483b', strike: '#a678e2', intercept: '#4a9be8', race: '#3fc27f' };
 const scheme = () => save.controls === 'auto' ? (touchOn ? 'touch' : 'mouse') : save.controls, onScreen = () => scheme() === 'touch' || scheme() === 'pointer';
-function showPad() { const s = scheme(), flying = mode === 'fly'; document.body.classList.toggle('flying', flying); $('pad').hidden = !(flying && (save.buttons === 'on' || (save.buttons === 'auto' && onScreen()))); $('stick').hidden = s !== 'touch'; $('ring').hidden = !(flying && s === 'pointer'); }
+let padLift = 0;
+function showPad() { const s = scheme(), flying = mode === 'fly'; document.body.classList.toggle('flying', flying); $('pad').hidden = !(flying && (save.buttons === 'on' || (save.buttons === 'auto' && onScreen()))); $('zone').hidden = $('stick').hidden = s !== 'touch'; $('ring').hidden = !(flying && s === 'pointer');
+  padLift = $('pad').hidden ? 0 : clamp((innerHeight - Math.min($('btns').getBoundingClientRect().top, $('thr').getBoundingClientRect().top)) / innerHeight, 0, 0.6); }
+addEventListener('resize', () => showPad());
 
 // ---------------------------------------------------------------- scene contents for the current battle
 function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? save.scheme : 'standard'), ac === player); objects.add(group); crafts.push({ ac, group }); }
@@ -125,7 +129,8 @@ addEventListener('keydown', e => { if (typing(e)) return; if (!e.repeat) { keys.
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.l = mouse.r = false; });
 view.addEventListener('mousedown', e => { if (e.button === 0) mouse.l = true; if (e.button === 2) mouse.r = true; if (mode === 'fly' && !paused && !mouseAim && scheme() === 'mouse') lockPointer(); });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
-addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('contextmenu', e => e.preventDefault()); addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('touchmove', e => { if (mode === 'fly' && !paused) e.preventDefault(); }, { passive: false });   // a thumb on the glass flies the aircraft: it never scrolls or zooms the page
 addEventListener('wheel', e => { mouse.wheel -= Math.sign(e.deltaY) * 0.08; }, { passive: true });
 addEventListener('pointerdown', e => { const t = e.pointerType === 'touch'; if (t !== touchOn && (t || e.pointerType === 'mouse')) { touchOn = t; showPad(); } }, true); // Auto follows whichever you used last: finger or mouse
 addEventListener('mousemove', e => { const R = Math.min(innerWidth, innerHeight) * 0.4; cur.x = clamp((e.clientX - innerWidth / 2) / R, -1, 1); cur.y = clamp((e.clientY - innerHeight / 2) / R, -1, 1); if (!mouseAim || paused) return; const k = 0.0019 * save.sens; aim.yaw += e.movementX * k; aim.pitch = clamp(aim.pitch - e.movementY * k * (save.invert ? -1 : 1), -1.5, 1.5); });
@@ -138,20 +143,29 @@ for (const bt of document.querySelectorAll('#pad [data-key]')) { const code = bt
   bt.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); pressed.add(code); if (hold) { keys.add(code); bt.classList.add('on'); try { bt.setPointerCapture(e.pointerId); } catch { /* a synthetic press has no pointer to capture */ } } });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) bt.addEventListener(t, up); }
 const drag = (box, move, end) => { box.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); box.setPointerCapture(e.pointerId); move(e); }); box.addEventListener('pointermove', e => { if (box.hasPointerCapture(e.pointerId)) move(e); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(t, end); };
-drag($('stick'), e => { const r = $('stick').getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / (R * 0.75), y = (e.clientY - r.top - R) / (R * 0.75); const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } thumb.x = x; thumb.y = y; $('knob').style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`; }, () => { thumb.x = thumb.y = 0; $('knob').style.transform = ''; });
+let hold = null; // where the thumb came down: the stick appears under it, anywhere on the left side of the screen
+drag($('zone'), e => { const st = $('stick'), R = st.offsetWidth / 2; if (hold && e.pointerId !== hold.id) return;
+  if (!hold) { hold = { id: e.pointerId, x: clamp(e.clientX, R + 6, innerWidth - R - 6), y: clamp(e.clientY, R + 6, innerHeight - R - 6) }; Object.assign(st.style, { left: hold.x - R + 'px', top: hold.y - R + 'px', bottom: 'auto' }); }
+  let x = (e.clientX - hold.x) / (R * 0.75), y = (e.clientY - hold.y) / (R * 0.75); const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } thumb.x = x; thumb.y = y; $('knob').style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`; },
+  e => { if (hold && e.pointerId !== hold.id) return; hold = null; thumb.x = thumb.y = 0; $('knob').style.transform = ''; Object.assign($('stick').style, { left: '', top: '', bottom: '' }); });
 drag($('thr'), e => { const r = $('thr').getBoundingClientRect(); thumb.thr = clamp(1 - (e.clientY - r.top) / r.height, 0, 1); }, () => { thumb.thr = null; });
+const wingV = new THREE.Vector3();
+function wingGuard(p) { // Assisted, close to the ground: no more bank than keeps the low wingtip clear of it. (Flying toward a point, the aircraft would otherwise roll 50 degrees for a turn of 6.)
+  if (!p.assist || p.onGround || p.agl > 60) return; const bank = -wingV.set(1, 0, 0).applyQuaternion(p.quat).y, cap = clamp((p.agl - 3) / 45, 0.06, 1.2);
+  if (bank > cap) p.input.roll = Math.min(p.input.roll, (cap - bank) * 4); else if (bank < -cap) p.input.roll = Math.max(p.input.roll, (-cap - bank) * 4); }
 function control(dt) { // the player's hands on the aircraft, once per rules step
   const p = player; if (!p.alive || p.ai.mode !== 'player') return;
   const pad = [...(navigator.getGamepads?.() ?? [])].find(g => g), ax = i => { const v = pad?.axes[i] ?? 0; return Math.abs(v) > 0.12 ? v : 0; }, btn = i => pad?.buttons[i]?.pressed ?? false;
   let pitchK = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp') + ax(1) * (save.invert ? -1 : 1), rollK = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft') + ax(0), yawK = down('KeyE') - down('KeyQ') + ax(2);
   const sch = scheme(), up = save.invert ? -1 : 1, dz = v => Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92;
   const sx = sch === 'touch' ? thumb.x : sch === 'pointer' ? dz(cur.x) : 0, sy = sch === 'touch' ? thumb.y : sch === 'pointer' ? dz(cur.y) : 0;
-  if (mouseAim && !pitchK && !rollK) { aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); steer(p, aimDir, 1); }
+  if (mouseAim && !pitchK && !rollK) { aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); steer(p, aimDir, 1); wingGuard(p); }
   else if (onScreen() && !pitchK && !rollK) { // thumb stick or free pointer: the aircraft is flown toward where the stick points
     p.forward(aimDir); const cap = p.assist ? Math.asin(clamp((p.ias / p.spec.vStall - 1.25) * (p.spec.power ? 0.45 : 0.9), 0.06, 0.93)) : 1.2;                     // Assisted: no steeper a climb than the speed can pay for
-    const low = p.assist && !p.onGround ? clamp(p.agl / 160, 0.2, 1) : 1;                                                                                             // Assisted: gentle turns only while close to the ground
-    aim.yaw = Math.atan2(aimDir.x, -aimDir.z) + sx * 0.9 * low; aim.pitch = clamp(-sy * up * 0.95, low < 1 ? -0.25 * low : -1.2, cap);                                                           // sideways: turn that way. Up and down: climb or dive that steeply. Centred: straight and level
-    aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); steer(p, aimDir, 1); }
+    const low = p.assist && !p.onGround ? clamp(p.agl / 160, 0.2, 1) : 1;                                                                                             // Assisted: no steep dives while close to the ground
+    aim.yaw = Math.atan2(aimDir.x, -aimDir.z) + sx * 0.9; aim.pitch = clamp(-sy * up * 0.95, low < 1 ? -0.25 * low : -1.2, cap);                                                           // sideways: turn that way. Up and down: climb or dive that steeply. Centred: straight and level
+    aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); steer(p, aimDir, 1); wingGuard(p);
+    if (p.onGround && Math.abs(sx) > 0.3) p.input.yaw = sx * Math.min(1, 15 / (p.ias * p.ias + 1)); }                                                              // on the wheels a firm push steers: full lock at a walk, less with speed (a tight turn at 30 kt rolls it over), nothing on the takeoff run
   else { p.input.pitch = clamp(pitchK, -1, 1); p.input.roll = clamp(rollK, -1, 1); p.input.yaw = 0; p.forward(aimDir); aim.yaw = Math.atan2(aimDir.x, -aimDir.z); aim.pitch = Math.asin(clamp(aimDir.y, -1, 1)); }
   p.input.yaw = clamp(p.input.yaw + yawK, -1, 1);
   p.input.throttle = clamp(p.input.throttle + (down('ShiftLeft', 'ShiftRight') - down('KeyZ') + (pad ? (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0) : 0)) * 0.7 * dt + mouse.wheel, 0, 1); mouse.wheel = 0; if (thumb.thr != null) p.input.throttle = thumb.thr;
@@ -159,11 +173,16 @@ function control(dt) { // the player's hands on the aircraft, once per rules ste
   p.trigger.gun = !!(down('Space') || (mouse.l && (mouseAim || sch === 'pointer')) || btn(0)); p.trigger.fire = !!(down('Enter') || (mouse.r && (mouseAim || sch === 'pointer')) || btn(1) || btn(2)); p.trigger.flare = !!(down('KeyX') || btn(4));
   if (!p.target || !p.target.alive) { if ((hintT += dt) > 0.5) { hintT = 0; battle.cycleTarget(p, false); } }
 }
+const BUILD = (v => v ? `Version of ${new Date(v * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : '')(+new URL(import.meta.url).searchParams.get('v'));   // deploy.sh stamps the release time into the address this file is loaded from
+const WEAPON = { aam: 'Missiles', rocket: 'Rockets', bomb: 'Bombs' }, weaponBtn = document.querySelector('#pad [data-key="KeyR"]');
 function switches() { // key and button presses that toggle something: handled once per frame, not once per rules step
   const p = player, pad = [...(navigator.getGamepads?.() ?? [])].find(g => g), tap = i => (pad?.buttons[i]?.pressed ?? false) && !padWas[i];
   if (p.alive && p.ai.mode === 'player') {
     if (hit('KeyG') || tap(13)) { p.gearDown = !p.gearDown; audio.gear(); } if (hit('KeyF') || tap(12)) p.flapsDown = !p.flapsDown;
-    if (hit('KeyR') || tap(5)) { const list = ['aam', 'rocket', 'bomb'].filter(k => p.spec.stores[k]); p.weapon = list[(list.indexOf(p.weapon) + 1) % list.length]; }
+    const list = ['aam', 'rocket', 'bomb'].filter(k => p.spec.stores[k]); let pick = hit('KeyR') || tap(5) ? list[(list.indexOf(p.weapon) + 1) % list.length] : null;
+    list.forEach((k, i) => { if (hit('Digit' + (i + 1))) pick = k; });                                // R steps through the weapons, the number keys pick one outright
+    if (pick) { p.weapon = pick; hud.say(`${WEAPON[pick]}: ${p.stores[pick]} left. ${onScreen() ? 'Fire' : mouseAim ? 'Right mouse button or Enter' : 'Enter'} launches, ${onScreen() ? 'Guns' : 'Space'} is the cannon`, '#9fe0ff', 3.5); }
+    if (weaponBtn.textContent !== WEAPON[p.weapon]) weaponBtn.textContent = WEAPON[p.weapon];           // the on-screen button always names what Fire will launch
     if (hit('KeyT', 'Tab') || tap(3)) battle.cycleTarget(p, true);
     if (hit('KeyC')) { save.view = viewMode = viewMode === 'chase' ? 'cockpit' : 'chase'; keep(); }   // the view you last flew in is the view the next flight starts in
   }
@@ -230,7 +249,7 @@ function updateCamera(dt, alpha) {
   shake = Math.max(0, shake - dt * 2.2); const s = shake + (mode === 'fly' && p.alive ? clamp((speed - 150) / 900, 0, 0.12) * (p.agl < 150 ? 2 : 1) + p.ab * 0.05 + Math.max(0, p.g - 6) * 0.04 + (p.sep > 0.25 && !p.onGround ? 0.5 : 0) : 0); // the airframe shakes when the wing stalls
   if (s > 0) { camera.rotateX((Math.random() - 0.5) * 0.012 * s); camera.rotateY((Math.random() - 0.5) * 0.012 * s); camera.rotateZ((Math.random() - 0.5) * 0.02 * s); }
   const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive, P = entry?.group.userData; stage.pit.enabled = inPit;
-  if (P && !!P.inPit !== inPit) { P.inPit = inPit; entry.group.traverse(o => o.layers.set(inPit ? 1 : 0)); if (P.pilot) P.pilot.visible = !inPit; }                // from the cockpit, the aircraft is drawn in its own pass, without the pilot's head
+  if (P && !!P.inPit !== inPit) { P.inPit = inPit; entry.group.traverse(o => o.layers.set(inPit ? 1 : 0)); if (P.pilot) P.pilot.visible = !inPit; if (P.skin) { P.skin.visible = !inPit; P.frame.visible = inPit; } }                // from the cockpit, the aircraft is drawn in its own pass, without the pilot's head
   camera.fov += (fov - camera.fov) * ease(dt, 3); camera.near = clamp(p.agl * 0.03, 2, 9); camera.updateProjectionMatrix();
   // The lens reacts: streaks at speed down low, grey-out under sustained g, red-out pushing over.
   const fly = mode === 'fly' && p.alive;
@@ -337,6 +356,7 @@ function drawMenu() {
     chips('Graphics', () => save.quality, v => { save.quality = v; }, [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]);
     stepper('Mouse', () => save.sens, v => { save.sens = v; }, 0.4, 2.5, 0.1, v => v.toFixed(1) + '×'); stepper('Volume', () => save.volume, v => { save.volume = v; }, 0, 12);
     chips('Pushing up', () => save.invert, v => { save.invert = v; }, [[false, 'Nose up'], [true, 'Nose down, like a real stick']]); field('Callsign', save.name, v => { save.name = v.slice(0, 16); }, 16, 'Pilot');
+    page.append(el('p', 'note', `${esc(BUILD)} Fighter models: generated with PicoBerry (Tripo), CC BY 4.0. Ground photographs: ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
     drawMap(SANDBOX.free); title = 'Settings'; brief = 'Saved in this browser. Medals, coins and paint are kept here too, so they stay on this device.';
   }
   $('briefTitle').textContent = title; $('brief').textContent = brief; $('pars').textContent = parText;
@@ -366,7 +386,7 @@ function advance(dt) {
     else if (o && o.type === 'land' && p.alive && !p.onGround && p.agl < 600) hint = `Gear ${p.gearDown ? 'down ✓' : tp ? 'UP: tap Gear' : 'UP: press G'}   flaps ${p.flapsDown ? '✓' : tp ? ': tap Flaps' : ': press F'}   aim for ${(p.spec.vStall * 1.3 * KT).toFixed(0)} knots, sink under ${(p.spec.sinkLimit * 0.6 * FT * 60).toFixed(0)} ft/min`;
     else if (o && o.type === 'land' && p.onGround && p.vel.length() > 6) hint = tp ? 'Hold Brake' : 'Hold B to brake';
     else if (p.realistic && p.alive && p.fuel <= 0) hint = 'Out of fuel';
-    hud.draw(dt, { player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock });
+    hud.draw(dt, { player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock, lift: padLift });
     audio.update(p, { paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
     const t = mission.doneAt || mission.time, top = (net ? '' : clockText(t) + (mission.par ? `<small>${t <= mission.par[1] ? 'gold ' + clockText(mission.par[1]) : t <= mission.par[0] ? 'silver ' + clockText(mission.par[0]) : 'bronze'}</small>` : '')) + (p.realistic ? `<small>fuel ${Math.round(p.fuel)} kg</small>` : '');
     if (top !== topText) $('top').innerHTML = topText = top;

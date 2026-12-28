@@ -22,7 +22,7 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 15px; color: var
 <!-- Each of the game's own files is asked for with a version on the end, changed at every release, so a browser never mixes old and new files. -->
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.181.0/examples/jsm/",
-  "./terrain.js": "./terrain.js?v=1798486383", "./sim.js": "./sim.js?v=1798486383", "./battle.js": "./battle.js?v=1798486383", "./missions.js": "./missions.js?v=1798486383", "./gfx.js": "./gfx.js?v=1798486383", "./world.js": "./world.js?v=1798486383", "./models.js": "./models.js?v=1798486383", "./fx.js": "./fx.js?v=1798486383", "./hud.js": "./hud.js?v=1798486383", "./audio.js": "./audio.js?v=1798486383", "./net.js": "./net.js?v=1798486383" } }
+  "./terrain.js": "./terrain.js?v=1798491000", "./sim.js": "./sim.js?v=1798491000", "./battle.js": "./battle.js?v=1798491000", "./missions.js": "./missions.js?v=1798491000", "./gfx.js": "./gfx.js?v=1798491000", "./world.js": "./world.js?v=1798491000", "./models.js": "./models.js?v=1798491000", "./fx.js": "./fx.js?v=1798491000", "./hud.js": "./hud.js?v=1798491000", "./audio.js": "./audio.js?v=1798491000", "./net.js": "./net.js?v=1798491000" } }
 </script>
 </head>
 <body>
@@ -82,19 +82,22 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 15px; color: var
 
 <style>
 /* On-screen controls: a stick and throttle for thumbs, and buttons that work with a finger or a mouse click. */
-#pad { position: fixed; inset: 0; pointer-events: none; z-index: 2; user-select: none; -webkit-user-select: none; } #pad > * { pointer-events: auto; touch-action: none; }
-#thr { position: absolute; left: max(12px, env(safe-area-inset-left)); bottom: 22px; width: 36px; height: clamp(130px, 44vh, 270px); border-radius: 8px; border: 2px solid rgba(255,255,255,.4); background: linear-gradient(180deg, rgba(255,122,48,.5) 10%, rgba(10,17,24,.3) 10%); cursor: ns-resize; }
+#pad { position: fixed; inset: 0; pointer-events: none; z-index: 2; user-select: none; -webkit-user-select: none; } #pad > * { pointer-events: auto; touch-action: none; } #zone { position: absolute; left: 0; top: 0; bottom: 0; width: 56%; } #pad > #stick { pointer-events: none; }
+body.flying { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#thr { position: absolute; left: max(26px, calc(env(safe-area-inset-left) + 8px)); bottom: 22px; width: 36px; height: clamp(130px, 44vh, 270px); border-radius: 8px; border: 2px solid rgba(255,255,255,.4); background: linear-gradient(180deg, rgba(255,122,48,.5) 10%, rgba(10,17,24,.3) 10%); cursor: ns-resize; }
 #thr i { position: absolute; left: -5px; right: -5px; height: 14px; margin-bottom: -7px; border-radius: 4px; background: var(--go); pointer-events: none; }
-#stick { position: absolute; left: calc(max(12px, env(safe-area-inset-left)) + 58px); bottom: 22px; width: clamp(120px, 30vh, 180px); aspect-ratio: 1; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); background: rgba(10,17,24,.25); }
+#stick { position: absolute; left: calc(max(26px, calc(env(safe-area-inset-left) + 8px)) + 58px); bottom: 22px; width: clamp(120px, 30vh, 180px); aspect-ratio: 1; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); background: rgba(10,17,24,.25); }
 #stick i { position: absolute; left: 29%; top: 29%; width: 42%; height: 42%; border-radius: 50%; background: rgba(255,255,255,.55); pointer-events: none; }
 #btns { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: 18px; display: grid; grid-template-columns: repeat(3, auto); gap: 8px; justify-items: end; align-items: end; } #padTop { position: absolute; top: 10px; left: max(12px, env(safe-area-inset-left)); display: flex; gap: 8px; }
 .pb { all: unset; box-sizing: border-box; min-width: 62px; height: 44px; padding: 0 10px; text-align: center; border-radius: 8px; border: 1.5px solid rgba(255,255,255,.45); background: rgba(10,17,24,.4); color: #fff; font: 700 16px var(--display); cursor: pointer; }
 .pb.big { height: 70px; min-width: 78px; border-radius: 50%; font-size: 18px; } .pb.gun { background: rgba(229,72,59,.45); border-color: #ff8a7d; } .pb:active, .pb.on { background: rgba(255,255,255,.35); }
 #ring { position: fixed; left: 50%; top: 50%; width: 80vmin; height: 80vmin; transform: translate(-50%, -50%); border: 1px dashed rgba(255,255,255,.28); border-radius: 50%; pointer-events: none; } #ring::after { content: ""; position: absolute; inset: 46%; border: 1px solid rgba(255,255,255,.4); border-radius: 50%; }
-#rotate { display: none; position: fixed; inset: 0; z-index: 6; place-items: center; text-align: center; padding: 30px; background: rgba(8,13,19,.94); font-family: var(--display); font-weight: 700; font-size: 26px; }
-@media (orientation: portrait) and (pointer: coarse) { body.flying #rotate { display: grid; } }
+#rotate { display: none; position: fixed; left: 0; right: 0; top: 62px; z-index: 6; text-align: center; padding: 8px 16px; background: rgba(8,13,19,.72); font-family: var(--display); font-weight: 700; font-size: 15px; pointer-events: none; }
+@media (orientation: portrait) { #stick { width: 124px; left: calc(max(26px, calc(env(safe-area-inset-left) + 8px)) + 46px); } #btns { grid-template-columns: repeat(2, auto); } }
+@media (orientation: portrait) and (pointer: coarse) { body.flying #rotate { display: block; } }
 </style>
 <div id="pad" hidden>
+  <div id="zone"></div>
   <div id="padTop"><button class="pb" data-key="KeyP">Pause</button><button class="pb" data-key="KeyC">View</button></div>
   <div id="thr" aria-label="Throttle"><i id="thrK"></i></div>
   <div id="stick" aria-label="Stick"><i id="knob"></i></div>
@@ -105,7 +108,7 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 15px; color: var
   </div>
 </div>
 <div id="ring" hidden></div>
-<div id="rotate">Turn your device sideways to fly</div>
+<div id="rotate">Turn your phone sideways for a wider view</div>
 
 <style>
 #panel { display: grid; place-items: center; background: rgba(4, 7, 10, .55); z-index: 3; }
@@ -116,6 +119,6 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 15px; color: var
 </style>
 <div id="panel" class="layer" hidden><div id="card"><h2 id="cardTitle"></h2><p id="cardMedal"></p><p id="cardText"></p><p class="stats" id="cardStats"></p><div class="row" id="cardRow"></div></div></div>
 
-<script type="module" src="main.js?v=1798486383"></script>
+<script type="module" src="main.js?v=1798491000"></script>
 </body>
 </html>
