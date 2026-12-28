@@ -211,7 +211,7 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard') {
 export function animateAircraft(g, ac, dt) {
   const p = g.userData;
   p.gear.visible = ac.gear > 0.02; p.gear.scale.y = Math.max(0.05, ac.gear);
-  const vap = ac.alive ? Math.min(0.55, Math.max(0, (ac.g - 5.5) / 4) * Math.min(1, Math.max(0, 1.7 - ac.pos.y / 2500)) + (Math.abs(ac.mach - 0.97) < 0.035 && ac.pos.y < 3000 ? 0.4 : 0)) : 0; for (const v of p.vapor) v.material.opacity += (vap - v.material.opacity) * Math.min(1, dt * 6);
+  const vap = ac.alive ? Math.min(0.55, Math.max(0, (ac.g - 4.5) / 4) * Math.min(1, Math.max(0, 1.7 - ac.pos.y / 2500)) + (Math.abs(ac.mach - 0.97) < 0.035 && ac.pos.y < 3000 ? 0.4 : 0)) : 0; for (const v of p.vapor) v.material.opacity += (vap - v.material.opacity) * Math.min(1, dt * 6);
   for (const b of p.burners) { const k = ac.alive ? ac.ab : 0; b.visible = k > 0.02; b.scale.set(1, (2.5 + 3.5 * k) * (0.9 + 0.2 * Math.random()), 1); b.position.z = p.nozzles[p.burners.indexOf(b)].z + 0.6 + b.scale.y / 2; }
   for (const gl of p.glows) gl.material.color.setRGB(0.25 * ac.thr + 5 * ac.ab, 0.06 * ac.thr + 2 * ac.ab, 0.02 * ac.thr + 0.8 * ac.ab);
   if (p.hub) { const rpm = ac.alive ? 6 + ac.thr * 34 : 0; p.blades.rotation.z -= rpm * dt * 6.28; p.blades.visible = rpm < 14; p.disc.visible = rpm >= 14; }
@@ -227,11 +227,11 @@ export function buildCockpit(jet) {
   if (jet) { for (const [px, col] of [[26, '#0f3a22'], [186, '#0f2a3a'], [346, '#0f3a22']]) { x.fillStyle = col; x.fillRect(px, 30, 140, 140); x.strokeStyle = '#3ddc84'; x.lineWidth = 2; x.strokeRect(px + 6, 36, 128, 128); x.beginPath(); x.arc(px + 70, 100, 44, 0, 7); x.moveTo(px + 20, 100); x.lineTo(px + 120, 100); x.stroke(); } }
   else for (let i = 0; i < 6; i++) { const cx = 60 + (i % 3) * 196, cy = 52 + Math.floor(i / 3) * 96; x.fillStyle = '#050505'; x.beginPath(); x.arc(cx, cy, 42, 0, 7); x.fill(); x.strokeStyle = '#d8d2b8'; x.lineWidth = 3; x.beginPath(); x.arc(cx, cy, 38, 0, 7); x.moveTo(cx, cy); x.lineTo(cx + 30 * Math.cos(i * 1.3), cy - 30 * Math.sin(i * 1.3)); x.stroke(); }
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  add(new THREE.BoxGeometry(1.25, 0.5, 0.6), dark, 0, -0.62, -0.72); add(new THREE.BoxGeometry(1.05, 0.06, 0.5), trim, 0, -0.36, -0.78, 0.12);                  // dash and glare shield
-  add(new THREE.PlaneGeometry(0.9, 0.34), new THREE.MeshBasicMaterial({ map: tex, fog: false }), 0, -0.52, -0.415, -0.25);                                        // instruments
+  add(new THREE.BoxGeometry(1.25, 0.5, 0.6), dark, 0, -0.62, -0.72); add(new THREE.BoxGeometry(1.05, 0.05, 0.4), trim, 0, -0.2, -0.86, 0.12);                  // dash and glare shield
+  add(new THREE.PlaneGeometry(0.9, 0.33), new THREE.MeshBasicMaterial({ map: tex, fog: false }), 0, -0.385, -0.7, -0.2);                                        // instruments
   add(new THREE.TorusGeometry(0.66, 0.028, 6, 28, Math.PI), trim, 0, -0.34, -0.95); for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.07, 0.1, 1.7), trim, sx * 0.64, -0.36, -0.2); // canopy bow and sills
-  if (jet) { for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.012, 0.3, 0.012), trim, sx * 0.17, -0.19, -0.8); add(new THREE.BoxGeometry(0.36, 0.012, 0.012), trim, 0, -0.04, -0.8);
-    add(new THREE.PlaneGeometry(0.34, 0.3), new THREE.MeshBasicMaterial({ color: 0x66ffaa, transparent: true, opacity: 0.05, fog: false, depthWrite: false }), 0, -0.19, -0.8); }                      // HUD glass
+  if (jet) { for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.012, 0.3, 0.012), trim, sx * 0.17, -0.06, -0.8); add(new THREE.BoxGeometry(0.36, 0.012, 0.012), trim, 0, 0.09, -0.8);
+    add(new THREE.PlaneGeometry(0.34, 0.3), new THREE.MeshBasicMaterial({ color: 0x66ffaa, transparent: true, opacity: 0.05, fog: false, depthWrite: false }), 0, -0.06, -0.8); }                      // HUD glass
   else add(new THREE.CylinderGeometry(0.34, 0.42, 3.2, 14).rotateX(Math.PI / 2), trim, 0, -0.74, -2.6);                                                           // engine cowl ahead
   return g;
 }
