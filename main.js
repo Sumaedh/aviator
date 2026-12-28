@@ -19,13 +19,13 @@ const world = createWorld(scene), fx = createFx(scene, camera, stage.renderer), 
 const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 // What is kept between visits: medals, best times, coins, paint, settings. Stored in this browser only.
-const SAVE = 'aviator.save.v2', PRIZE = [0, 100, 200, 350], MEDAL = ['', 'BRONZE', 'SILVER', 'GOLD'];
-const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted' }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const SAVE = 'aviator.save.v2', PRIZE = [0, 100, 200, 350], MEDAL = ['', 'Bronze', 'Silver', 'Gold'];
+const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 const keep = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
 function applySettings() { if (params.has('quality')) { stage.quality = +params.get('quality'); stage.lockQuality = true; } else if (save.quality === 'auto') stage.lockQuality = false; else { stage.quality = { low: 0, medium: 1, high: 2 }[save.quality]; stage.lockQuality = true; } audio.volume(save.volume / 12); }
 
-const ui = { tab: 'campaign', event: 0, level: 0, sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
+const ui = { tab: save.seen ? 'campaign' : 'help', dev: '', event: 0, level: 0, sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], groundMeshes = new Map(), gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
 const cockpits = { jet: buildCockpit(true), prop: buildCockpit(false) }; scene.add(camera); camera.add(cockpits.jet, cockpits.prop);
@@ -35,6 +35,12 @@ stage.onThunder = () => audio.thunder();
 const aim = { yaw: 0, pitch: 0 }, aimDir = new THREE.Vector3(0, 0, -1), camDir = new THREE.Vector3(0, 0, -1), camUp = new THREE.Vector3(0, 1, 0);
 const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), rp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const level = () => ui.tab === 'campaign' ? EVENTS[ui.event].levels[ui.level] : ui.tab === 'online' ? SANDBOX.arena : SANDBOX[ui.sub];
+
+// ---------------------------------------------------------------- who is holding what: a mouse, a touchpad, thumbs on glass, keys, a gamepad
+// mouse = locked pointer, fly to where you point. pointer = no lock: the cursor's distance from the middle of the screen is the stick (good on touchpads). touch = on-screen stick. keys = keyboard only.
+let touchOn = false; const thumb = { x: 0, y: 0, thr: null }, cur = { x: 0, y: 0 }, JERSEY = { school: '#e9eef2', dogfight: '#e5483b', strike: '#a678e2', intercept: '#4a9be8', race: '#3fc27f' };
+const scheme = () => save.controls === 'auto' ? (touchOn ? 'touch' : 'mouse') : save.controls, onScreen = () => scheme() === 'touch' || scheme() === 'pointer';
+function showPad() { const s = scheme(), flying = mode === 'fly'; document.body.classList.toggle('flying', flying); $('pad').hidden = !(flying && (save.buttons === 'on' || (save.buttons === 'auto' && onScreen()))); $('stick').hidden = s !== 'touch'; $('ring').hidden = !(flying && s === 'pointer'); }
 
 // ---------------------------------------------------------------- scene contents for the current battle
 function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? save.scheme : 'standard')); objects.add(group); crafts.push({ ac, group }); }
@@ -59,10 +65,10 @@ function fly(o = {}) {
   player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;
   stage.setTime(ui.tab === 'free' ? ui.time : def.time); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
-  mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false;
+  mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
   hud.say(def.title.toUpperCase(), '#ffb238', 6); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
 }
-function toMenu() { leaveOnline(); mode = 'menu'; paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
+function toMenu() { leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
 
 // ---------------------------------------------------------------- online: everyone flies their own aircraft and decides what their own weapons hit
 let net = null, netT = 0, meT = 0, deaths = 0, respawnT = 0, spawnN = 0, netThreat = 0;
@@ -108,7 +114,7 @@ function netStep(dt) {
   if (netT <= 0) { netT = 1 / 15; net.send({ t: 's', p: p.pos.toArray().map(r1), q: p.quat.toArray().map(r3), v: p.vel.toArray().map(r1), a: [r1(p.thr), r1(p.ab), r1(p.gear), r1(p.g), (p.alive ? 1 : 0) | (p.trigger.gun && p.ammo > 0 ? 2 : 0) | (p.trigger.flare ? 4 : 0)] }); }
   if (meT <= 0) { meT = 1; net.send({ t: 'me', n: save.name || 'Pilot', k: save.aircraft, sc: save.scheme, kills: p.kills, deaths });
     const rows = [{ name: save.name || 'You', kills: p.kills, deaths }, ...peers.values()].sort((x, y) => y.kills - x.kills);
-    $('scores').textContent = `ROOM ${ui.room}\n` + rows.map(x => `${x.name}  ${x.kills} / ${x.deaths}`).join('\n') + (peers.size ? '' : '\nwaiting for others'); }
+    $('scores').textContent = `Room ${ui.room}\n` + rows.map(x => `${x.name}  ${x.kills} / ${x.deaths}`).join('\n') + (peers.size ? '' : '\nwaiting for others'); }
   if (p.alive) respawnT = 4; else if ((respawnT -= dt) <= 0) { const s = spawnPoint(++spawnN); p.reset(); p.wreckDone = false; p.place(s.x, s.y, s.z, s.heading, p.spec.jet ? 230 : 115); p.input.throttle = 0.85; if (p.realistic) p.fuel = p.spec.fuelMax; p.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); hud.say('Back in the fight', '#7dff9c', 3); }
 }
 
@@ -117,25 +123,40 @@ const keys = new Set(), pressed = new Set(), mouse = { l: false, r: false, wheel
 const typing = e => e.target instanceof HTMLInputElement;
 addEventListener('keydown', e => { if (typing(e)) return; if (!e.repeat) { keys.add(e.code); pressed.add(e.code); } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.code) && mode === 'fly') e.preventDefault(); audio.wake(); });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.l = mouse.r = false; });
-view.addEventListener('mousedown', e => { if (e.button === 0) mouse.l = true; if (e.button === 2) mouse.r = true; if (mode === 'fly' && !paused && !mouseAim) lockPointer(); });
+view.addEventListener('mousedown', e => { if (e.button === 0) mouse.l = true; if (e.button === 2) mouse.r = true; if (mode === 'fly' && !paused && !mouseAim && scheme() === 'mouse') lockPointer(); });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { mouse.wheel -= Math.sign(e.deltaY) * 0.08; }, { passive: true });
-addEventListener('mousemove', e => { if (!mouseAim || paused) return; const k = 0.0019 * save.sens; aim.yaw += e.movementX * k; aim.pitch = clamp(aim.pitch - e.movementY * k * (save.invert ? -1 : 1), -1.5, 1.5); });
+addEventListener('pointerdown', e => { const t = e.pointerType === 'touch'; if (t !== touchOn && (t || e.pointerType === 'mouse')) { touchOn = t; showPad(); } }, true); // Auto follows whichever you used last: finger or mouse
+addEventListener('mousemove', e => { const R = Math.min(innerWidth, innerHeight) * 0.4; cur.x = clamp((e.clientX - innerWidth / 2) / R, -1, 1); cur.y = clamp((e.clientY - innerHeight / 2) / R, -1, 1); if (!mouseAim || paused) return; const k = 0.0019 * save.sens; aim.yaw += e.movementX * k; aim.pitch = clamp(aim.pitch - e.movementY * k * (save.invert ? -1 : 1), -1.5, 1.5); });
 function lockPointer() { try { const r = view.requestPointerLock?.(); r?.catch?.(() => {}); } catch { /* refused: keyboard flying still works */ } }
 document.addEventListener('pointerlockchange', () => { const was = mouseAim; mouseAim = document.pointerLockElement === view; if (was && !mouseAim && mode === 'fly' && !paused && $('panel').hidden) pause(true); });
 
 const down = (...k) => k.some(x => keys.has(x)) ? 1 : 0, hit = (...k) => k.some(x => pressed.has(x));
+// On-screen buttons press the same keys the keyboard does, so everything behind them is one code path.
+for (const bt of document.querySelectorAll('#pad [data-key]')) { const code = bt.dataset.key, hold = bt.hasAttribute('data-hold'), up = () => { keys.delete(code); bt.classList.remove('on'); };
+  bt.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); pressed.add(code); if (hold) { keys.add(code); bt.classList.add('on'); try { bt.setPointerCapture(e.pointerId); } catch { /* a synthetic press has no pointer to capture */ } } });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) bt.addEventListener(t, up); }
+const drag = (box, move, end) => { box.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); box.setPointerCapture(e.pointerId); move(e); }); box.addEventListener('pointermove', e => { if (box.hasPointerCapture(e.pointerId)) move(e); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(t, end); };
+drag($('stick'), e => { const r = $('stick').getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / (R * 0.75), y = (e.clientY - r.top - R) / (R * 0.75); const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } thumb.x = x; thumb.y = y; $('knob').style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`; }, () => { thumb.x = thumb.y = 0; $('knob').style.transform = ''; });
+drag($('thr'), e => { const r = $('thr').getBoundingClientRect(); thumb.thr = clamp(1 - (e.clientY - r.top) / r.height, 0, 1); }, () => { thumb.thr = null; });
 function control(dt) { // the player's hands on the aircraft, once per rules step
   const p = player; if (!p.alive || p.ai.mode !== 'player') return;
   const pad = [...(navigator.getGamepads?.() ?? [])].find(g => g), ax = i => { const v = pad?.axes[i] ?? 0; return Math.abs(v) > 0.12 ? v : 0; }, btn = i => pad?.buttons[i]?.pressed ?? false;
-  const pitchK = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp') + ax(1) * (save.invert ? -1 : 1), rollK = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft') + ax(0), yawK = down('KeyE') - down('KeyQ') + ax(2);
+  let pitchK = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp') + ax(1) * (save.invert ? -1 : 1), rollK = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft') + ax(0), yawK = down('KeyE') - down('KeyQ') + ax(2);
+  const sch = scheme(), up = save.invert ? -1 : 1, dz = v => Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92;
+  const sx = sch === 'touch' ? thumb.x : sch === 'pointer' ? dz(cur.x) : 0, sy = sch === 'touch' ? thumb.y : sch === 'pointer' ? dz(cur.y) : 0;
   if (mouseAim && !pitchK && !rollK) { aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); steer(p, aimDir, 1); }
+  else if (onScreen() && !pitchK && !rollK) { // thumb stick or free pointer: the aircraft is flown toward where the stick points
+    p.forward(aimDir); const cap = p.assist ? Math.asin(clamp((p.ias / p.spec.vStall - 1.25) * (p.spec.power ? 0.45 : 0.9), 0.06, 0.93)) : 1.2;                     // Assisted: no steeper a climb than the speed can pay for
+    const low = p.assist && !p.onGround ? clamp(p.agl / 160, 0.2, 1) : 1;                                                                                             // Assisted: gentle turns only while close to the ground
+    aim.yaw = Math.atan2(aimDir.x, -aimDir.z) + sx * 0.9 * low; aim.pitch = clamp(-sy * up * 0.95, low < 1 ? -0.25 * low : -1.2, cap);                                                           // sideways: turn that way. Up and down: climb or dive that steeply. Centred: straight and level
+    aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); steer(p, aimDir, 1); }
   else { p.input.pitch = clamp(pitchK, -1, 1); p.input.roll = clamp(rollK, -1, 1); p.input.yaw = 0; p.forward(aimDir); aim.yaw = Math.atan2(aimDir.x, -aimDir.z); aim.pitch = Math.asin(clamp(aimDir.y, -1, 1)); }
   p.input.yaw = clamp(p.input.yaw + yawK, -1, 1);
-  p.input.throttle = clamp(p.input.throttle + (down('ShiftLeft', 'ShiftRight') - down('KeyZ') + (pad ? (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0) : 0)) * 0.7 * dt + mouse.wheel, 0, 1); mouse.wheel = 0;
+  p.input.throttle = clamp(p.input.throttle + (down('ShiftLeft', 'ShiftRight') - down('KeyZ') + (pad ? (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0) : 0)) * 0.7 * dt + mouse.wheel, 0, 1); mouse.wheel = 0; if (thumb.thr != null) p.input.throttle = thumb.thr;
   p.input.brake = down('KeyB') || btn(10) ? 1 : 0;
-  p.trigger.gun = !!(down('Space') || (mouse.l && mouseAim) || btn(0)); p.trigger.fire = !!(down('Enter') || (mouse.r && mouseAim) || btn(1) || btn(2)); p.trigger.flare = !!(down('KeyX') || btn(4));
+  p.trigger.gun = !!(down('Space') || (mouse.l && (mouseAim || sch === 'pointer')) || btn(0)); p.trigger.fire = !!(down('Enter') || (mouse.r && (mouseAim || sch === 'pointer')) || btn(1) || btn(2)); p.trigger.flare = !!(down('KeyX') || btn(4));
   if (!p.target || !p.target.alive) { if ((hintT += dt) > 0.5) { hintT = 0; battle.cycleTarget(p, false); } }
 }
 function switches() { // key and button presses that toggle something: handled once per frame, not once per rules step
@@ -212,15 +233,15 @@ function updateCamera(dt, alpha) {
 }
 
 // ---------------------------------------------------------------- flow: pause, results
-function pause(on) { paused = on && !net; if (on) { document.exitPointerLock?.(); card(net ? 'ROOM ' + ui.room : 'PAUSED', net ? 'The fight goes on while this is open.' : mission.def.brief, '', [['RESUME', () => { pause(false); lockPointer(); }, true], ...(net ? [] : [['RESTART', () => { fly(); lockPointer(); }]]), [net ? 'LEAVE' : 'MENU', toMenu]]); } else $('panel').hidden = true; }
+function pause(on) { paused = on && !net; if (on) { document.exitPointerLock?.(); card(net ? 'Room ' + ui.room : 'Paused', net ? 'The fight goes on while this is open.' : mission.def.brief, '', [['Resume', () => { pause(false); lockPointer(); }, true], ...(net ? [] : [['Restart', () => { fly(); lockPointer(); }]]), [net ? 'Leave room' : 'Menu', toMenu]]); } else $('panel').hidden = true; }
 function card(title, text, stats, buttons, bad, medal = 0) {
   $('cardTitle').textContent = title; $('cardTitle').className = bad ? 'bad' : ''; $('cardText').textContent = text; $('cardStats').textContent = stats;
-  $('cardMedal').textContent = medal ? MEDAL[medal] + ' MEDAL' : ''; $('cardMedal').style.color = ['', '#d8935a', '#e6edf3', '#f2c230'][medal];
+  $('cardMedal').textContent = medal ? MEDAL[medal] + ' medal' : ''; $('cardMedal').style.color = ['', '#d8935a', '#e6edf3', '#f2c230'][medal];
   const row = $('cardRow'); row.textContent = ''; for (const [label, fn, main] of buttons) { const bt = document.createElement('button'); bt.className = 'btn' + (main ? ' main' : ''); bt.textContent = label; bt.onclick = () => { audio.wake(); fn(); }; row.append(bt); }
   $('panel').hidden = false; row.firstElementChild?.focus();
 }
 function finish() {
-  mode = 'result'; document.exitPointerLock?.(); $('top').hidden = true; const won = mission.status === 'won', p = player, L = mission.landing, campaign = ui.tab === 'campaign', t = mission.doneAt || mission.time;
+  mode = 'result'; showPad(); document.exitPointerLock?.(); $('top').hidden = true; const won = mission.status === 'won', p = player, L = mission.landing, campaign = ui.tab === 'campaign', t = mission.doneAt || mission.time;
   let medal = 0, prize = p.kills * 15 + (p.groundKills || 0) * 8, note = '';
   if (campaign && won) { const id = mission.def.id, before = save.medals[id] || 0, k = id + mission.era; medal = medalFor(mission.par, t); prize += Math.max(0, PRIZE[medal] - PRIZE[before]); save.medals[id] = Math.max(before, medal);
     if (!save.best[k] || t < save.best[k]) { if (save.best[k]) note = 'New best time. '; save.best[k] = t; }
@@ -230,8 +251,8 @@ function finish() {
     L ? `Touchdown ${(L.sink * FT * 60).toFixed(0)} ft/min at ${(L.speed * KT).toFixed(0)} kts: ${L.sink < 1.5 ? 'greased it' : L.sink < 3 ? 'good' : 'firm'}` : '', prize ? `+${prize} coins` : ''].filter(Boolean).join('\n');
   const ev = EVENTS[ui.event], next = campaign && won && (ui.level + 1 < ev.levels.length || ui.event + 1 < EVENTS.length);
   won ? audio.good() : audio.bad();
-  card(won ? 'MISSION COMPLETE' : 'MISSION FAILED', won ? note || 'Good work.' : mission.why, stats,
-    [...(next ? [['NEXT LEVEL', () => { if (++ui.level >= ev.levels.length) { ui.level = 0; ui.event++; } fly(); lockPointer(); }, true]] : []), [won ? 'FLY AGAIN' : 'RETRY', () => { fly(); lockPointer(); }, !next], ['MENU', toMenu]], !won, medal);
+  card(won ? 'Mission complete' : 'Mission failed', won ? note || 'Good work.' : mission.why, stats,
+    [...(next ? [['Next level', () => { if (++ui.level >= ev.levels.length) { ui.level = 0; ui.event++; } fly(); lockPointer(); }, true]] : []), [won ? 'Fly again' : 'Try again', () => { fly(); lockPointer(); }, !next], ['Menu', toMenu]], !won, medal);
 }
 
 // ---------------------------------------------------------------- menu (DOM)
@@ -252,17 +273,17 @@ function drawMap(def) { // the level from above: north is up, sea dark, land by 
 }
 function drawMenu() {
   const page = $('page'); page.textContent = ''; document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === ui.tab));
-  $('fly').hidden = ui.tab !== 'campaign' && ui.tab !== 'free'; $('wallet').textContent = `◆ ${save.coins} coins`;
+  $('fly').hidden = ui.tab !== 'campaign' && ui.tab !== 'free'; $('side').hidden = ui.tab === 'help' || ui.tab === 'settings'; $('wallet').textContent = `◆ ${save.coins} coins`;
   const again = () => { attract(); drawMenu(); };
   const chips = (label, get, set, vals) => { const row = el('div', 'opts'); row.append(el('span', 'label', label)); for (const [val, text] of vals) { const bt = el('button', 'chip', text); bt.setAttribute('aria-pressed', get() === val); bt.onclick = () => { set(val); keep(); applySettings(); again(); }; row.append(bt); } page.append(row); };
   const stepper = (label, get, set, lo, hi, by = 1, show = v => v) => { const s = el('span', 'step', `<span class="label">${label}</span><button aria-label="less ${label}">−</button><b>${show(get())}</b><button aria-label="more ${label}">+</button>`); const [m, pl] = s.querySelectorAll('button'); m.onclick = () => { set(Math.max(lo, +(get() - by).toFixed(2))); keep(); applySettings(); drawMenu(); }; pl.onclick = () => { set(Math.min(hi, +(get() + by).toFixed(2))); keep(); applySettings(); drawMenu(); }; page.append(s); };
   const field = (label, value, set, max, hint) => { const f = el('label', 'field', `<span class="label">${label}</span>`), i = el('input'); i.value = value; i.maxLength = max; i.placeholder = hint; i.spellcheck = false; i.oninput = () => { set(i.value); keep(); }; f.append(i); page.append(f); return i; };
   const planes = big => { const pl = el('div', big ? 'planes' : 'planes small'); for (const key of ['peregrine', 'condor', 'swift', 'marlin']) { const s = SPECS[key], bt = el('button', 'plane'); bt.setAttribute('aria-pressed', key === save.aircraft);
-    bt.innerHTML = `<strong>${s.name}</strong><span>${s.era === 'jet' ? 'Jet' : 'Propeller'} · ${s.role}</span><div class="bars">SPEED${bar(s.power ? 0.3 + s.power / 6e6 : 0.55 + s.tAb / s.mass / 30)}TURN${bar(s.pMax / 6 + (s.power ? 0.35 : 0.1))}ARMOUR${bar(s.hp / 150)}GUNS${bar(s.gun.rate * s.gun.dmg / 450)}</div>`;
+    bt.innerHTML = `<strong>${s.name}</strong><span>${s.role}</span><div class="bars">Speed${bar(s.power ? 0.3 + s.power / 6e6 : 0.55 + s.tAb / s.mass / 30)}Turn${bar(s.pMax / 6 + (s.power ? 0.35 : 0.1))}Armour${bar(s.hp / 150)}Guns${bar(s.gun.rate * s.gun.dmg / 450)}</div>`;
     bt.onclick = () => { save.aircraft = key; keep(); again(); }; pl.append(bt); } const w = el('div'); w.append(el('div', 'label', 'Aircraft'), pl); page.append(w); };
   let title = '', brief = '', parText = '';
   if (ui.tab === 'campaign') {
-    const row = el('div', 'opts'); EVENTS.forEach((ev, i) => { const got = ev.levels.reduce((n, l) => n + (save.medals[l.id] || 0), 0), bt = el('button', 'chip', `${ev.name} <small>${got}/${ev.levels.length * 3}</small>`); bt.setAttribute('aria-pressed', i === ui.event); bt.onclick = () => { ui.event = i; ui.level = 0; again(); }; row.append(bt); }); page.append(row);
+    const row = el('div', 'opts'); EVENTS.forEach((ev, i) => { const got = ev.levels.reduce((n, l) => n + (save.medals[l.id] || 0), 0), bt = el('button', 'chip', `<span class="jersey" style="--j:${JERSEY[ev.id]}"></span>${ev.name} <small>${got}/${ev.levels.length * 3}</small>`); bt.setAttribute('aria-pressed', i === ui.event); bt.onclick = () => { ui.event = i; ui.level = 0; again(); }; row.append(bt); }); page.append(row);
     const ev = EVENTS[ui.event], era = SPECS[save.aircraft].era, list = el('div', 'list'); page.append(el('p', 'note', ev.blurb));
     ev.levels.forEach((l, i) => { const bt = el('button', 'item'), best = save.best[l.id + era]; bt.setAttribute('aria-pressed', i === ui.level);
       bt.innerHTML = `<b>${String(i + 1).padStart(2, '0')}</b><span>${l.title}</span><i>${best ? clockText(best) : ''}</i><span class="medal m${save.medals[l.id] || 0}" title="${MEDAL[save.medals[l.id] || 0] || 'no medal yet'}"></span>`; bt.onclick = () => { ui.level = i; again(); }; list.append(bt); });
@@ -276,27 +297,46 @@ function drawMenu() {
     const here = location.hostname === SITE.split('/')[0] || params.get('net') === 'local';
     page.append(el('p', 'note', `Fly against friends. One of you opens a room and shares its code; the others join with it. Up to about eight players. ${here ? '' : `<b>Online play only works on the website: <a href="https://${SITE}/" target="_blank" rel="noopener">${SITE}</a></b>`}`));
     field('Your callsign', save.name, v => { save.name = v.slice(0, 16); }, 16, 'Pilot'); field('Room code', ui.room, v => { ui.room = v.toUpperCase(); }, 8, 'leave empty to get a new one');
-    const row = el('div', 'opts'), h = el('button', 'go', 'OPEN A ROOM'), j = el('button', 'go alt', 'JOIN'); h.onclick = () => { audio.wake(); goOnline(true); }; j.onclick = () => { audio.wake(); goOnline(false); }; row.append(h, j); page.append(row);
+    const row = el('div', 'opts'), h = el('button', 'go', 'Open a room'), j = el('button', 'go alt', 'Join'); h.onclick = () => { audio.wake(); goOnline(true); }; j.onclick = () => { audio.wake(); goOnline(false); }; row.append(h, j); page.append(row);
     if (ui.status) page.append(el('p', 'note', `<b>${esc(ui.status)}</b>`)); planes(); drawMap(SANDBOX.arena); title = 'Online Dogfight'; brief = 'Everyone for themselves over the bay. Shot down? You are back in a few seconds. The scoreboard shows kills and losses.';
   } else if (ui.tab === 'hangar') {
     planes(true); page.append(el('div', 'label', 'Paint')); const list = el('div', 'list');
     for (const [key, sc] of Object.entries(SCHEMES)) { const own = save.owned.includes(key), bt = el('button', 'item'); bt.setAttribute('aria-pressed', key === save.scheme);
-      bt.innerHTML = `<b>${own ? '✓' : '◆'}</b><span>${sc.name}</span><i>${key === save.scheme ? 'ON YOUR AIRCRAFT' : own ? 'OWNED' : sc.price + ' coins'}</i><span></span>`;
+      bt.innerHTML = `<b>${own ? '✓' : '◆'}</b><span>${sc.name}</span><i>${key === save.scheme ? 'On your aircraft' : own ? 'Owned' : sc.price + ' coins'}</i><span></span>`;
       bt.onclick = () => { if (!own) { if (save.coins < sc.price) { ui.status = `${sc.name} costs ${sc.price} coins. You have ${save.coins}: medals and kills earn more.`; return drawMenu(); } save.coins -= sc.price; save.owned.push(key); } ui.status = ''; save.scheme = key; keep(); again(); }; list.append(bt); }
     page.append(list); if (ui.status) page.append(el('p', 'note', `<b>${esc(ui.status)}</b>`)); const s = SPECS[save.aircraft]; drawMap(SANDBOX.free); title = s.name;
     brief = `${s.role}. Stalls at ${(s.vStall * KT).toFixed(0)} knots, pulls ${s.gMax} g, ${s.power ? (s.power / 745.7).toFixed(0) + ' horsepower' : (s.tAb / 1000).toFixed(0) + ' kN of thrust with afterburner'}, ${(s.mass / 1000).toFixed(1)} tonnes.`;
+  } else if (ui.tab === 'help') {
+    const dev = ui.dev || (touchOn ? 'touch' : 'kbm'), how = el('div', 'how'), k = s => `<kbd>${s}</kbd>`;
+    chips('I play with', () => dev, v => { ui.dev = v; }, [['kbm', 'Mouse and keyboard'], ['pad', 'Touchpad or mouse only'], ['touch', 'Touchscreen'], ['keys', 'Keyboard only'], ['gamepad', 'Gamepad']]);
+    const rest = [['Next weapon, next target', `${k('R')} and ${k('T')}`], ['Flares', `${k('X')} when the missile warning sounds`], ['Gear, flaps, brakes', `${k('G')}, ${k('F')}, hold ${k('B')}`], ['Cockpit view, watch target', `${k('C')}, hold ${k('V')}`], ['Pause, sound', `${k('P')}, ${k('M')}`]];
+    const sets = { kbm: [['Steer', 'Click the view once, then move the mouse. The aircraft flies to where you point.'], ['Throttle', `${k('Shift')} more, ${k('Z')} less, or the mouse wheel`], ['Guns', `Left click or ${k('Space')}`], ['Missile, rocket, bomb', `Right click or ${k('Enter')}`], ['Rudder', `${k('Q')} and ${k('E')}`], ...rest],
+      pad: [['Set it up', 'Settings, then Controls: <b>Point to fly</b>'], ['Steer', 'Move the pointer away from the middle of the screen. The further out, the harder the turn. No clicking, no holding.'], ['Throttle', 'Drag the yellow bar at the left edge, or scroll with two fingers'], ['Guns', `Click the view, tap ${k('Space')}, or hold the Guns button`], ['Everything else', 'Fire, Flares, Gear, Flaps, Brake, Weapon, Target, View and Pause are buttons on the screen. The keyboard keys still work if you have them.']],
+      touch: [['Steer', 'Left thumb on the round stick. Push it toward where you want to go: sideways turns, up climbs.'], ['Throttle', 'Slide the yellow bar at the left edge. The orange part at the top is the afterburner.'], ['Shoot', 'Right thumb: hold Guns, tap Fire for a missile, rocket or bomb'], ['Everything else', 'Flares, Gear, Flaps, Brake, Weapon, Target, View and Pause are buttons on the screen'], ['Tip', 'Hold the device sideways and tap ⛶ at the top right for full screen']],
+      keys: [['Set it up', 'Settings, then Controls: <b>Keyboard</b>'], ['Steer', `${k('W')} ${k('A')} ${k('S')} ${k('D')} or the arrow keys. ${k('S')} pulls the nose up.`], ['Throttle', `${k('Shift')} more, ${k('Z')} less`], ['Guns', k('Space')], ['Missile, rocket, bomb', k('Enter')], ['Rudder', `${k('Q')} and ${k('E')}`], ...rest],
+      gamepad: [['Steer', 'Left stick. Right stick left and right is the rudder.'], ['Throttle', 'Right trigger more, left trigger less'], ['Guns', 'A'], ['Missile, rocket, bomb', 'B or X'], ['Flares', 'Left bumper'], ['Next weapon, next target', 'Right bumper, Y'], ['Gear, flaps, brakes', 'D-pad down, D-pad up, press the left stick'], ['Pause', 'Start']] };
+    how.append(el('dl', 'kv', sets[dev].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')));
+    how.append(el('h3', '', 'Your first five minutes'), el('ol', '', ['<b>Take off.</b> Full throttle. When the speed on the left passes the number in the hint, ease the nose up, then raise the gear.', '<b>Fly.</b> Point where you want to go. Let go and the aircraft levels itself. Speed is life: do not climb until you are fast.',
+      '<b>Find him.</b> Red brackets mark the bandit and an arrow at the edge of the screen points to him. Get behind him.', '<b>Shoot.</b> Guns: put the small circle ahead of him on your gun cross and hold. Missiles: keep him in front until the tone goes steady, then fire.',
+      '<b>Survive.</b> When MISSILE flashes, drop flares and turn hard across its path.', '<b>Land.</b> Gear and flaps down, hold the speed in the hint, aim just past the start of the runway, let it settle, then brake.'].map(t => `<li>${t}</li>`).join('')));
+    how.append(el('h3', '', 'Two ways to fly'), el('p', 'note', 'Assisted is on to begin with: a flight computer keeps the wing from stalling and levels you off when you let go. Realistic, in Settings, takes it away on the propeller aircraft and burns fuel.'));
+    const start = el('button', 'go', 'Start flight school'); start.onclick = () => { audio.wake(); ui.tab = 'campaign'; ui.event = 0; ui.level = 0; fly(); if (scheme() === 'mouse') lockPointer(); }; how.append(start); page.append(how);
   } else {
+    chips('Controls', () => save.controls, v => { save.controls = v; }, [['auto', 'Auto'], ['mouse', 'Mouse aim'], ['pointer', 'Point to fly'], ['keys', 'Keyboard'], ['touch', 'Touch']]);
+    page.append(el('p', 'note', { auto: 'Auto: mouse aim, switching to the on-screen stick the moment you touch the screen.', mouse: 'Mouse aim: click the view to lock the pointer, then point where you want to fly.', pointer: 'Point to fly: for touchpads, or a mouse with no keyboard. The pointer stays free; how far it sits from the middle of the screen is how hard you turn.', keys: 'Keyboard: W A S D or the arrows, nothing else needed.', touch: 'Touch: a stick under your left thumb, buttons under your right.' }[save.controls]));
+    chips('Buttons', () => save.buttons, v => { save.buttons = v; }, [['auto', 'When needed'], ['on', 'Always on screen'], ['off', 'Never']]);
     chips('Flight model', () => save.model, v => { save.model = v; }, [['assisted', 'Assisted'], ['realistic', 'Realistic']]);
     page.append(el('p', 'note', save.model === 'assisted' ? 'Assisted: the same physics, with a flight computer between you and the surfaces. It levels off when you let go, will not let the wing stall, and keeps you straight on the runway.' : 'Realistic: fuel burns and the airframe breaks if you overload it. Propeller aircraft have direct controls: they stall, spin, swing on takeoff and need trimming by hand. Jets keep their fly-by-wire, as the real ones do.'));
     chips('Graphics', () => save.quality, v => { save.quality = v; }, [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]);
     stepper('Mouse', () => save.sens, v => { save.sens = v; }, 0.4, 2.5, 0.1, v => v.toFixed(1) + '×'); stepper('Volume', () => save.volume, v => { save.volume = v; }, 0, 12);
-    chips('Mouse up', () => save.invert, v => { save.invert = v; }, [[false, 'Nose up'], [true, 'Nose down']]); field('Callsign', save.name, v => { save.name = v.slice(0, 16); }, 16, 'Pilot');
+    chips('Pushing up', () => save.invert, v => { save.invert = v; }, [[false, 'Nose up'], [true, 'Nose down, like a real stick']]); field('Callsign', save.name, v => { save.name = v.slice(0, 16); }, 16, 'Pilot');
     drawMap(SANDBOX.free); title = 'Settings'; brief = 'Saved in this browser. Medals, coins and paint are kept here too, so they stay on this device.';
   }
   $('briefTitle').textContent = title; $('brief').textContent = brief; $('pars').textContent = parText;
 }
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => { ui.tab = t.dataset.tab; ui.status = ''; attract(); drawMenu(); });
-$('fly').onclick = () => { audio.wake(); fly(); lockPointer(); };
+$('fly').onclick = () => { audio.wake(); fly(); if (scheme() === 'mouse') lockPointer(); };
+$('full').onclick = () => { const d = document; (d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen?.())?.catch?.(() => {}); screen.orientation?.lock?.('landscape')?.catch?.(() => {}); };
 
 // ---------------------------------------------------------------- the loop
 let topText = '';
@@ -313,11 +353,11 @@ function advance(dt) {
   if (mode === 'fly' || mode === 'result') {
     const pullUp = p.alive && !p.onGround && !p.gearDown && p.pos.y + p.vel.y * 4 < Math.max(0, terrainHeight(p.pos.x + p.vel.x * 4, p.pos.z + p.vel.z * 4)) + 25;
     const stall = p.alive && !p.onGround && (p.ias < p.spec.vStall * 1.08 || p.alpha > p.spec.alphaStall * 0.93);
-    let hint = ''; const o = mission.objectives[mission.current];
-    if (p.alive && p.onGround && p.vel.length() < 3 && mission.time < 40) hint = `Hold SHIFT for full power${p.cat ? ': the catapult does the rest' : ''}. Ease the nose up at ${(p.spec.vStall * 1.2 * KT).toFixed(0)} knots.`;
-    else if (p.alive && !p.onGround && p.gearDown && p.agl > 120 && mission.time < 90 && o?.type !== 'land') hint = 'G: gear up';
-    else if (o && o.type === 'land' && p.alive && !p.onGround && p.agl < 600) hint = `Gear ${p.gearDown ? 'down ✓' : 'UP: press G'}   flaps ${p.flapsDown ? '✓' : ': press F'}   aim for ${(p.spec.vStall * 1.3 * KT).toFixed(0)} knots, sink under ${(p.spec.sinkLimit * 0.6 * FT * 60).toFixed(0)} ft/min`;
-    else if (o && o.type === 'land' && p.onGround && p.vel.length() > 6) hint = 'Hold B to brake';
+    let hint = ''; const o = mission.objectives[mission.current], tp = onScreen(); if (!$('pad').hidden) $('thrK').style.bottom = p.input.throttle * 100 + '%';
+    if (p.alive && p.onGround && p.vel.length() < 3 && mission.time < 40) hint = `${tp ? 'Slide the throttle to the top' : 'Hold SHIFT for full power'}${p.cat ? ': the catapult does the rest' : ''}. Ease the nose up at ${(p.spec.vStall * 1.2 * KT).toFixed(0)} knots.`;
+    else if (p.alive && !p.onGround && p.gearDown && p.agl > 120 && mission.time < 90 && o?.type !== 'land') hint = tp ? 'Tap Gear to raise the wheels' : 'G: gear up';
+    else if (o && o.type === 'land' && p.alive && !p.onGround && p.agl < 600) hint = `Gear ${p.gearDown ? 'down ✓' : tp ? 'UP: tap Gear' : 'UP: press G'}   flaps ${p.flapsDown ? '✓' : tp ? ': tap Flaps' : ': press F'}   aim for ${(p.spec.vStall * 1.3 * KT).toFixed(0)} knots, sink under ${(p.spec.sinkLimit * 0.6 * FT * 60).toFixed(0)} ft/min`;
+    else if (o && o.type === 'land' && p.onGround && p.vel.length() > 6) hint = tp ? 'Hold Brake' : 'Hold B to brake';
     else if (p.realistic && p.alive && p.fuel <= 0) hint = 'Out of fuel';
     hud.draw(dt, { player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock });
     audio.update(p, { paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
@@ -335,5 +375,5 @@ if (TEST) { // test hook: no draw loop. __fly starts a level, __adv steps it (au
   Object.assign(window, { __ui: ui, __save: save, __battle: battle, __events: EVENTS, __fly: (o = {}) => { if (o.aircraft) save.aircraft = o.aircraft; Object.assign(ui, o); fly(); return mission.def.title; }, __menu: toMenu, __view: v => { viewMode = v; }, __three: { stage, scene, camera },
     __adv: (sec, auto = true) => { player.ai.mode = auto ? 'fighter' : 'player'; drawing = false; for (let t = 0; t < sec; t += STEP) advance(STEP); drawing = true; const p = player; return { mode, status: mission?.status, why: mission?.why, alive: p.alive, kt: +(p.ias * KT).toFixed(0), alt: +p.pos.y.toFixed(0), agl: +p.agl.toFixed(0), onGround: p.onGround, kills: battle.kills, obj: mission?.current, crash: p.crashWhy, time: +(mission?.time || 0).toFixed(1) }; },
     __online: (host, room) => { ui.room = room; return goOnline(host).then(() => ui.status || 'ok'); }, __net: () => ({ id: net?.id, me: { kills: player.kills, deaths, alive: player.alive, hp: player.hp }, peers: [...peers.values()].map(p => ({ n: p.name, k: p.kills, d: p.deaths, ac: !!p.ac, alive: p.ac?.alive, pos: p.ac?.pos.toArray().map(Math.round) })) }),
-    __player: () => player, __mission: () => mission, __jpg: () => { advance(0); return view.toDataURL('image/jpeg', 0.9); }, __ready: true });
+    __pad: thumb, __cur: cur, __scheme: scheme, __player: () => player, __mission: () => mission, __jpg: () => { advance(0); return view.toDataURL('image/jpeg', 0.9); }, __ready: true });
 } else requestAnimationFrame(frame);

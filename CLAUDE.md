@@ -14,7 +14,7 @@ node tests/trace.mjs swift land    # one flight second by second (hi|turn|cat|to
 ```
 
 Browser test hook: `index.html?test=1` stops the draw loop and exposes `__fly({tab:'campaign'|'free'|'online', event, level, sub:'free'|'instant', aircraft, time, start, enemies, wingmen, skill})`,
-`__adv(seconds, auto)` (auto = an AI flies the player's aircraft), `__jpg()` (draws one frame, returns a JPEG data URL), `__player()`, `__mission()`, `__battle`, `__save`, `__events`, `__online(host, room)`, `__net()`. `&quality=0|1|2` pins quality. `&net=local` carries online messages between tabs of one browser (BroadcastChannel) instead of WebRTC: open two tabs to test online play.
+`__adv(seconds, auto)` (auto = an AI flies the player's aircraft), `__jpg()` (draws one frame, returns a JPEG data URL), `__player()`, `__mission()`, `__battle`, `__save`, `__events`, `__online(host, room)`, `__net()`, `__pad` (the on-screen stick and throttle: set `x`, `y`, `thr`), `__cur` (the free pointer), `__scheme()`. `&quality=0|1|2` pins quality. `&net=local` carries online messages between tabs of one browser (BroadcastChannel) instead of WebRTC: open two tabs to test online play.
 
 ## Files
 
@@ -25,7 +25,8 @@ Browser test hook: `index.html?test=1` stops the draw loop and exposes `__fly({t
 - `net.js` rooms: PeerJS (WebRTC, host relays) or BroadcastChannel. `main.js` holds the game protocol (`netMsg`, `netStep`): each player simulates their own aircraft and decides their own hits.
 - `gfx.js` renderer, sky, shared haze (`applyAir`), raymarched clouds, bloom, lens pass. `world.js` terrain and sea shaders, bases, carrier, bridge, town, trees, ground units.
 - `models.js` aircraft built from cross-sections and airfoil wings, painted skins (`SCHEMES`), moving parts. Wheels are drawn from `SPECS[key].wheels`, so they always match the physics.
-- `fx.js` particles, tracers, missiles. `hud.js` 2D head-up display. `audio.js` synthesised sound. `main.js` loop, controls, camera, menus, save file (`localStorage` key `aviator.save.v2`), online play.
+- `fx.js` particles, tracers, missiles. `hud.js` 2D head-up display. `audio.js` synthesised sound. `main.js` loop, controls, camera, menus, save file (`localStorage` key `aviator.save.v2`), online play. Control schemes (`scheme()`): `mouse` (locked pointer), `pointer` (free pointer as a stick, for touchpads), `touch` (on-screen stick), `keys`; `auto` follows the last pointing device used. The on-screen buttons in `index.html` (`#pad [data-key]`) press the same key codes as the keyboard.
+- `index.html` all markup and CSS: top bar, menu pages are built in `drawMenu()`, on-screen controls, result card. Local modules are listed in the import map with `?v=dev`; `deploy.sh` stamps a new version at release so browsers never mix old and new files.
 
 ## Rules of the codebase
 
@@ -39,8 +40,8 @@ Browser test hook: `index.html?test=1` stops the draw loop and exposes `__fly({t
 
 ## State of the work
 
-Checked in headless Chrome (software rendering): page loads without errors, all 35 levels start in both eras with an AI flying, keyboard takeoff from runway and carrier, menu pages render, a level can be won and the medal and coins are saved, two tabs can join a room, see each other, shoot each other down and respawn. Node tests pass.
+Checked in headless Chrome (software rendering): page loads without errors, all 35 levels start in both eras with an AI flying, keyboard takeoff from runway and carrier, menu pages render, a level can be won and the medal and coins are saved, two tabs can join a room, see each other, shoot each other down and respawn; takeoff with the on-screen stick and throttle on a phone-sized touch viewport, on-screen buttons, and point-to-fly, all driven by script. Node tests pass. The live site loads without console errors in the owner's desktop browser (Intel integrated graphics).
 
-Not checked: nobody has played it by hand. Online play over the real internet (PeerJS) has not been exercised, only the two-tab path. Mouse aim under pointer lock, gamepad input, sound, par times (set by estimate, not by flying them) and Realistic mode have not been tried by a person.
+Not checked: nobody has played it by hand. Online play over the real internet (PeerJS) has not been exercised, only the two-tab path. Real fingers on a real phone, frame rate on any real device, mouse aim under pointer lock, gamepad input, sound, par times (set by estimate, not by flying them) and Realistic mode have not been tried by a person.
 
-Known weak spots: aircraft and buildings are generated from code, not scanned or modelled assets; AI does not attack ground targets; no touch controls; carrier does not move; no terrain collision for missiles' line of sight; no bots online; an even AI propeller duel can last minutes.
+Known weak spots: aircraft and buildings are generated from code, not scanned or modelled assets; AI does not attack ground targets; no rudder or aerobatics on the touch and point-to-fly schemes (they fly toward where the stick points); carrier does not move; no terrain collision for missiles' line of sight; no bots online; an even AI propeller duel can last minutes.

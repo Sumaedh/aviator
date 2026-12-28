@@ -32,9 +32,9 @@ const PAINT = {
   prop1: { top: '#5a6166', camo: '#3d4549', belly: '#a9b0ae', accent: '#d7a81c', mark: ['#111111', '#d7a81c'] }
 };
 function skin(w, h, paint, draw) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+  const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2); // painted at twice the size it is described in, so panel lines stay sharp close up
   draw(x, w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 function wear(x, w, h, along) { // dirt streaked by airflow, chipped paint, panel lines
   for (let i = 0; i < 900; i++) { const dark = Math.random() < 0.7; x.fillStyle = `rgba(${dark ? '10,10,10' : '220,220,215'},${Math.random() * 0.07})`; const L = 8 + Math.random() * 90, T = 1 + Math.random() * 3; along ? x.fillRect(Math.random() * w, Math.random() * h, L, T) : x.fillRect(Math.random() * w, Math.random() * h, T, L); }
@@ -149,6 +149,7 @@ let burnerTex, discTex, puffTex;
 function gradients() {
   const c = document.createElement('canvas'); c.width = 8; c.height = 128; let x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 128);
   g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.12, 'rgba(255,200,120,0.9)'); g.addColorStop(0.45, 'rgba(255,110,40,0.45)'); g.addColorStop(1, 'rgba(120,60,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 8, 128);
+  for (let i = 0; i < 5; i++) { const y = 12 + i * 21, d = x.createLinearGradient(0, y - 6, 0, y + 6); d.addColorStop(0, 'rgba(255,235,190,0)'); d.addColorStop(0.5, `rgba(255,240,205,${0.7 - i * 0.12})`); d.addColorStop(1, 'rgba(255,235,190,0)'); x.fillStyle = d; x.fillRect(0, y - 6, 8, 12); } // shock diamonds
   burnerTex = new THREE.CanvasTexture(c); burnerTex.flipY = false; // hot end at the pipe
   const d = document.createElement('canvas'); d.width = d.height = 128; x = d.getContext('2d'); g = x.createRadialGradient(64, 64, 6, 64, 64, 64);
   g.addColorStop(0, 'rgba(30,30,30,0)'); g.addColorStop(0.25, 'rgba(40,40,40,0.12)'); g.addColorStop(0.9, 'rgba(60,60,55,0.2)'); g.addColorStop(0.96, 'rgba(220,190,60,0.3)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
