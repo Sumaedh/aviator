@@ -61,7 +61,7 @@ export class Battle {
       if (!ac.alive && ac.crashed && !ac.wreckDone) { ac.wreckDone = true; this.events.push({ type: 'explosion', pos: ac.pos.clone(), size: 26, water: ac.crashed === 'water', ground: ac.crashed !== 'water' }); }
     }
     this.stepBullets(dt); this.stepMissiles(dt); this.stepGround(dt);
-    for (let i = this.flares.length - 1; i >= 0; i--) { const fl = this.flares[i]; fl.life -= dt; fl.vel.y -= 5 * dt; fl.vel.multiplyScalar(1 - 1.2 * dt); fl.pos.addScaledVector(fl.vel, dt); if (fl.life <= 0) this.flares.splice(i, 1); }
+    for (let i = this.flares.length - 1; i >= 0; i--) { const fl = this.flares[i]; fl.life -= dt; fl.age += dt; fl.vel.y -= 6 * dt; fl.vel.multiplyScalar(1 - 1.5 * dt); fl.pos.addScaledVector(fl.vel, dt); if (fl.life <= 0) this.flares.splice(i, 1); }
   }
 
   killed(ac, by, how) {
@@ -99,9 +99,9 @@ export class Battle {
       if (m.target && m.target.player) this.events.push({ type: 'warn' });
     }
     if (tr.flare && ac.flareT <= 0 && ac.flares > 0) {
-      ac.flares--; ac.flareT = 0.22;
-      const fl = { pos: ac.pos.clone(), vel: ac.vel.clone().multiplyScalar(0.75).add(a.set(rnd(12), -18, rnd(12))), life: 4 };
-      this.flares.push(fl); this.events.push({ type: 'flare', ac });
+      ac.flareT = 0.2; let fl;                                                                              // a dispenser on each side fires at once: the pair goes out and down from the aircraft, then drag takes them back along its wake
+      for (const side of [-1, 1]) { if (ac.flares <= 0) break; ac.flares--; fl = { pos: a.set(side * 1.2, -0.6, 2).applyQuaternion(ac.quat).add(ac.pos).clone(), vel: a.set(side * (20 + rnd(5)), -15 + rnd(4), 4 + rnd(4)).applyQuaternion(ac.quat).add(ac.vel).clone(), life: 4.4 + rnd(0.5), age: 0, owner: ac }; this.flares.push(fl); }
+      this.events.push({ type: 'flare', ac });
       for (const m of this.missiles) if (m.alive && m.target === ac && Math.random() < (ac.ab > 0.5 ? 0.22 : 0.4)) m.target = fl; // decoyed
     }
   }

@@ -29,7 +29,7 @@ export function createHud(canvas, camera, lens) {
   function draw(dt, st) {
     x.clearRect(0, 0, W, H);
     const { player: p, battle, mission, aimDir, view } = st; if (!p) return;
-    const jet = !p.spec.power, col = jet ? '#6dff9a' : '#ffd98a', red = '#ff5a4a', blue = '#7cc4ff';
+    const jet = !p.spec.power, col = st.color || (jet ? '#6dff9a' : '#ffd98a'), red = '#ff5a4a', blue = '#7cc4ff';
     x.lineWidth = 1.6 * S; x.strokeStyle = col; x.fillStyle = col; x.shadowColor = 'rgba(0,0,0,0.75)'; x.shadowBlur = 4;
     p.forward(f); const speed = p.vel.length();
 

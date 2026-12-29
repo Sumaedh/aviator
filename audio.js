@@ -22,7 +22,7 @@ export function createAudio() {
   function burst(freq, q, vol, dur, sweep = 1) { if (!ctx || muted) return; const f = filter('bandpass', freq, q), g = gain(vol), s = noise(), t = ctx.currentTime; chain(s, f, g, master); f.frequency.exponentialRampToValueAtTime(Math.max(40, freq * sweep), t + dur); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.stop(t + dur + 0.05); }
   function beep(freq, dur, vol = 0.12, when = 0) { if (!ctx || muted) return; const o = ctx.createOscillator(), g = gain(0), t = ctx.currentTime + when; o.type = 'triangle'; o.frequency.value = freq; chain(o, g, master); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.start(t); o.stop(t + dur + 0.02); }
   return { wake,
-    toggle() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.5; return muted; },
+    toggle() { muted = !muted; if (master) master.gain.value = muted ? 0 : vol; return muted; }, mute(on) { muted = on; if (master) master.gain.value = on ? 0 : vol; },
     // Called every frame with what the player's aircraft is doing.
     update(ac, f) {
       if (!ctx) return; const t = ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, 0.08), live = ac && ac.alive && !f.paused ? 1 : 0, jet = ac && !ac.spec.power, cock = f.cockpit ? 0.7 : 1;
@@ -37,7 +37,7 @@ export function createAudio() {
       if (live && f.missile) { on = ph(14); freq = 2300; } else if (live && f.pullUp) { on = true; freq = ph(5) ? 1250 : 850; } else if (live && f.stall) { on = ph(9); freq = 420; } else if (live && f.lock >= 1) { on = true; freq = 1500; } else if (live && f.lock > 0) { on = ph(7); freq = 1100; }
       n.tone.frequency.value = freq; n.toneG.gain.value = on && !muted ? 0.035 : 0;
     },
-    volume(v) { vol = v; if (master) master.gain.value = v; },
+    volume(v) { vol = v; if (master) master.gain.value = muted ? 0 : v; },
     launch() { burst(1800, 0.6, 0.5, 1.3, 0.2); }, flare() { burst(3000, 1, 0.12, 0.25, 0.5); }, hit() { burst(240, 1.2, 0.7, 0.14, 0.5); },
     explosion(dist) { const v = Math.min(1, 900 / Math.max(dist, 60)); if (v > 0.02) { burst(160, 0.4, 1.2 * v, 1.6, 0.25); burst(900, 0.5, 0.35 * v, 0.3, 0.3); } },
     flak() { burst(500, 0.8, 0.05, 0.12, 0.5); }, thunder() { burst(90, 0.3, 1.1, 2.8, 0.4); }, gear() { burst(300, 2, 0.2, 0.5, 0.6); },

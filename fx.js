@@ -54,6 +54,12 @@ export function createFx(scene, camera, renderer) {
   const tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 1), new THREE.MeshBasicMaterial({ fog: false }), 3000); tracers.frustumCulled = false; tracers.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(tracers);
   const rounds = {}, counts = {}; for (const k of ['aam', 'rocket', 'bomb', 'rocket0', 'bomb0']) { const r = rounds[k] = new THREE.InstancedMesh(weaponGeo(k), weaponMats(), 64); r.frustumCulled = false; r.count = 0; scene.add(r); } // each weapon flies as the same model that hung under the wing
   const trails = new Trails(scene, 72);
+  // the star a very bright point makes in a lens: one small picture, drawn on a few sprites that are handed to the flares in the air each frame
+  const glintTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.globalCompositeOperation = 'lighter';
+    const ray = (w, h, a) => { const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)'); x.save(); x.translate(128, 128); x.scale(w, h); x.fillStyle = g; x.beginPath(); x.arc(0, 0, 1, 0, 6.283); x.fill(); x.restore(); };
+    ray(22, 22, 1); ray(60, 60, 0.35); ray(128, 5, 0.9); ray(5, 70, 0.6); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const glints = Array.from({ length: 16 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; s.renderOrder = 4; scene.add(s); return s; });
+  const glow = new THREE.PointLight(0xfff0d0, 0, 160, 1.6); scene.add(glow);                                // your own flares light your aircraft from below
   const fires = []; // long-burning wrecks: { pos, until, size }
 
   function explosion(pos, size, water, ground) { // a flash, a fireball that boils and cools, smoke rising out of it, burning fragments thrown clear
@@ -92,9 +98,14 @@ export function createFx(scene, camera, renderer) {
     }
     for (const k in rounds) { rounds[k].count = counts[k]; rounds[k].instanceMatrix.needsUpdate = true; }
     trails.update(battle.time, battle.air, col.copy(AIR.uSunCol.value).multiplyScalar(0.22).addScalar(0.62));
-    for (const f of battle.flares) { const k = 0.7 + Math.random() * 0.6, x = f.pos.x, y = f.pos.y, z = f.pos.z;   // a flare: a white-hot point that sputters, its glow, sparks dropping away, and a rope of white smoke that hangs behind it
-      fire.emit(x, y, z, f.vel.x, f.vel.y, f.vel.z, 2.6 * k, 0.05, 20, 19, 16, 0, 0); fire.emit(x, y, z, f.vel.x, f.vel.y, f.vel.z, 6.5 * k, 0.06, 2.6, 2.3, 1.9, 0, 0);
-      if (dt > 0) { fire.emit(x, y, z, f.vel.x * 0.5 + R(10), f.vel.y * 0.5 + R(10), f.vel.z * 0.5 + R(10), 0.4, 0.3 + Math.random() * 0.45, 7, 4.6, 1.8, 0, 1.5, 12); trails.add(f, f.pos, 1.7, 7, 5); } }
+    let gi = 0, lit = 0;                                                                                  // flares: each a white-hot point with a lens star, sparks, lit smoke and a rope of white smoke; it flares up, flickers and gutters out
+    for (const f of battle.flares) { const on = Math.min(1, f.age / 0.12) * Math.min(1, f.life / 0.8), k = on * (0.72 + Math.random() * 0.45), x = f.pos.x, y = f.pos.y, z = f.pos.z;
+      fire.emit(x, y, z, f.vel.x, f.vel.y, f.vel.z, 2.6 * k, 0.05, 22, 20, 16, 0, 0);
+      if (gi < glints.length) { const g = glints[gi++], d = Math.max(30, f.pos.distanceTo(camera.position)), s = (0.03 + 0.055 * k) * d; g.visible = true; g.position.copy(f.pos); g.scale.set(s * 2.6, s, 1); g.material.color.setRGB(7 * k, 6.4 * k, 5 * k); g.material.rotation = 0; }
+      if (f.owner && f.owner.player && k > lit && f.age < 2.5) { lit = k; glow.position.copy(f.pos); }
+      if (dt > 0) { fire.emit(x, y, z, f.vel.x * 0.5 + R(10), f.vel.y * 0.5 + R(10), f.vel.z * 0.5 + R(10), 0.4, 0.3 + Math.random() * 0.45, 7, 4.6, 1.8, 0, 1.5, 12);
+        const b = 0.55 + 0.9 * on; smoke.emit(x + R(0.6), y + R(0.6), z + R(0.6), f.vel.x * 0.12 + R(1.5), f.vel.y * 0.12 + 1 + R(1.5), f.vel.z * 0.12 + R(1.5), 1.6, 2.2 + Math.random() * 1.6, b, b * 0.97, b * 0.9, 3.2, 0.8, -0.4, 0.42); trails.add(f, f.pos, 1.7, 7, 5); } }
+    for (; gi < glints.length; gi++) glints[gi].visible = false; glow.intensity = lit * 900;
     // Aircraft: battle damage smoke, fire on the way down, vapour off the wingtips, contrails, spray off the sea.
     for (const { ac, group } of crafts) {
       const p = ac.pos, s = ac.spec, sc = s.scale || 1, P = group.userData;

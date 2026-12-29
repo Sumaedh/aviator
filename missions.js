@@ -108,6 +108,18 @@ export const SANDBOX = {
   free: { id: 'free', title: 'Free Flight', time: 'golden', start: 'runway', brief: 'No enemies. Fly where you like.', setup() {} },
   instant: { id: 'instant', title: 'Instant Dogfight', time: 'golden', start: 'air', brief: 'Pick the odds and fight.',
     setup(m, o) { for (let i = 0; i < o.enemies; i++) m.enemy(i % 3 === 2 ? 'heavy' : 'light', -1500 + i * 900, 2600 + (i % 3) * 250, -20000 - (i % 2) * 800, PI, { skill: o.skill, tag: 'foe' }); m.wingmen(o.wingmen); m.then('destroyAir', 'Shoot them all down', 'foe'); } },
+  duel: { id: 'duel', title: 'Gun Duel', time: 'day', start: 'air', guns: true, brief: 'One ace and no missiles for either of you. Get on his tail and stay there.',
+    setup(m) { m.enemy('light', 0, 2600, -19000, PI, { skill: 'ace', tag: 'foe' }); m.then('destroyAir', 'Shoot him down with the cannon', 'foe'); } },
+  furball: { id: 'furball', title: 'Furball', time: 'golden', start: 'air', brief: 'Four against four. Stay with your wingmen and keep your head turning.',
+    setup(m) { for (let i = 0; i < 4; i++) m.enemy(i === 3 ? 'heavy' : 'light', -1500 + i * 900, 2600 + (i % 3) * 250, -20000 - (i % 2) * 800, PI, { skill: 'veteran', tag: 'foe' }); m.wingmen(3); m.then('destroyAir', 'Win the fight', 'foe'); } },
+  survival: { id: 'survival', title: 'Survival', time: 'dusk', start: 'air', brief: 'Five waves, each bigger and better flown than the last. Nobody is coming to help.',
+    setup(m) { [[1, 'rookie'], [2, 'rookie'], [2, 'veteran'], [3, 'veteran'], [3, 'ace']].forEach(([n, skill], w) => { for (let i = 0; i < n; i++) m.enemy(i === 2 ? 'heavy' : 'light', -900 + i * 900, 2400 + i * 200, -20000 - w * 22000 - i * 400, PI, { skill, tag: 'w' + w }); m.then('destroyAir', `Wave ${w + 1} of 5`, 'w' + w); }); } },   // later waves start further out, so they arrive in turn
+  circuit: { id: 'circuit', title: 'Bay Circuit', time: 'day', start: 'air', race: true, brief: 'Eight gates round the bay. Fly it clean, then fly it faster.',
+    setup(m) { m.course([[0, -7000, 260], [2500, -10500, 320], [6500, -13500, 220], [10500, -11500, 300], [11500, -7000, 240], [8000, -3500, 280], [4000, -2500, 220], [1000, -4500, 200]]); m.then('gates', 'Fly through the gates'); } },
+  trap: { id: 'trap', title: 'Carrier Landing', time: 'golden', start: 'air', brief: 'Find the carrier. Gear and flaps down, on speed, stern to bow. Catch a wire.',
+    setup(m) { m.then('land', 'Trap aboard the carrier', 'deck'); } },
+  range: { id: 'range', title: 'Bombing Range', time: 'day', start: 'air', brief: 'Eight trucks on the range island and all the rockets and bombs you carry. Nothing shoots back.',
+    setup(m) { const [x, z] = land(16000, -23000); for (let i = 0; i < 8; i++) m.ground('truck', x + (i % 4) * 45, z + (i >> 2) * 60, 'range'); m.then('destroyGround', 'Destroy the eight targets', 'range'); } },
   arena: { id: 'arena', title: 'Online Dogfight', time: 'golden', start: 'air', brief: 'Everyone in the room, one piece of sky.', setup() {} }
 };
 // Where player number n enters an online fight: on a ring around the middle of the bay, facing in.

@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Aviator: Air Combat</title><meta name="description" content="What Aviator stores, where, and who can see it."><meta name="theme-color" content="#0a0c11"><link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+@font-face { font-family: "Bodoni Moda"; src: url(assets/fonts/bodoni.woff2) format("woff2"); font-weight: 400 900; font-display: swap; } @font-face { font-family: "Bodoni Moda"; src: url(assets/fonts/bodoni-italic.woff2) format("woff2"); font-weight: 400 900; font-style: italic; font-display: swap; }
+@font-face { font-family: Archivo; src: url(assets/fonts/archivo.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+:root { --ink: #0a0c11; --ivory: #efe8d8; --dim: rgba(239, 232, 216, .68); --line: rgba(239, 232, 216, .16); --brass: #c8a15a; }
+html { background: var(--ink); color: var(--ivory); font: 400 16.5px/1.6 Archivo, system-ui, sans-serif; } body { margin: 0 auto; max-width: 68ch; padding: 28px 22px 80px; }
+a { color: var(--brass); } nav { display: flex; gap: 18px; align-items: baseline; padding-bottom: 14px; border-bottom: 1px solid var(--line); font-size: 13px; letter-spacing: .16em; text-transform: uppercase; } nav a { text-decoration: none; color: var(--dim); } nav a:first-child { font: italic 500 24px/1 "Bodoni Moda", Georgia, serif; letter-spacing: 0; text-transform: none; color: var(--ivory); margin-right: auto; }
+h1 { font: 500 clamp(38px, 7vw, 56px)/1.04 "Bodoni Moda", Georgia, serif; letter-spacing: -.012em; margin: 44px 0 6px; } h1 em { color: var(--brass); } h2 { font: 500 25px/1.2 "Bodoni Moda", Georgia, serif; margin: 38px 0 8px; }
+p, li { color: var(--dim); } p b, li b { color: var(--ivory); font-weight: 600; } .when { font-size: 13px; letter-spacing: .16em; text-transform: uppercase; } table { width: 100%; border-collapse: collapse; font-size: 14.5px; } td, th { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); color: var(--dim); } th { color: var(--ivory); font-weight: 600; } code { font-size: .92em; }
+footer { margin-top: 56px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--dim); }
+</style></head><body>
+<nav><a href="./">Aviator</a><a href="./">Play</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="credits.html">Credits</a></nav>
+<h1>Privacy, <em>plainly</em></h1><p class="when">Last changed 28 December 2026</p>
+<p>Aviator: Air Combat is a free browser game made by one person. It has no advertising, no analytics and no tracking. This page says what the game keeps, where it is kept and who can see it.</p>
+<h2>Your account</h2>
+<p>To fly you sign in, with Google or with an email address and a password. Sign-in is run by <b>Firebase Authentication</b>, a Google service, in a project owned by the maker of the game. It keeps your email address, the way you signed in, a user number, and the dates you joined and last signed in. A password goes straight to that service: the game never sees or keeps it. The account is used for three things only: to let you in, to give a new pilot their free paint, and to recognise the owner of the game. Your email address is not shown to other players and is not used for advertising or newsletters. The only emails are the ones you ask for: the link that proves an address is yours, and a password reset.</p>
+<p>You can delete your account at any time in <b>Settings &gt; Game &gt; Delete account</b>. Google handles the data under the <a href="https://firebase.google.com/support/privacy">Firebase privacy terms</a>. Accounts are for people aged 13 or over.</p>
+<h2>What stays on your device</h2>
+<p>Your progress (medals, best times, coins, paint), your settings and your callsign are saved in this browser's own storage, under the name <code>aviator.save.v2</code>. They are not sent anywhere. Clearing the site's data in your browser, or pressing <b>Reset progress</b> in Settings, erases them. <b>Save to a file</b> in Settings gives you a copy to keep or move to another device.</p>
+<h2>Cookies</h2>
+<p>The game sets no advertising or tracking cookies. It uses this browser's own storage instead: for your progress, as described above, and to keep you signed in.</p>
+<h2>Playing online</h2>
+<p>An online room connects the players' browsers directly to each other. To set that up the game uses the public PeerJS service, so that service and the other players in your room can see your network (IP) address, and the players see your callsign. Nothing about a room is kept after it closes. If you would rather not share your address, do not open or join a room: everything else works without it.</p>
+<h2>The website</h2>
+<p>The site is served by GitHub Pages. Like any web host, GitHub receives your IP address when your browser asks for the pages, and handles it under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>. The game's fonts, models and pictures all come from this same site; the 3D library is loaded from the jsDelivr network.</p>
+<h2>Children</h2>
+<p>Accounts are for people aged 13 or over. Apart from the email address used to sign in, the game does not ask for your name, age or any other personal detail. A callsign is a nickname: please do not use your real full name.</p>
+<h2>Changes</h2>
+<p>If the game starts to keep anything else, this page will say so before it does, and the date above will change.</p>
+<footer>© 2026 Sumaedh. Aviator: Air Combat is a personal project. Questions or a problem to report: <a href="https://github.com/Sumaedh/aviator/issues">github.com/Sumaedh/aviator/issues</a>.</footer></body></html>
