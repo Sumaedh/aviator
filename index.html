@@ -35,7 +35,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 40; pointer-event
 <!-- Each of the game's own files is asked for with a version on the end, changed at every release, so a browser never mixes old and new files. -->
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.181.0/examples/jsm/",
-  "./terrain.js": "./terrain.js?v=1798509173", "./sim.js": "./sim.js?v=1798509173", "./battle.js": "./battle.js?v=1798509173", "./missions.js": "./missions.js?v=1798509173", "./gfx.js": "./gfx.js?v=1798509173", "./world.js": "./world.js?v=1798509173", "./models.js": "./models.js?v=1798509173", "./fx.js": "./fx.js?v=1798509173", "./weapons.js": "./weapons.js?v=1798509173", "./account.js": "./account.js?v=1798509173", "./hud.js": "./hud.js?v=1798509173", "./audio.js": "./audio.js?v=1798509173", "./net.js": "./net.js?v=1798509173" } }
+  "./terrain.js": "./terrain.js?v=1798510960", "./sim.js": "./sim.js?v=1798510960", "./battle.js": "./battle.js?v=1798510960", "./missions.js": "./missions.js?v=1798510960", "./gfx.js": "./gfx.js?v=1798510960", "./world.js": "./world.js?v=1798510960", "./models.js": "./models.js?v=1798510960", "./fx.js": "./fx.js?v=1798510960", "./weapons.js": "./weapons.js?v=1798510960", "./account.js": "./account.js?v=1798510960", "./pilot.js": "./pilot.js?v=1798510960", "./hud.js": "./hud.js?v=1798510960", "./audio.js": "./audio.js?v=1798510960", "./net.js": "./net.js?v=1798510960" } }
 </script>
 </head>
 <body>
@@ -70,6 +70,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 40; pointer-event
 #nav2 button:hover, #nav2 button:focus-visible { color: var(--go); font-style: italic; padding-left: 14px; }
 .seal { width: min(250px, 26vw); color: var(--dim); } .seal .ring { transform-origin: 100px 100px; animation: turn 70s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
 #rec { display: grid; justify-items: center; gap: 22px; } #record { margin: 0; text-align: left; max-width: 330px; overflow-wrap: anywhere; } #record h3 { font: italic 500 30px/1.05 var(--serif); margin: 4px 0 2px; color: var(--text); } #record p { margin: 0 0 14px; font-size: 13.5px; color: var(--dim); }
+#record .face { display: block; width: 132px; height: 158px; margin: 0 0 12px -8px; object-fit: contain; filter: drop-shadow(0 14px 22px rgba(0, 0, 0, .55)); } .pilot { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 6px 20px; align-items: start; } .pilot img { width: 150px; height: 180px; object-fit: contain; filter: drop-shadow(0 16px 24px rgba(0, 0, 0, .5)); } .pilot .opts { margin: 0 0 8px; } @media (max-width: 520px) { .pilot { grid-template-columns: minmax(0, 1fr); } .pilot img { width: 120px; height: 144px; } }
 #record dl { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 14px 28px; margin: 0; } #record dt { font: 500 9.5px/1.3 var(--sans); letter-spacing: .22em; text-transform: uppercase; color: var(--dim); } #record dd { margin: 2px 0 0; font: 500 25px/1 var(--serif); font-variant-numeric: tabular-nums lining-nums; }
 .od { display: inline-block; height: 1em; overflow: hidden; vertical-align: bottom; } .od i { display: block; font-style: normal; line-height: 1; transition: transform 1.3s cubic-bezier(.2, .7, .2, 1) .25s; } #nav2.open .od i { transform: translateY(calc(var(--d) * -10%)); }
 #enlist { position: fixed; inset: 0; z-index: 30; pointer-events: auto; display: grid; place-items: center; padding: 24px; background: rgba(10, 12, 17, .88); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); } #enlist { overflow-y: auto; } #enlist form { width: min(440px, 100%); display: grid; gap: 14px; margin: auto; } #enlist .go { justify-self: start; } #enlist .note { font-size: 13.5px; } #acErr:empty { display: none; } .pw { position: relative; display: block; } .pw input { width: 100%; box-sizing: border-box; padding-right: 40px; } .eye { position: absolute; right: 0; bottom: 3px; } #menu button:disabled { opacity: .5; cursor: default; }
@@ -181,6 +182,6 @@ body.flying { touch-action: none; user-select: none; -webkit-user-select: none; 
 <div id="sheet" class="layer" hidden><div id="sheetCard"><div class="opts" id="sheetTabs"></div><div id="sheetBody"></div><div class="row"><button class="btn main" id="sheetBack">Done</button></div></div></div>
 <div id="ack" hidden><p>Aviator keeps your progress and settings in this browser's storage. No advertising and no tracking. <a href="privacy.html">Privacy</a></p><button class="btn main" id="ackOk">OK</button></div>
 
-<script type="module" src="main.js?v=1798509173"></script>
+<script type="module" src="main.js?v=1798510960"></script>
 </body>
 </html>

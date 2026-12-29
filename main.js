@@ -3,12 +3,13 @@
 import * as THREE from 'three';
 import { createStage, loadRelief } from './gfx.js';
 import { createWorld, buildGroundUnit, burnOut, loadGround } from './world.js';
-import { buildAircraft, animateAircraft, SCHEMES, loadSkins, reskin, repaint } from './models.js';
+import { buildAircraft, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress } from './models.js';
+import { portrait, look, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { Battle } from './battle.js';
-import { SPECS, Aircraft, steer, aimAt, clamp, KT, FT } from './sim.js';
+import { SPECS, Aircraft, steer, aimAt, flyBank, clamp, KT, FT } from './sim.js';
 import { EVENTS, SANDBOX, startMission, updateMission, medalFor, spawnPoint } from './missions.js';
 import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
 import { joinRoom } from './net.js';
@@ -21,7 +22,7 @@ const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.fl
 
 // What is kept between visits: medals, best times, coins, paint, settings. Stored in this browser only.
 const SAVE = 'aviator.save.v2', PRIZE = [0, 100, 200, 350], MEDAL = ['', 'Bronze', 'Silver', 'Gold'];
-const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false, owner: false, skins: {}, stats: { sorties: 0, kills: 0, ground: 0, secs: 0 }, stick: { kind: 'auto', twist: 'auto', lever: 'auto', flip: false } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false, owner: false, skins: {}, pilot: {}, stats: { sorties: 0, kills: 0, ground: 0, secs: 0 }, stick: { kind: 'auto', twist: 'auto', lever: 'auto', flip: false } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 let dirty = false;
 const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
@@ -41,6 +42,7 @@ const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(),
 const AIRS = { golden: { x: 1.5, z: 1, gust: 0.13 }, day: { x: 4.2, z: 1.8, gust: 0.28 }, dusk: { x: 2.5, z: -1, gust: 0.16 }, storm: { x: 9, z: 4, gust: 1 } };   // wind (m/s, the way the air moves) and rough air for each sky
 if (save.scheme && save.scheme !== 'standard' && !Object.keys(save.skins).length) for (const k of ['peregrine', 'condor', 'swift', 'marlin']) save.skins[k] = save.scheme;   // saves from before each aircraft had its own paint
 const skin = () => (SCHEMES[save.skins[save.aircraft]] ? save.skins[save.aircraft] : 'standard');
+save.pilot = look(save.pilot); dress(SUITS[save.pilot.suit][1]);
 const level = () => ui.tab === 'campaign' ? EVENTS[ui.event].levels[ui.level] : ui.tab === 'online' ? SANDBOX.arena : SANDBOX[ui.sub];
 
 // ---------------------------------------------------------------- who is holding what: a mouse, a touchpad, thumbs on glass, keys, a gamepad
@@ -53,7 +55,11 @@ function showPad() { const s = scheme(), flying = mode === 'fly'; document.body.
 addEventListener('resize', () => showPad());
 
 // ---------------------------------------------------------------- scene contents for the current battle
-function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player); objects.add(group); crafts.push({ ac, group }); }
+const tag = () => ({ name: save.name });   // what is lettered on your aircraft: the callsign under the canopy
+const PILOT = false;   // the pilot's picture and wardrobe: off until the modelled pilot is in
+let faceKey = '', faceUrl = '';
+function face() { const k = JSON.stringify([save.pilot, save.name, !!scene.environment]); if (k !== faceKey) { faceKey = k; try { faceUrl = portrait(stage.renderer, scene.environment, save.pilot, save.name); } catch { faceUrl = ''; } } return faceUrl; }   // the pilot's picture, drawn again only when the look or the callsign changes
+function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player, ac === player ? tag() : ac.remote && ac.name ? { name: ac.name } : null); objects.add(group); crafts.push({ ac, group }); }
 function populate() {
   objects.clear(); crafts.length = 0; groundMeshes.clear(); gateMeshes.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac);
@@ -79,7 +85,7 @@ function fly(o = {}) {
   const def = level(); gen++;
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
   if (def.guns) for (const a of battle.aircraft) a.stores.aam = 0;                                                  // a gun duel: nobody carries missiles
-  player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;
+  player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic;   // 'pilot' (hands-on) keeps the protections and takes the stick straight to the fly-by-wire: see control() if (player.realistic) player.fuel = player.spec.fuelMax;
   const sky = ui.tab === 'free' ? ui.time : def.time; stage.setTime(sky); Object.assign(battle.air, AIRS[sky] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
@@ -180,17 +186,20 @@ function control(dt) { // the player's hands on the aircraft, once per rules ste
   const kp = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp'), kr = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), ky = down('KeyE') - down('KeyQ');
   kb.p += (kp - kb.p) * Math.min(1, dt * (kp ? 4.5 : 10)); kb.r += (kr - kb.r) * Math.min(1, dt * (kr ? 6 : 12)); kb.y += (ky - kb.y) * Math.min(1, dt * (ky ? 5 : 10));   // a key is all or nothing, a hand is not: a tap is a nudge, a held key builds to full travel in a quarter of a second
   let pitchK = (Math.abs(kb.p) > 0.02 ? kb.p : 0) + ax(1) * (save.invert ? -1 : 1), rollK = (Math.abs(kb.r) > 0.02 ? kb.r : 0) + ax(0), yawK = kb.y + ax(stick ? SA.twist : 2);
-  const easy = p.assist && !stick && (!!(pitchK || rollK) || (!mouseAim && !onScreen()));   // Assisted, on keys or a gamepad: you point, the aircraft banks, pulls and levels itself. A flight stick always flies the controls directly
+  const hands = save.model === 'pilot', easy = p.assist && !stick && !hands && (!!(pitchK || rollK) || (!mouseAim && !onScreen()));   // Assisted, on keys or a gamepad: you point, the aircraft banks, pulls and levels itself. A flight stick always flies the controls directly
   const sch = scheme(), up = save.invert ? -1 : 1, dz = v => Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92;
   const sx = easy ? clamp(rollK, -1, 1) : sch === 'touch' ? thumb.x : sch === 'pointer' ? dz(cur.x) : 0, sy = easy ? clamp(-pitchK * up, -1, 1) : sch === 'touch' ? thumb.y : sch === 'pointer' ? dz(cur.y) : 0;
   if (mouseAim && !pitchK && !rollK) { aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); aimAt(p, aimDir, dt); wingGuard(p); }
-  else if (easy || (onScreen() && !pitchK && !rollK)) { // thumb stick or free pointer: the aircraft is flown toward where the stick points
+  else if (easy || (!hands && onScreen() && !pitchK && !rollK)) { // thumb stick or free pointer: the aircraft is flown toward where the stick points
     p.forward(aimDir); const cap = p.assist ? Math.asin(clamp((p.ias / p.spec.vStall - 1.25) * (p.spec.power ? 0.45 : 0.9), 0.06, 0.93)) : 1.2;                     // Assisted: no steeper a climb than the speed can pay for
     const low = p.assist && !p.onGround ? clamp(p.agl / 160, 0.2, 1) : 1;                                                                                             // Assisted: no steep dives while close to the ground
     aim.yaw = Math.atan2(aimDir.x, -aimDir.z) + sx * 0.9; aim.pitch = clamp(-sy * up * 0.95, low < 1 ? -0.25 * low : -1.2, cap);                                                           // sideways: turn that way. Up and down: climb or dive that steeply. Centred: straight and level
-    aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); steer(p, aimDir, 1); wingGuard(p);
+    aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch));
+    if (p.onGround || p.ias < p.spec.vStall * 0.7) steer(p, aimDir, 1); else flyBank(p, sx, p.gearDown && p.agl < 40 && p.input.throttle > 0.7 ? Math.max(aim.pitch, 0.05) : aim.pitch, dt);   // in the air: a bank and a climb angle, flown by the fly-by-wire. Just off the runway at full power it climbs away, stick centred or not
+    wingGuard(p);
     if (p.onGround && Math.abs(sx) > 0.3) p.input.yaw = sx * Math.min(1, 15 / (p.ias * p.ias + 1)); }                                                              // on the wheels a firm push steers: full lock at a walk, less with speed (a tight turn at 30 kt rolls it over), nothing on the takeoff run
-  else { p.input.pitch = clamp(pitchK, -1, 1); p.input.roll = clamp(rollK, -1, 1); p.input.yaw = 0; p.forward(aimDir); aim.yaw = Math.atan2(aimDir.x, -aimDir.z); aim.pitch = Math.asin(clamp(aimDir.y, -1, 1)); }
+  else { const tx = sch === 'touch' ? thumb.x : sch === 'pointer' && hands ? dz(cur.x) : 0, ty = sch === 'touch' ? thumb.y : sch === 'pointer' && hands ? dz(cur.y) : 0;   // hands-on: a thumb or the pointer is the stick itself
+    p.input.pitch = clamp(pitchK - (hands ? ty * up : 0), -1, 1); p.input.roll = clamp(rollK + (hands ? tx : 0), -1, 1); p.input.yaw = 0; p.forward(aimDir); aim.yaw = Math.atan2(aimDir.x, -aimDir.z); aim.pitch = Math.asin(clamp(aimDir.y, -1, 1)); }
   p.input.yaw = clamp(p.input.yaw + yawK, -1, 1);
   p.input.throttle = clamp(p.input.throttle + (down('ShiftLeft', 'ShiftRight') - down('KeyZ') + (pad && !stick ? (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0) : 0)) * 0.7 * dt + mouse.wheel, 0, 1); mouse.wheel = 0; if (thumb.thr != null) p.input.throttle = thumb.thr;
   if (stick) { const lv = (1 - (save.stick.flip ? -1 : 1) * (pad.axes[SA.lever] ?? 1)) / 2; if (stickLever == null || Math.abs(lv - stickLever) > 0.015) { if (stickLever != null) p.input.throttle = lv; stickLever = lv; } }   // the lever sets the throttle outright, once it has been moved
@@ -250,7 +259,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 9, NEWS = ['Sign in with Google or an email address: your account is your pilot record', 'Pause now opens Settings, Sound and Controllers', 'Sound and Controllers (Bluetooth) pages on every screen', 'Flares fire in pairs with a lens star, sparks and lit smoke', 'Six new modes in Free flight', 'Frame-rate counter, head-up display colours, save to a file', 'An eye on the password box, a Caps Lock warning, and a check before you leave a flight'];
+const RELEASE = 10, NEWS = ['Flying is smooth: hold a direction and the aircraft banks into a level, balanced turn and rolls out when you let go, with no wobble', 'A new flight model, Hands-on, in Settings: you roll and pull the stick yourself, as in the real aircraft', 'Rolls and turns are drawn smoothly at any frame rate', 'Your callsign is lettered under the canopy of your aircraft', 'Your medals, best times, coins and paint now follow your account to any device'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -300,7 +309,8 @@ function updateCamera(dt, alpha) {
 
 // ---------------------------------------------------------------- flow: pause, results
 function pause(on) { paused = on && !net; if (on) { document.exitPointerLock?.(); card(net ? 'Room ' + ui.room : 'Paused', net ? 'The fight goes on while this is open.' : mission.def.brief, settingsNow(), [['Resume', () => { pause(false); lockPointer(); }, true], ...(net ? [] : [['Restart', () => { fly(); lockPointer(); }]]), ['Settings', () => openSheet('controls')], ['Sound', () => openSheet('sound')], ['Controllers', () => openSheet('devices')], [net ? 'Leave room' : 'Menu', () => net || mission.time < 15 || mission.status !== 'running' ? toMenu() : card('Leave this flight?', 'The sortie ends here and nothing from it is kept.', '', [['Keep flying', () => pause(true), true], ['Leave', toMenu]])]]); } else { $('panel').hidden = true; $('sheet').hidden = true; } }
-const settingsNow = () => `Controls: ${{ auto: 'Auto', mouse: 'Mouse aim', pointer: 'Point to fly', keys: 'Keyboard', touch: 'Touch' }[save.controls]} · Flight model: ${save.model === 'assisted' ? 'Assisted' : 'Realistic'}\nGraphics: ${save.quality === 'auto' ? 'Auto, now ' : ''}${['Low', 'Medium', 'High'][stage.quality]} · Sound: ${save.mute ? 'muted' : save.volume + ' of 12'} · Push forward: ${save.invert ? 'nose down' : 'nose up'}`;   // what the pause card shows of your settings
+const MODELS = { assisted: 'Assisted', pilot: 'Hands-on', realistic: 'Realistic' };
+const settingsNow = () => `Controls: ${{ auto: 'Auto', mouse: 'Mouse aim', pointer: 'Point to fly', keys: 'Keyboard', touch: 'Touch' }[save.controls]} · Flight model: ${MODELS[save.model] || 'Assisted'}\nGraphics: ${save.quality === 'auto' ? 'Auto, now ' : ''}${['Low', 'Medium', 'High'][stage.quality]} · Sound: ${save.mute ? 'muted' : save.volume + ' of 12'} · Push forward: ${save.invert ? 'nose down' : 'nose up'}`;   // what the pause card shows of your settings
 let sheetSub = 'controls';
 function openSheet(sub) { if (sub) sheetSub = sub; const tabs = $('sheetTabs'), body = $('sheetBody'); tabs.textContent = body.textContent = '';   // Settings, Sound and Controllers over whatever is on screen: the menu or a paused flight
   for (const [k, t] of SETS.slice(0, 4)) { const bt = el('button', 'chip', t); bt.setAttribute('aria-pressed', k === sheetSub); bt.onclick = () => openSheet(k); tabs.append(bt); }
@@ -357,8 +367,8 @@ function prefs(page, sub, redraw, flying) {
     chips('Controls', () => save.controls, v => { save.controls = v; }, [['auto', 'Auto'], ['mouse', 'Mouse aim'], ['pointer', 'Point to fly'], ['keys', 'Keyboard'], ['touch', 'Touch']]);
     page.append(el('p', 'note', { auto: 'Auto: mouse aim, switching to the on-screen stick the moment you touch the screen.', mouse: 'Mouse aim: click the view to lock the pointer, then point where you want to fly.', pointer: 'Point to fly: for touchpads, or a mouse with no keyboard. The pointer stays free; how far it sits from the middle of the screen is how hard you turn.', keys: 'Keyboard: W A S D or the arrows, nothing else needed.', touch: 'Touch: a stick under your left thumb, buttons under your right.' }[save.controls]));
     chips('Buttons', () => save.buttons, v => { save.buttons = v; }, [['auto', 'When needed'], ['on', 'Always on screen'], ['off', 'Never']]);
-    if (flying) note(`Flight model: <b>${save.model === 'assisted' ? 'Assisted' : 'Realistic'}</b>. It is set for the whole flight: change it from the menu.`); else { chips('Flight model', () => save.model, v => { save.model = v; }, [['assisted', 'Assisted'], ['realistic', 'Realistic']]);
-      page.append(el('p', 'note', save.model === 'assisted' ? 'Assisted: the same physics, with a flight computer between you and the surfaces. It levels off when you let go, will not let the wing stall, and keeps you straight on the runway.' : 'Realistic: fuel burns and the airframe breaks if you overload it. Propeller aircraft have direct controls: they stall, spin, swing on takeoff and need trimming by hand. Jets keep their fly-by-wire, as the real ones do.')); }
+    if (flying) note(`Flight model: <b>${MODELS[save.model] || 'Assisted'}</b>. It is set for the whole flight: change it from the menu.`); else { chips('Flight model', () => save.model, v => { save.model = v; }, Object.entries(MODELS));
+      page.append(el('p', 'note', save.model === 'assisted' ? 'Assisted: the same physics, with a flight computer between you and the surfaces. Hold a direction and it banks into a level turn; let go and it rolls out. It will not let the wing stall, and keeps you straight on the runway.' : save.model === 'pilot' ? 'Hands-on: you fly the stick, as in the real aircraft. Left and right roll, and the bank stays where you leave it; back pulls g, so a turn is a roll and then a pull. The flight computer still stops the stall and keeps the ball centred.' : 'Realistic: fuel burns and the airframe breaks if you overload it. Propeller aircraft have direct controls: they stall, spin, swing on takeoff and need trimming by hand. Jets keep their fly-by-wire, as the real ones do.')); }
     stepper('Mouse', () => save.sens, v => { save.sens = v; }, 0.4, 2.5, 0.1, v => v.toFixed(1) + '×');
     chips('Pushing up', () => save.invert, v => { save.invert = v; }, [[false, 'Nose up'], [true, 'Nose down, like a real stick']]);
   } else if (sub === 'sound') {
@@ -435,7 +445,15 @@ function drawMenu() {
       bt.innerHTML = `<b>${own ? '✓' : '◆'}</b><span>${sc.name}</span><i>${key === skin() ? 'On this aircraft' : own ? 'Owned' : sc.price + ' coins'}</i><span class="sw" style="--a:${sc.top || '#7b8791'};--b:${sc.camo || '#a8b0b6'}"></span>`;
       const tryOn = k => { const g = crafts.find(x => x.ac === player)?.group; if (g) repaint(g, k); }; bt.onmouseenter = bt.onfocus = () => tryOn(key); bt.onmouseleave = bt.onblur = () => tryOn(skin());   // pointing at a scheme shows it on the aircraft
       bt.onclick = () => { if (!own) { if (save.coins < sc.price) { ui.status = `${sc.name} costs ${sc.price} coins. You have ${save.coins}: medals and kills earn more.`; drawMenu(); return tryOn(key); } save.coins -= sc.price; save.owned.push(key); } ui.status = ''; save.skins[save.aircraft] = key; save.pat = Date.now(); keep(); push(); again(); }; list.append(bt); }
-    page.append(list); if (ui.status) page.append(el('p', 'note', `<b>${esc(ui.status)}</b>`)); const s = SPECS[save.aircraft]; drawMap(SANDBOX.free); title = s.name;
+    page.append(list); if (ui.status) page.append(el('p', 'note', `<b>${esc(ui.status)}</b>`));
+    const mine = () => crafts.find(x => x.ac === player)?.group, marked = () => { save.pat = Date.now(); const g = mine(); if (g) retag(g, tag()); }, P = save.pilot;
+    if (PILOT) { page.append(el('div', 'label', 'Your pilot')); const box = el('div', 'pilot', `<img alt="Your pilot" src="${face()}"><div></div>`), col = box.lastChild; page.append(box);
+    const name = field('Callsign, on the helmet and under the canopy', save.name, v => { save.name = v.slice(0, 16); marked(); box.firstChild.src = face(); }, 16, 'Pilot'); col.append(name.parentNode);
+    const pick = (label, key, T) => { const row = el('div', 'opts'); row.append(el('span', 'label', label)); for (const [val, t] of Object.entries(T)) { const bt = el('button', 'chip', Array.isArray(t) ? `<span class="jersey" style="--j:${t[1]}"></span>${t[0]}` : t); bt.setAttribute('aria-pressed', P[key] === val);
+      bt.onclick = () => { P[key] = val; save.pat = Date.now(); keep(); push(); dress(SUITS[P.suit][1]); drawMenu(); }; row.append(bt); } col.append(row); };
+    pick('Helmet', 'helmet', HELMETS); pick('Design', 'art', ARTS); if (P.art !== 'plain') pick('Second colour', 'trim', HELMETS); pick('Visor', 'visor', VISORS); pick('Flight suit', 'suit', SUITS); }
+    else field('Callsign, lettered under the canopy', save.name, v => { save.name = v.slice(0, 16); marked(); }, 16, 'Pilot');
+    const s = SPECS[save.aircraft]; drawMap(SANDBOX.free); title = s.name;
     brief = `${s.role}. Stalls at ${(s.vStall * KT).toFixed(0)} knots, pulls ${s.gMax} g, ${s.power ? (s.power / 745.7).toFixed(0) + ' horsepower' : (s.tAb / 1000).toFixed(0) + ' kN of thrust with afterburner'}, ${(s.mass / 1000).toFixed(1)} tonnes.`; parText = flown(save.aircraft); kick = 'In the hangar';
   } else if (ui.tab === 'help') {
     heading('How to', 'fly'); const dev = ui.dev || (isStick(getPad()) ? 'stick' : touchOn ? 'touch' : 'kbm'), how = el('div', 'how'), k = s => `<kbd>${s}</kbd>`;
@@ -458,7 +476,7 @@ function drawMenu() {
     drawMap(SANDBOX.free); title = 'Settings'; brief = 'Saved in this browser. Medals, coins and paint are kept here too, so they stay on this device.';
   }
   $('briefTitle').textContent = title; $('brief').textContent = brief; $('pars').innerHTML = parText; $('kick').textContent = kick; $('side').classList.remove('peek');
-  const pad = getPad(), sch = scheme(); $('foot').innerHTML = `<span>Input <b>${pad ? (isStick(pad) ? 'Flight stick' : 'Gamepad') : { mouse: 'Mouse and keyboard', pointer: 'Pointer', touch: 'Touch', keys: 'Keyboard' }[sch] || sch}</b></span><span>Flight model <b>${save.model === 'assisted' ? 'Assisted' : 'Realistic'}</b></span><span>Graphics <b>${['Low', 'Medium', 'High'][stage.quality]}</b></span><span>Release <b>${RELEASE}</b></span><span>© 2026 Sumaedh · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a></span>`;
+  const pad = getPad(), sch = scheme(); $('foot').innerHTML = `<span>Input <b>${pad ? (isStick(pad) ? 'Flight stick' : 'Gamepad') : { mouse: 'Mouse and keyboard', pointer: 'Pointer', touch: 'Touch', keys: 'Keyboard' }[sch] || sch}</b></span><span>Flight model <b>${MODELS[save.model] || 'Assisted'}</b></span><span>Graphics <b>${['Low', 'Medium', 'High'][stage.quality]}</b></span><span>Release <b>${RELEASE}</b></span><span>© 2026 Sumaedh · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a></span>`;
   if (welcome && save.name && $('enlist').hidden && $('panel').hidden) { welcome = false; card('Welcome aboard', `${SCHEMES[GIFT].name} paint is yours, free. It is waiting in the hangar.`, '', [['To the hangar', () => { $('panel').hidden = true; go('hangar'); }, true], ['Later', () => { $('panel').hidden = true; }]]); }
   if (save.name && save.rel !== RELEASE && $('panel').hidden && $('enlist').hidden && !TEST) { card('What is new', `Release ${RELEASE}`, NEWS.join('\n'), [['Carry on', () => { $('panel').hidden = true; }, true]]); } if (save.name && save.rel !== RELEASE) { save.rel = RELEASE; keep(); }
 }
@@ -466,7 +484,7 @@ function peek(def) { const s = drawMap(def), on = def !== level(); $('briefTitle
 const FLOWN = { peregrine: [1076, 18.8, 269], condor: [1070, 21.2, 211], swift: [330, 23.8, 108], marlin: [371, 18.7, 128] };   // top speed (knots, at height), sustained turn and roll rate (degrees a second), as measured by tests/flight.mjs
 const odo = v => `<span aria-hidden="true">${String(v).replace(/\d/g, d => `<span class="od"><i style="--d:${d}">0<br>1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9</i></span>`)}</span>`;   // digits that roll up to their value when the page opens
 function record() { const S = save.stats, r = rank(), n = medals(), row = (k, v) => `<div><dt>${k}</dt><dd aria-label="${v}">${odo(v)}</dd></div>`;
-  $('record').innerHTML = `<span class="label">Service record</span><h3>${save.name ? esc(save.name) + ', ' : ''}${r.name}</h3><p>${r.next ? `${r.next[0] - n} more medal${r.next[0] - n === 1 ? '' : 's'} to ${r.next[1]}.` : 'Every medal won.'}</p><dl>${row('Sorties', S.sorties)}${row('Air kills', S.kills)}${row('Ground kills', S.ground)}${row('Flight time', `${Math.floor(S.secs / 3600)}:${String(Math.floor(S.secs / 60) % 60).padStart(2, '0')}`)}${row('Medals', n)}${row('Coins', save.coins)}</dl>`; }
+  $('record').innerHTML = `${PILOT ? `<img class="face" alt="" src="${face()}">` : ''}<span class="label">Service record</span><h3>${save.name ? esc(save.name) + ', ' : ''}${r.name}</h3><p>${r.next ? `${r.next[0] - n} more medal${r.next[0] - n === 1 ? '' : 's'} to ${r.next[1]}.` : 'Every medal won.'}</p><dl>${row('Sorties', S.sorties)}${row('Air kills', S.kills)}${row('Ground kills', S.ground)}${row('Flight time', `${Math.floor(S.secs / 3600)}:${String(Math.floor(S.secs / 60) % 60).padStart(2, '0')}`)}${row('Medals', n)}${row('Coins', save.coins)}</dl>`; }
 { const nav2 = $('nav2'), logo = $('logo'), openNav = on => { if (on) record(); nav2.classList.toggle('open', on); nav2.setAttribute('aria-hidden', !on); logo.setAttribute('aria-expanded', on); };   // the logo opens every section at once
   logo.onclick = () => openNav(!nav2.classList.contains('open')); addEventListener('keydown', e => { if (e.code === 'Escape' && nav2.classList.contains('open')) { openNav(false); logo.focus(); } });
   nav2.querySelectorAll('button').forEach(b => b.onclick = () => { openNav(false); go(b.dataset.tab); }); }
@@ -475,13 +493,13 @@ const AREA = { bridge: { x: -1500, y: 150, z: -7800, heading: -Math.PI / 2 }, pe
 const EYE = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>', EYES = { show: EYE + '</svg>', hide: EYE + '<path d="M4 4l16 16"/></svg>' };
 const GIFT = 'arctic'; let acct = null, user, acctErr = '', welcome = false, WHY = {};   // acct: null while loading, false when unavailable. user: undefined until the service has answered, null when signed out
 // Progress follows the account: after sign-in the record kept with the account is merged into this device's (best medal, best time, every paint owned), and this device's is sent back whenever it has changed.
-const PARTS = ['medals', 'best', 'coins', 'owned', 'skins', 'stats', 'name', 'gift', 'aircraft', 'pat'];   // pat: when coins or paint last changed on a device
+const PARTS = ['medals', 'best', 'coins', 'owned', 'skins', 'stats', 'name', 'gift', 'aircraft', 'pilot', 'pat'];   // pat: when coins or paint last changed on a device
 function merge(c) { if (!c || typeof c !== 'object') return; const num = v => (typeof v === 'number' && isFinite(v) ? v : 0), obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   for (const [k, v] of Object.entries(obj(c.medals))) save.medals[k] = Math.max(save.medals[k] || 0, Math.min(3, num(v)));
   for (const [k, v] of Object.entries(obj(c.best))) if (num(v) > 0) save.best[k] = save.best[k] ? Math.min(save.best[k], v) : v;
   for (const k of Array.isArray(c.owned) ? c.owned : []) if (SCHEMES[k] && !save.owned.includes(k)) save.owned.push(k);
   for (const [k, v] of Object.entries(obj(c.stats))) save.stats[k] = Math.max(save.stats[k] || 0, num(v)); Object.assign(save.gift ||= {}, obj(c.gift));
-  if (num(c.pat) > num(save.pat) || !save.name) { if (typeof c.name === 'string' && c.name) save.name = c.name.slice(0, 16); if (num(c.pat) > num(save.pat)) { save.pat = num(c.pat); save.coins = Math.max(0, Math.round(num(c.coins))); for (const [k, v] of Object.entries(obj(c.skins))) if (SCHEMES[v]) save.skins[k] = v; } } }   // coins and current paint: whichever record was written last
+  if (num(c.pat) > num(save.pat) || !save.name) { if (typeof c.name === 'string' && c.name) save.name = c.name.slice(0, 16); if (num(c.pat) > num(save.pat)) { save.pat = num(c.pat); save.coins = Math.max(0, Math.round(num(c.coins))); for (const [k, v] of Object.entries(obj(c.skins))) if (SCHEMES[v]) save.skins[k] = v; if (c.pilot) { save.pilot = look(c.pilot); dress(SUITS[save.pilot.suit][1]); } } } }   // coins and current paint: whichever record was written last
 async function push() { if (!dirty || !acct?.put || !user?.verified) return; dirty = false; try { await acct.put(JSON.stringify(Object.fromEntries(PARTS.map(k => [k, save[k]])))); } catch { dirty = true; } }
 async function pull() { if (!acct?.load || !user?.verified) return; try { const j = await acct.load(); if (j) { merge(JSON.parse(j)); keep(); if (mode === 'menu') { sceneKey = ''; attract(); drawMenu(); } } dirty = true; push(); } catch { /* no connection: this device's record carries on */ } }
 setInterval(() => { if (mode !== 'fly') push(); }, 15000); addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') push(); });
@@ -529,7 +547,7 @@ function advance(dt) {
   if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
   pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();
   const alpha = running ? acc : 0, p = player;
-  events(); sync(alpha, dt); updateCamera(dt, alpha); world.update(camera.position, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock); fx.update(running ? dt : 0, battle, crafts);
+  lead(alpha, true); events(); sync(alpha, dt); updateCamera(dt, alpha); world.update(camera.position, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock); fx.update(running ? dt : 0, battle, crafts);
   if (mode === 'fly' || mode === 'result') {
     const pullUp = p.alive && !p.onGround && !p.gearDown && p.pos.y + p.vel.y * 4 < Math.max(0, terrainHeight(p.pos.x + p.vel.x * 4, p.pos.z + p.vel.z * 4)) + 25;
     const stall = p.alive && !p.onGround && (p.ias < p.spec.vStall * 1.08 || p.alpha > p.spec.alphaStall * 0.93);
@@ -545,7 +563,13 @@ function advance(dt) {
     if (top !== topText) $('top').innerHTML = topText = top;
   } else audio.update(null, { paused: true });
   if (drawing) stage.render(dt, p.pos);
+  lead(0, false);
 }
+// Between two rules steps the picture runs ahead by the time left over: positions along the velocity (sync) and, here, attitudes along the turn rate. Without it a roll
+// advanced in whole steps, one, two or three to a frame, and shook: most on a slow machine, where the count changes from frame to frame. The rules never see the lead.
+const qLead = new THREE.Quaternion(), wLead = new THREE.Vector3();
+function lead(alpha, on) { for (const c of crafts) { const ac = c.ac; if (!on) { if (c.q0) ac.quat.copy(c.q0); continue; } (c.q0 ||= new THREE.Quaternion()).copy(ac.quat); const w = ac.omega.length();
+  if (alpha > 0 && ac.alive && w > 1e-4) ac.quat.multiply(qLead.setFromAxisAngle(wLead.copy(ac.omega).divideScalar(w), w * alpha)).normalize(); } }
 let last = performance.now(), drawing = true;
 let fpsN = 0, fpsT = 0;
 function frame(now) { requestAnimationFrame(frame); const dt = Math.min((now - last) / 1000, 0.1); last = now; advance(dt); if (save.fps && ++fpsN && now - fpsT >= 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps'; fpsN = 0; fpsT = now; } }
@@ -556,5 +580,5 @@ if (TEST) { // test hook: no draw loop. __fly starts a level, __adv steps it (au
   Object.assign(window, { __ui: ui, __save: save, __battle: battle, __events: EVENTS, __fly: (o = {}) => { if (o.aircraft) save.aircraft = o.aircraft; Object.assign(ui, o); fly(); return mission.def.title; }, __menu: toMenu, __view: v => { viewMode = v; }, __three: { stage, scene, camera },
     __adv: (sec, auto = true) => { player.ai.mode = auto ? 'fighter' : 'player'; drawing = false; for (let t = 0; t < sec; t += STEP) advance(STEP); drawing = true; const p = player; return { mode, status: mission?.status, why: mission?.why, alive: p.alive, kt: +(p.ias * KT).toFixed(0), alt: +p.pos.y.toFixed(0), agl: +p.agl.toFixed(0), onGround: p.onGround, kills: battle.kills, obj: mission?.current, crash: p.crashWhy, time: +(mission?.time || 0).toFixed(1) }; },
     __online: (host, room) => { ui.room = room; return goOnline(host).then(() => ui.status || 'ok'); }, __net: () => ({ id: net?.id, me: { kills: player.kills, deaths, alive: player.alive, hp: player.hp }, peers: [...peers.values()].map(p => ({ n: p.name, k: p.kills, d: p.deaths, ac: !!p.ac, alive: p.ac?.alive, pos: p.ac?.pos.toArray().map(Math.round) })) }),
-    __pad: thumb, __cur: cur, __scheme: scheme, __player: () => player, __mission: () => mission, __jpg: () => { advance(0); return view.toDataURL('image/jpeg', 0.9); }, __cloud: () => window.__doc, __signin: (u, doc) => { if (doc !== undefined) window.__doc = doc; acct = { load: async () => window.__doc ?? null, put: async j => { window.__doc = j; }, out: async () => onUser(null), check: async () => onUser({ ...user, verified: true }), resend: async () => {}, reset: async () => {}, remove: async () => onUser(null), signIn: async () => { throw { code: 'auth/invalid-credential' }; } }; onUser(u); }, __gate: () => $('enlistF').dataset.state, __ready: true });
+    __pad: thumb, __cur: cur, __scheme: scheme, __player: () => player, __mission: () => mission, __jpg: () => { advance(0); return view.toDataURL('image/jpeg', 0.9); }, __face: face, __tick: dt => { advance(dt); const c = crafts.find(k => k.ac === player); return [...c.group.quaternion.toArray(), ...player.quat.toArray()]; }, __cloud: () => window.__doc, __signin: (u, doc) => { if (doc !== undefined) window.__doc = doc; acct = { load: async () => window.__doc ?? null, put: async j => { window.__doc = j; }, out: async () => onUser(null), check: async () => onUser({ ...user, verified: true }), resend: async () => {}, reset: async () => {}, remove: async () => onUser(null), signIn: async () => { throw { code: 'auth/invalid-credential' }; } }; onUser(u); }, __gate: () => $('enlistF').dataset.state, __ready: true });
 } else requestAnimationFrame(frame);

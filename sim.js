@@ -354,6 +354,23 @@ export function steer(ac, dir, pull = 1, out = ac.input) {
   return off;
 }
 
+// Assisted flying on keys, a thumb stick or a free pointer: sideways asks for a bank, up and down for a climb or dive angle, centred is straight and level.
+// The bank is the one a level turn needs at a sensible share of the lift in hand; it is rolled on and off at a rate that settles without overshoot, and the angle of
+// attack asked of the fly-by-wire is the one that carries the weight in that bank and bends the flight path to the asked angle. The fly-by-wire keeps the ball centred.
+// (Steering at a point 50 degrees off the nose, as this used to do, rolled past the bank it needed, came back, and never settled: tests/feel.mjs.)
+const FLY = { bank: 2.6, roll: 2.0, path: 1.1, share: 0.75, lead: 1.6 };
+export function flyBank(ac, sx, climb, dt = 1 / 60, out = ac.input) {
+  const s = ac.spec; upB.set(0, 1, 0).applyQuaternion(qi.copy(ac.quat).invert());                         // which way is up, in body axes: x toward the right wing, y through the canopy
+  atmosphere(ac.pos.y, A); const V = Math.max(ac.vel.length(), 30), gpr = Math.max(0.5 * A.rho * V * V * s.S * s.claTot * machLift(ac.mach, s.jet) / (ac.mass * G), 0.01);
+  const nAv = (ac.ias / s.vStall) ** 2, nT = clamp(FLY.share * nAv, 1, s.gMax * 0.72), bank = Math.atan2(-upB.x, upB.y), ahead = bank - ac.omega.z * (s.tauRoll * FLY.lead + 0.08), cb = Math.cos(clamp(ahead, -1.45, 1.45)) * (Math.abs(bank) > 1.571 ? -1 : 1);   // ahead: the bank it will have once the roll in hand has stopped. The roll is steered and the pull is sized to that, so neither arrives late   // nAv: the g the wing can make at this speed. nT: the g of a full-deflection turn
+  const gam = Math.asin(clamp(ac.vel.y / V, -1, 1)), err = climb - gam, over = Math.abs(sx) > 0.2 ? Math.sign(sx) * clamp(-err * 1.2, -0.25, 0.6) : 0;   // over: in a turn the path is brought down by banking past the level-turn angle, and up by banking less, as a pilot would
+  const cap = Math.min(1, FLY.roll / s.pMax); out.roll = clamp(FLY.bank * (clamp(sx, -1, 1) * Math.min(Math.acos(1 / nT), 1.4) + over - ahead) / s.pMax, -cap, cap);
+  ac.flyI = clamp((ac.flyI || 0) + (Math.abs(err) < 0.06 ? err * 4 * dt : 0), -0.2, 0.2);   // flyI: the small standing error (flaps, stores, trim) is taken out slowly
+  const n = cb > 0.17 ? clamp((Math.cos(gam) + clamp(V * FLY.path * err / G, -0.85, nT - 1)) / cb + ac.flyI, Math.max(0.15, Math.abs(sx) * 0.6 * nT * (1 - cb)), Math.max(1, Math.min(s.gMax, 0.92 * nAv))) : Math.abs(sx) > 0.2 ? 0.6 * nT * Math.abs(sx) : cb > 0 ? nT : 0.3;   // never pushed to negative g to come down, and a turn asked for is still a turn while the path is brought down. Past 80 degrees of bank no pull holds the height: roll back first
+  const hold = s.aZero + upB.y / gpr, aim = s.aZero + n / gpr;
+  ac.aimA = aim; ac.aimT = 2; out.pitch = clamp((aim - hold) * gpr / s.gMax, -1, 1); out.yaw = 0;       // pitch: for the stick in the cockpit, what a hand would be doing
+}
+
 // The instructor behind mouse aim: puts the nose on a world direction and holds it there. Where steer() works the stick, this asks the
 // fly-by-wire for the angle of attack and the sideslip that put the nose on the point now, and banks only as far as bringing the flight
 // path round behind the nose needs. Small corrections are made with pitch and rudder; a point far off the nose is rolled toward, then pulled to.
