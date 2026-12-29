@@ -303,7 +303,10 @@ function paint(key, team, scheme) { // one material per look: the model's own pa
 function applySkin(g) { const P = g.userData, S = SKIN[P.key], K = skins[P.key]; if (!S || !K || P.skin) return;
   const m = (P.own ? K.hi : K.lo).clone(); m.material = paint(P.key, P.team, P.scheme); m.position.y += S.y; m.castShadow = m.receiveShadow = true; m.layers.mask = g.layers.mask; g.add(m);
   P.skin = m; letter(g); m.visible = !P.inPit; P.frame.visible = !!P.inPit; if (P.spinner) P.spinner.visible = false; if (P.hub && S.prop) P.hub.position.z = S.prop;
-  P.burners.forEach((b, i) => { const [x, y, z, r] = S.nozzles[i]; b.position.x = x; b.position.y = y; b.userData.z = z; b.userData.len = r * 13; b.userData.wide = r * 3.6; const gl = P.glows[i]; g.add(gl); gl.position.set(x, y, z + (S.bore ?? 0.02)); gl.scale.setScalar(r * (S.throat ?? 0.8)); gl.layers.mask = g.layers.mask; });   // the flame and the view up the pipe move to the model's own nozzles
+  P.burners.forEach((b, i) => { const [x, y, z, r] = S.nozzles[i]; b.position.x = x; b.position.y = y; b.userData.z = z + r * 0.8; b.userData.len = r * 13; b.userData.wide = r * 3.6; const gl = P.glows[i];
+    const ring = new THREE.Group(), N = 14, len = r * 0.9; ring.position.set(x, y, z); ring.layers.mask = g.layers.mask; g.add(ring);                // a variable nozzle on the end of the model's pipe: petals hinged at the front that close for dry thrust and open for reheat
+    for (let k = 0; k < N; k++) { const at = new THREE.Group(), h = new THREE.Group(), a = k / N * Math.PI * 2, m = new THREE.Mesh(new THREE.BoxGeometry(0.025, Math.PI * 2 * r / N * 1.12, len), P.pipes[1].material);
+      at.position.set(Math.cos(a) * r, Math.sin(a) * r, 0); at.rotation.z = a; m.position.z = len / 2; m.castShadow = true; h.add(m); at.add(h); ring.add(at); (P.petals ||= []).push(h); } g.add(gl); gl.position.set(x, y, z + (S.bore ?? 0.02)); gl.scale.setScalar(r * (S.throat ?? 0.8)); gl.layers.mask = g.layers.mask; });   // the flame and the view up the pipe move to the model's own nozzles
   P.tips[0].set(-S.tip[0], S.tip[1], S.tip[2]); P.tips[1].set(S.tip[0], S.tip[1], S.tip[2]);
   for (const kind of ['aam', 'bomb', 'rocket']) { let k = 0; for (const [x, y, z] of S.st[kind]) for (const side of x === 0 ? [1] : [1, -1]) { const w = P.stores[kind][k++]; if (!w) break; // weapons move to the model's own wing, each on its pylon, rail or stubs
     const tip = kind === 'aam' && x === S.st.aam[0][0] && x > S.tip[0] - 0.4, h = hardware(w.userData.shape, tip); h.position.set(x * side, y + S.y, z); h.layers.mask = g.layers.mask; g.add(h); w.position.set(x * side, y + S.y - HANG[w.userData.shape], z); } }
@@ -389,6 +392,7 @@ export function animateAircraft(g, ac, dt) {
   const ab = ac.alive ? ac.ab : 0, thr = ac.alive ? ac.thr : 0, open = 0.88 - 0.12 * thr + 0.2 * ab;
   p.kick = Math.max(0, (p.kick || 0) - dt * 3.5); if (ab > 0.04 && !(p.abWas > 0.04)) p.kick = 1; p.abWas = ab;                 // the reheat lights with a thump: a flash that dies away in a third of a second
   for (const b of p.burners) { const u = b.userData, U = b.material.uniforms, L = u.len * (0.45 + 0.55 * ab); b.visible = ab > 0.02; U.uPow.value = ab; U.uKick.value = p.kick; b.scale.set(u.wide, u.wide, L); U.uSize.value.copy(b.scale); b.position.z = u.z + L / 2; }
+  if (p.petals) { const tilt = Math.asin(Math.max(-0.45, Math.min(0.12, (open - 0.94) / 0.9))); for (const h of p.petals) h.rotation.y = tilt; }   // exit radius = hinge radius + petal length x sin(tilt)
   for (const gl of p.glows) { gl.material.uniforms.uThr.value = thr; gl.material.uniforms.uAb.value = ab; }
   if (p.lamp) p.lamp.intensity = ab * (260 + 500 * p.kick);
   for (const n of p.pipes) n.scale.set(open, 1, open);                                                                       // the nozzle closes down as power comes up and opens wide in afterburner

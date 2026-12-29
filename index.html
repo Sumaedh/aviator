@@ -35,7 +35,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 40; pointer-event
 <!-- Each of the game's own files is asked for with a version on the end, changed at every release, so a browser never mixes old and new files. -->
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.181.0/examples/jsm/",
-  "./terrain.js": "./terrain.js?v=1798563049", "./sim.js": "./sim.js?v=1798563049", "./battle.js": "./battle.js?v=1798563049", "./missions.js": "./missions.js?v=1798563049", "./gfx.js": "./gfx.js?v=1798563049", "./world.js": "./world.js?v=1798563049", "./models.js": "./models.js?v=1798563049", "./fx.js": "./fx.js?v=1798563049", "./weapons.js": "./weapons.js?v=1798563049", "./account.js": "./account.js?v=1798563049", "./pilot.js": "./pilot.js?v=1798563049", "./hud.js": "./hud.js?v=1798563049", "./audio.js": "./audio.js?v=1798563049", "./net.js": "./net.js?v=1798563049" } }
+  "./terrain.js": "./terrain.js?v=1798570214", "./sim.js": "./sim.js?v=1798570214", "./battle.js": "./battle.js?v=1798570214", "./missions.js": "./missions.js?v=1798570214", "./gfx.js": "./gfx.js?v=1798570214", "./world.js": "./world.js?v=1798570214", "./models.js": "./models.js?v=1798570214", "./fx.js": "./fx.js?v=1798570214", "./weapons.js": "./weapons.js?v=1798570214", "./account.js": "./account.js?v=1798570214", "./pilot.js": "./pilot.js?v=1798570214", "./hud.js": "./hud.js?v=1798570214", "./audio.js": "./audio.js?v=1798570214", "./net.js": "./net.js?v=1798570214" } }
 </script>
 </head>
 <body>
@@ -199,6 +199,6 @@ body.flying { touch-action: none; user-select: none; -webkit-user-select: none; 
   addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') oops('The game could not load one of its files. Check your connection, then reload.'); else if (!window.__up) oops('The game could not start in this browser. It needs WebGL 2: try an up-to-date Chrome, Edge, Firefox or Safari.'); }, true);
   addEventListener('unhandledrejection', function () { if (!window.__up) oops('The game could not start. Check your connection, then reload.'); }); })();
 </script>
-<script type="module" src="main.js?v=1798563049"></script>
+<script type="module" src="main.js?v=1798570214"></script>
 </body>
 </html>
