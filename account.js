@@ -8,11 +8,13 @@ export const WHY = { 'auth/invalid-credential': 'That email and password do not 
   'auth/weak-password': 'Use at least 6 characters for the password.', 'auth/invalid-email': 'That does not look like an email address.', 'auth/missing-password': 'Type a password.', 'auth/missing-email': 'Type your email address.', 'auth/popup-blocked': 'The browser blocked the sign-in window. Allow pop-ups for this site and try again.',
   'auth/popup-closed-by-user': '', 'auth/cancelled-popup-request': '', 'auth/too-many-requests': 'Too many tries. Wait a few minutes.', 'auth/network-request-failed': 'No connection to the sign-in service.', 'auth/requires-recent-login': 'For safety, sign out, sign in again, then delete the account.' };
 export async function startAccount(onUser) {   // onUser(null) when signed out, onUser({ uid, email, name, verified, admin }) when signed in; returns what the menus can do
-  const [{ initializeApp }, A] = await Promise.all([import(BASE + 'firebase-app.js'), import(BASE + 'firebase-auth.js')]), auth = A.getAuth(initializeApp(CONFIG));
+  const [{ initializeApp }, A] = await Promise.all([import(BASE + 'firebase-app.js'), import(BASE + 'firebase-auth.js')]), app = initializeApp(CONFIG), auth = A.getAuth(app); let db;
+  const store = async () => db ??= await import(BASE + 'firebase-firestore-lite.js').then(F => ({ F, at: () => F.doc(F.getFirestore(app), 'pilots', auth.currentUser.uid) }));   // each pilot's record is one small document that only they can read or write (see the rules in the Firebase console)
   const tell = async u => onUser(u ? { uid: u.uid, email: u.email || '', name: u.displayName || '', verified: !!u.emailVerified, admin: !!u.emailVerified && await sha((u.email || '').toLowerCase()) === OWNER } : null);   // only an address its owner has proved is theirs can be the owner
   A.onAuthStateChanged(auth, tell);
   return { google: () => A.signInWithPopup(auth, new A.GoogleAuthProvider()), signIn: (email, pass) => A.signInWithEmailAndPassword(auth, email, pass),
     signUp: async (email, pass) => { const c = await A.createUserWithEmailAndPassword(auth, email, pass); await A.sendEmailVerification(c.user); await tell(c.user); },
     reset: email => A.sendPasswordResetEmail(auth, email), resend: () => A.sendEmailVerification(auth.currentUser), check: async () => { await auth.currentUser?.reload(); await tell(auth.currentUser); },
-    out: () => A.signOut(auth), remove: () => A.deleteUser(auth.currentUser) };
+    out: () => A.signOut(auth), remove: async () => { try { const s = await store(); await s.F.deleteDoc(s.at()); } catch { /* no record to remove */ } return A.deleteUser(auth.currentUser); },
+    load: async () => { const s = await store(), d = await s.F.getDoc(s.at()); return d.exists() ? d.data().save : null; }, put: async json => { const s = await store(); await s.F.setDoc(s.at(), { save: json, at: Date.now() }); } };
 }
