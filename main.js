@@ -76,7 +76,7 @@ function fly(o = {}) {
   sceneKey = '';
   { const ir = $('iris'); ir.classList.remove('opening'); void ir.offsetWidth; ir.classList.add('opening'); }   // the view opens through a growing circle
   const def = level(); gen++;
-  mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn, name: save.name || 'You' });
+  mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
   if (def.guns) for (const a of battle.aircraft) a.stores.aam = 0;                                                  // a gun duel: nobody carries missiles
   player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;
   const sky = ui.tab === 'free' ? ui.time : def.time; stage.setTime(sky); Object.assign(battle.air, AIRS[sky] || AIRS.day); populate();
@@ -420,7 +420,7 @@ function drawMenu() {
   } else if (ui.tab === 'free') {
     heading('Free', 'flight'); chips('Mode', () => ui.sub, v => { ui.sub = v; }, [['free', 'Free flight'], ['instant', 'Dogfight'], ['duel', 'Gun duel'], ['furball', 'Furball'], ['survival', 'Survival'], ['circuit', 'Bay circuit'], ['trap', 'Carrier landing'], ['range', 'Bombing range']]);
     if (ui.sub === 'instant') { stepper('Enemies', () => ui.enemies, v => { ui.enemies = v; }, 1, 8); stepper('Wingmen', () => ui.wingmen, v => { ui.wingmen = v; }, 0, 7); chips('Skill', () => ui.skill, v => { ui.skill = v; }, [['rookie', 'Rookie'], ['veteran', 'Veteran'], ['ace', 'Ace']]); }
-    else chips('Start', () => ui.start, v => { ui.start = v; }, [['runway', 'Runway'], ['carrier', 'Carrier'], ['air', 'In the air']]);
+    else chips('Start', () => ui.start, v => { ui.start = v; }, [['runway', 'Runway'], ['carrier', 'Carrier'], ['air', 'Over the bay'], ['approach', 'On final'], ['bridge', 'At the bridge'], ['peak', 'Under the peak']]);
     chips('Sky', () => ui.time, v => { ui.time = v; }, [['golden', 'Golden hour'], ['day', 'Midday'], ['dusk', 'Dusk'], ['storm', 'Storm']]); planes(); const def = level(); drawMap(def); title = def.title; brief = def.brief;
   } else if (ui.tab === 'online') {
     heading('Online', 'dogfight'); const here = location.hostname === SITE.split('/')[0] || params.get('net') === 'local';
@@ -462,7 +462,7 @@ function drawMenu() {
   if (save.name && save.rel !== RELEASE && $('panel').hidden && $('enlist').hidden && !TEST) { card('What is new', `Release ${RELEASE}`, NEWS.join('\n'), [['Carry on', () => { $('panel').hidden = true; }, true]]); } if (save.name && save.rel !== RELEASE) { save.rel = RELEASE; keep(); }
 }
 function peek(def) { const s = drawMap(def), on = def !== level(); $('briefTitle').textContent = def.title; $('brief').textContent = def.brief; $('pars').innerHTML = s.par ? `<dl class="read"><dt>Bronze</dt><dd>Finish</dd><dt>Silver</dt><dd>${clockText(s.par[0])}</dd><dt>Gold</dt><dd>${clockText(s.par[1])}</dd></dl>` : ''; $('kick').textContent = on ? 'Preview' : 'Briefing'; $('side').classList.toggle('peek', on); }
-const FLOWN = { peregrine: [1076, 19.0, 270], condor: [1070, 21.2, 211], swift: [330, 23.8, 110], marlin: [371, 18.8, 130] };   // top speed (knots, at height), sustained turn and roll rate (degrees a second), as measured by tests/flight.mjs
+const FLOWN = { peregrine: [1076, 18.8, 269], condor: [1070, 21.2, 211], swift: [330, 23.8, 108], marlin: [371, 18.7, 128] };   // top speed (knots, at height), sustained turn and roll rate (degrees a second), as measured by tests/flight.mjs
 const odo = v => `<span aria-hidden="true">${String(v).replace(/\d/g, d => `<span class="od"><i style="--d:${d}">0<br>1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9</i></span>`)}</span>`;   // digits that roll up to their value when the page opens
 function record() { const S = save.stats, r = rank(), n = medals(), row = (k, v) => `<div><dt>${k}</dt><dd aria-label="${v}">${odo(v)}</dd></div>`;
   $('record').innerHTML = `<span class="label">Service record</span><h3>${save.name ? esc(save.name) + ', ' : ''}${r.name}</h3><p>${r.next ? `${r.next[0] - n} more medal${r.next[0] - n === 1 ? '' : 's'} to ${r.next[1]}.` : 'Every medal won.'}</p><dl>${row('Sorties', S.sorties)}${row('Air kills', S.kills)}${row('Ground kills', S.ground)}${row('Flight time', `${Math.floor(S.secs / 3600)}:${String(Math.floor(S.secs / 60) % 60).padStart(2, '0')}`)}${row('Medals', n)}${row('Coins', save.coins)}</dl>`; }
@@ -470,6 +470,7 @@ function record() { const S = save.stats, r = rank(), n = medals(), row = (k, v)
   logo.onclick = () => openNav(!nav2.classList.contains('open')); addEventListener('keydown', e => { if (e.code === 'Escape' && nav2.classList.contains('open')) { openNav(false); logo.focus(); } });
   nav2.querySelectorAll('button').forEach(b => b.onclick = () => { openNav(false); go(b.dataset.tab); }); }
 // ---------------------------------------------------------------- the account. Sign-in runs through the owner's Firebase project (account.js). Where it cannot be reached the game falls back to a pilot record kept on the device
+const AREA = { bridge: { x: -1500, y: 150, z: -7800, heading: -Math.PI / 2 }, peak: { x: 14250, y: 1800, z: -14500, heading: 0 } };   // places to start a free flight: low over the water toward the bridge, or six kilometres south of the highest mountain
 const GIFT = 'arctic'; let acct = null, user, acctErr = '', welcome = false, WHY = {};   // acct: null while loading, false when unavailable. user: undefined until the service has answered, null when signed out
 function onUser(u) { user = u; acctErr = ''; save.owner = !!(u && u.admin);                                   // the owner is whoever has signed in with the owner's own, verified address
   if (u && u.verified && !(save.gift ||= {})[u.uid]) { save.gift[u.uid] = 1; if (!save.owned.includes(GIFT)) { save.owned.push(GIFT); welcome = true; } }   // a new pilot's free paint
