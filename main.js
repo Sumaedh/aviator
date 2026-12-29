@@ -104,7 +104,8 @@ function opening(def) { cine = { t: 0 }; $('hud').hidden = true; $('top').hidden
   $('cineText').innerHTML = `<span class="label">${esc(S.place)}</span><h2><i>${ROMAN[n - 1]}.</i> ${esc(def.title)}</h2>${S.intro.map((p, i) => `<p style="animation-delay:${0.5 + i * 1.1}s">${esc(tell(p))}</p>`).join('')}<button class="go" id="cineGo" style="animation-delay:${0.6 + S.intro.length * 1.1}s">Begin</button><small>or press any key</small>`;
   $('cine').hidden = false; $('cine').onclick = begin; $('cineGo').focus({ preventScroll: true }); }
 function begin() { if (!cine || cine.t < 0.4) return; cine = null; mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
-addEventListener('keydown', e => { if (cine?.walk) { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); walkNext(); } else if (e.code === 'Escape' && cine.walk.replay) walkEnd(); return; }
+addEventListener('keydown', e => { if (intro) { e.preventDefault(); if (intro.again && (e.code === 'Escape' || e.code === 'Space')) introEnd(); return; }
+  if (cine?.walk) { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); walkNext(); } else if (e.code === 'Escape' && cine.walk.replay) walkEnd(); return; }
   if (cine && !e.repeat && !typing(e)) { e.preventDefault(); begin(); keys.delete(e.code); pressed.delete(e.code); tapped.delete(e.code); } });
 // The walk-round: before the first flight the wing commander walks out to the aircraft and takes the new pilot round it, station by station, the camera cutting to each. The world is held still
 // (`cine`), but the throttle is live, so the engine answers when he asks for the afterburner. Each line stays until it has been read; nothing skips it the first time (a replay ends on Esc).
@@ -141,6 +142,15 @@ function shoot(on) { photo = on ? { yaw: 2.4, pitch: 0.18, far: 1.9 } : null; $(
 addEventListener('pointermove', e => { if (photo && e.buttons) { photo.yaw -= e.movementX * 0.006; photo.pitch = clamp(photo.pitch + e.movementY * 0.005, -1.2, 1.3); } });
 addEventListener('wheel', e => { if (photo) photo.far = clamp(photo.far * (e.deltaY > 0 ? 1.1 : 0.9), 0.7, 8); }, { passive: true });
 addEventListener('keydown', e => { if (!photo) return; if (e.code === 'Escape') shoot(false); if (e.code === 'KeyS') { advance(0); const a = el('a'); a.href = view.toDataURL('image/png'); a.download = `aviator-${Date.now()}.png`; a.click(); } });
+// The opening: the first time the game is opened, the duel behind the menu plays between black bars with nothing else on screen while the story is set, line by line. It cannot be skipped
+// that once; watched again from Settings it ends on Esc or Space.
+const INTRO = [['', 'The north coast. Forty miles of rock, cold water and weather, and one airfield holding all of it.'], ['', 'For three winters the raiders have come down the strait at first light. For three winters the pilots of Kestrel Field have gone up to meet them.'],
+  ['', 'The best of those pilots are taught here, by the ones who came back. Most who start the course do not finish it.'], ['', 'At the end of it ten names go on a board in the briefing room. Those ten fly the one sortie that can end this.'], ['Aviator: Air Combat', 'Operation Northlight. Your name is not on the board yet.']];
+let intro = null;
+function prologue(again) { intro = { i: -1, t: 99, again }; document.body.classList.add('intro', 'walk'); $('capGo').textContent = ''; }
+function introStep(dt) { const I = intro; if ((I.t += dt) < 5.2) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
+  $('capWho').textContent = INTRO[I.i][0]; $('capText').textContent = INTRO[I.i][1]; $('cap').hidden = false; $('cap').classList.add('in'); void $('cap').offsetWidth; $('cap').classList.remove('in'); }
+function introEnd() { intro = null; document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (!save.seen) { save.seen = true; keep(); } }
 function toMenu() { if (cine?.walk) walkEnd(true); cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
 
 // ---------------------------------------------------------------- online: everyone flies their own aircraft and decides what their own weapons hit
@@ -311,7 +321,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 14, NEWS = ['Your first flight starts with a walk-round: Wing Commander Hale meets you at the aircraft and takes you round her, nose to nozzle, before you fly', 'Captions for everything that is said, in four sizes, with or without a backing (Settings, Display)', 'Replay the walk-round any time from Settings, Game', 'Online rooms stay open to new pilots when the link to matchmaking drops'];
+const RELEASE = 15, NEWS = ['An opening scene the first time you start the game: the duel over the bay, between black bars, while the story is set (watch it again from Settings, Game)', 'Your first flight starts with a walk-round: Wing Commander Hale meets you at the aircraft and takes you round her, nose to nozzle, before you fly', 'Captions for everything that is said, in four sizes, with or without a backing (Settings, Display)', 'Replay the walk-round any time from Settings, Game', 'Online rooms stay open to new pilots when the link to matchmaking drops'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -466,6 +476,7 @@ function prefs(page, sub, redraw, flying) {
     field('Callsign', save.name, v => { save.name = v.slice(0, 16); }, 16, 'Pilot');
     { const row = group('Your progress'); press(row, 'Save to a file', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(save)], { type: 'application/json' })); a.download = 'aviator-save.json'; a.click(); URL.revokeObjectURL(a.href); });
       press(row, 'Load from a file', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (!d || typeof d !== 'object' || typeof d.medals !== 'object') throw 0; delete d.owner; Object.assign(save, d); keep(); location.reload(); } catch { ui.status = 'That file is not an Aviator save.'; redraw(); } }; i.click(); });   // a file cannot switch owner mode on
+      if (!flying) press(row, 'Watch the opening', () => { closeSheet?.(); prologue(true); });
       if (!flying) press(row, 'Replay the walk-round', () => { save.walked = false; audio.wake(); fly(); });
       press(row, resetArmed === true ? 'Press again to erase medals, coins and paint' : 'Reset progress', () => { if (resetArmed !== true) { resetArmed = true; return redraw(); } localStorage.removeItem(SAVE); location.reload(); }); if (ui.status) note(`<b>${esc(ui.status)}</b>`); }
     if (user) { note(`Signed in as <b>${esc(user.email)}</b>${user.admin ? '. <b>Owner</b>: everything is unlocked.' : '.'}`); const row = group('Account'); press(row, 'Sign out', () => acct.out());
@@ -619,7 +630,7 @@ $('full').onclick = () => { const d = document; (d.fullscreenElement ? d.exitFul
 let topText = '', bars = false;
 function advance(dt) {
   clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= 0.3; } // the kill camera runs the world at a third speed
-  if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (mode === 'fly' && !paused && !cine) switches();
+  if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (intro) introStep(dt); if (mode === 'fly' && !paused && !cine) switches();
   const running = (mode === 'fly' && !paused && !cine) || mode === 'menu' || mode === 'result';
   if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else updateMission(mission, STEP); } acc -= STEP; } }
   if (net && mode === 'fly') netStep(dt);
@@ -667,5 +678,6 @@ if (TEST) { // test hook: no draw loop. __fly starts a level, __adv steps it (au
     __online: (host, room) => { ui.room = room; return goOnline(host).then(() => ui.status || 'ok'); }, __net: () => ({ id: net?.id, me: { kills: player.kills, deaths, alive: player.alive, hp: player.hp }, peers: [...peers.values()].map(p => ({ n: p.name, k: p.kills, d: p.deaths, ac: !!p.ac, alive: p.ac?.alive, pos: p.ac?.pos.toArray().map(Math.round) })) }),
     __pad: thumb, __cur: cur, __scheme: scheme, __player: () => player, __mission: () => mission, __jpg: () => { advance(0); return view.toDataURL('image/jpeg', 0.9); }, __face: face, __pilot: () => pilotOK, __tick: dt => { advance(dt); const c = crafts.find(k => k.ac === player); return [...c.group.quaternion.toArray(), ...player.quat.toArray()]; }, __cloud: () => window.__doc, __signin: (u, doc) => { if (doc !== undefined) window.__doc = doc; acct = { load: async () => window.__doc ?? null, put: async j => { window.__doc = j; }, out: async () => onUser(null), check: async () => onUser({ ...user, verified: true }), resend: async () => {}, reset: async () => {}, remove: async () => onUser(null), signIn: async () => { throw { code: 'auth/invalid-credential' }; } }; onUser(u); }, __gate: () => $('enlistF').dataset.state, __ready: true });
 } else requestAnimationFrame(frame);
+if (!save.seen && (!TEST || params.has('intro'))) prologue();
 window.__up = true;   // the menu is up: from here an error is a fault to log, not a page that failed to start
 view.addEventListener('webglcontextlost', e => { e.preventDefault(); window.__oops?.('The graphics driver reset. Reload to carry on: your progress is saved.'); });
