@@ -30,14 +30,14 @@ const BASES_GLSL = `const vec4 BASES[2] = vec4[](vec4(${HOME.x}.0, ${HOME.z}.0, 
 function terrainMaterial(cell, centre, hole) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   return air(m, sh => {
-    Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole }, uGround: GROUND });
+    Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole }, uGround: GROUND, uClimate: CLIMATE });
     sh.vertexShader = `attribute float skirt; uniform float uCell; uniform vec2 uCentre; varying vec3 vWp; varying vec3 vWn;\n${TERRAIN_GLSL}\n` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `
         vec2 wxz = position.xz * uCell + uCentre; float e = uCell * 0.6, hC = terrainH(wxz);
         vec3 objectNormal = normalize(vec3(terrainH(wxz - vec2(e, 0.0)) - terrainH(wxz + vec2(e, 0.0)), 2.0 * e, terrainH(wxz - vec2(0.0, e)) - terrainH(wxz + vec2(0.0, e))));
         vWn = objectNormal;`)
       .replace('#include <begin_vertex>', `vec3 transformed = vec3(wxz.x, (hC < 0.0 ? hC * 2.0 - 1.0 : hC) - skirt * uCell * 4.0, wxz.y); vWp = vec3(wxz.x, hC, wxz.y);`);
-    sh.fragmentShader = `uniform vec4 uHole; uniform highp sampler2DArray uGround; varying vec3 vWp; varying vec3 vWn;\n${TERRAIN_GLSL}\n${BASES_GLSL}
+    sh.fragmentShader = `uniform vec4 uHole; uniform vec2 uClimate; uniform highp sampler2DArray uGround; varying vec3 vWp; varying vec3 vWn;\n${TERRAIN_GLSL}\n${BASES_GLSL}
       // A photograph of the ground (layer L of the sheet) at three sizes, each far larger than life: this land is seen from a cockpit, and true-size grain would blur away.
       // One tile every 60 m close to the ground, every 420 m from a few hundred metres up, every 2.6 km from high up.
       // The result is a detail layer around 1 that multiplies the terrain's own colours. Explicit gradients, because it is called inside branches.
@@ -57,17 +57,18 @@ function terrainMaterial(cell, centre, hole) {
         // Ground cover: lush where it is wet and low, dry and brown toward the heights, never one flat green.
         vec3 grass = mix(vec3(0.2, 0.17, 0.07), vec3(0.07, 0.12, 0.034), smoothstep(0.36, 0.6, moist));
         grass = mix(grass, vec3(0.135, 0.112, 0.066), smoothstep(420.0, 1150.0, h + dA.x * 220.0)) * (0.86 + 0.28 * nFine);
-        vec3 forest = vec3(0.022, 0.052, 0.022) * (0.6 + 0.8 * dB.x);
-        vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
+        grass = mix(grass, vec3(0.3, 0.235, 0.14) * (0.8 + 0.4 * nFine), uClimate.y * 0.92);                                                               // uClimate: x winter, y desert. The land keeps its shape; its cover changes
+        vec3 forest = mix(vec3(0.022, 0.052, 0.022), vec3(0.075, 0.08, 0.04), uClimate.y) * (0.6 + 0.8 * dB.x);
+        vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
         vec3 sand = vec3(0.55, 0.49, 0.36) * (0.85 + 0.3 * nFine);
-        float trees = smoothstep(0.42, 0.58, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h);
+        float trees = smoothstep(0.42, 0.58, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y);
         float lush = smoothstep(0.36, 0.6, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
-        if (trees < 0.99) { if (lush > 0.01) turf = gnd(vWp.xz, dpx.xz, dpy.xz, 0.0, kN, kF); if (lush < 0.99) turf = mix(gnd(vWp.xz, dpx.xz, dpy.xz, 1.0, kN, kF), turf, lush); grass *= turf; }
+        if (trees < 0.99) { if (lush > 0.01) turf = gnd(vWp.xz, dpx.xz, dpy.xz, 0.0, kN, kF); if (lush < 0.99) turf = mix(gnd(vWp.xz, dpx.xz, dpy.xz, 1.0, kN, kF), turf, lush); if (uClimate.y > 0.5) turf = gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF); grass *= turf; }
         if (trees > 0.01) forest *= gnd(vWp.xz, dpx.xz, dpy.xz, 6.0, kN, kF);                                                             // tree crowns from above
         if (h < 12.0) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
         vec3 col = mix(grass, forest, trees);
         // Farmland on the low, level ground: fields of pasture, stubble, plough and crop, with hedges between them.
-        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees);
+        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y);
         if (farm > 0.01) { vec2 fp = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z) / vec2(150.0, 95.0) + vec2(nBig, moist) * 3.0, fi = floor(fp), ff = fract(fp);
           float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0);
           vec3 crop = fr < 0.3 ? vec3(0.08, 0.135, 0.04) : fr < 0.55 ? vec3(0.23, 0.2, 0.085) : fr < 0.75 ? vec3(0.125, 0.092, 0.058) : vec3(0.055, 0.105, 0.042);
@@ -83,8 +84,9 @@ function terrainMaterial(cell, centre, hole) {
           if (wall > 0.01) rt = mix(rt, mix(gnd(vWp.xy * 1.6, dpx.xy * 1.6, dpy.xy * 1.6, 2.0, kN, kF), gnd(vWp.zy * 1.6, dpx.zy * 1.6, dpy.zy * 1.6, 2.0, kN, kF), an.x / (an.x + an.z + 0.001)), wall);
           rock *= rt; }
         col = mix(col, rock, cliff);
-        float snowLine = 1650.0 + nBig * 500.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6, 0.36, slope);
-        if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.55), snow);
+        float snowLine = mix(1650.0 + nBig * 500.0, -260.0, uClimate.x) + uClimate.y * 5000.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6, 0.36, slope) * (1.0 - 0.55 * trees * uClimate.x) * mix(1.0, smoothstep(1.0, 5.0, h), uClimate.x);   // winter: snow down to the shore, thinner under the trees
+        snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x);                                                              // winter: wind-blown ground shows through the thin places
+        if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.8 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.55), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
         float rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
@@ -310,7 +312,7 @@ function createTrees(scene) {
     return out.map(o => new Float32Array(o));
   }
   let centre = '', dirty = false;
-  return { update(p, agl) {
+  return { show(fir, oak) { meshes[0].visible = fir; meshes[1].visible = oak; }, update(p, agl) {
     if (agl > 3200) { meshes[0].count = meshes[1].count = 0; centre = ''; return; }
     const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL), key = cx + ',' + cz;
     if (key !== centre) { centre = key; queue.length = 0; for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) if (i * i + j * j <= R * R && !cells.has((cx + i) + ',' + (cz + j))) queue.push([cx + i, cz + j, i * i + j * j]); queue.sort((a, b) => b[2] - a[2]); dirty = true;
@@ -323,10 +325,12 @@ function createTrees(scene) {
   } };
 }
 
+const CLIMATE = { value: new THREE.Vector2() }; export const CLIMATES = { temperate: [0, 0], winter: [1, 0], desert: [0, 1] };
 export function createWorld(scene) {
   const terrain = createTerrain(scene), sea = createSea(scene), trees = createTrees(scene), town = buildTown();
   scene.add(buildBase(HOME), buildBase(ENEMY_BASE), buildCarrier(), buildBridge(), town);
   const lamp = town.getObjectByName('lamp');
-  return { update(camPos, agl, clock) { terrain.update(camPos); sea.update(camPos); trees.update(camPos, agl); lamp.visible = Math.sin(clock * 1.6) > 0.55; } };
+  return { update(camPos, agl, clock) { terrain.update(camPos); sea.update(camPos); trees.update(camPos, agl); lamp.visible = Math.sin(clock * 1.6) > 0.55; },
+    climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.set(c[0], c[1]); trees.show(!c[1], !c[0] && !c[1]); } };   // winter keeps the spruce and loses the leaf trees; the desert has neither
 }
 export { MATS, box, cyl };

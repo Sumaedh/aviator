@@ -277,7 +277,7 @@ export function createStage(canvas) {
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (storm && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300);
     reflect(); composer.render();
-    if (dt > 0.03) slow += dt; else slow = Math.max(0, slow - dt * 0.5);
+    if (dt > 0.021) slow += dt; else slow = Math.max(0, slow - dt * 0.5);   // Auto quality steps down while frames run under about 48 a second: a flight at 30 feels heavy whatever the physics does
     if (slow > 3 && quality > 0 && !stage.lockQuality) { quality--; slow = 0; resize(); }
   }
   const stage = { renderer, scene, camera, sun, lens, cloudU, pit, render, setTime, resize, get time() { return time; }, get quality() { return quality; }, set quality(q) { quality = q; resize(); }, lockQuality: false };
