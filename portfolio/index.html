@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sumaedh robotics portfolio</title>
+<meta name="claude:search" content="Portfolio site for Sumaedh, a student roboticist and programmer. The page sits inside a live 3D scene of a robot field: scrolling flies the camera along the robot's autonomous paths, up into the sky for the Aviator flight game, and past a number guessing app, skills and contact. Dark, elegant look in ink, ivory and brass with serif type.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2730%27 fill=%27%230a0c11%27 stroke=%27%23c8a15a%27 stroke-width=%272%27/%3E%3Ctext x=%2732%27 y=%2742%27 text-anchor=%27middle%27 font-family=%27Georgia,serif%27 font-style=%27italic%27 font-size=%2728%27 fill=%27%23efe8d8%27%3ESK%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..500;1,6..96,400..500&family=IBM+Plex+Mono:wght@400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* One world: a precision instrument at night. A live 3D field sits behind every chapter; type is engraved ivory with brass. */
+  --ink:#0a0c11; --ink2:#11141b; --ivory:#efe8d8; --mute:rgba(239,232,216,.64); --hair:rgba(239,232,216,.15);
+  --brass:#c8a15a; --ember:#e0705a; --frost:#8fb0f0; --paper:#f2ecdf; --pink:#15171d;
+  --display:"Bodoni Moda","Didot","Bodoni 72",Georgia,serif;
+  --body:"Jost","Avenir Next","Century Gothic",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  --bar:60px; --gut:clamp(20px,5vw,72px);
+  color-scheme:dark;
+}
+*{box-sizing:border-box} html{scroll-behavior:smooth;scroll-padding-top:var(--bar)}
+body{margin:0;background:var(--ink);color:var(--ivory);font:300 18px/1.65 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+h1,h2,h3{font-family:var(--display);font-weight:400;line-height:1.02;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1 em,h2 em,h3 em{font-style:italic;color:var(--brass)}
+p{margin:0} a{color:inherit} svg,canvas{max-width:100%}
+.sc{font:400 11.5px/1.4 var(--body);letter-spacing:.3em;text-transform:uppercase}
+:focus-visible{outline:1px solid var(--brass);outline-offset:4px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<style>
+#gl{position:fixed;inset:0;width:100%;height:100vh;height:100lvh;z-index:0;display:block}
+.veil{position:fixed;inset:0;z-index:1;background:var(--ink);opacity:.15;pointer-events:none}
+.grain{position:fixed;inset:-50%;z-index:90;pointer-events:none;opacity:.075;mix-blend-mode:overlay;background-size:170px 170px;animation:grain 1.1s steps(6) infinite}
+@keyframes grain{0%{transform:translate(0,0)}20%{transform:translate(-4%,3%)}40%{transform:translate(3%,-5%)}60%{transform:translate(-2%,-3%)}80%{transform:translate(5%,2%)}100%{transform:translate(0,0)}}
+main{position:relative;z-index:2}
+.pgbar{position:fixed;left:0;right:0;top:0;height:2px;z-index:75;background:var(--brass);transform:scaleX(0);transform-origin:0 50%;pointer-events:none}
+.top{position:fixed;inset:0 0 auto 0;height:var(--bar);z-index:70;display:flex;align-items:center;justify-content:space-between;padding:0 var(--gut);pointer-events:none}
+.top>*{pointer-events:auto}
+.logo{width:46px;height:46px;border:1px solid var(--brass);border-radius:50%;background:rgba(10,12,17,.6);color:var(--ivory);font:italic 400 18px/1 var(--display);cursor:pointer;display:grid;place-items:center;transition:transform .5s cubic-bezier(.2,.7,.2,1),background .3s,color .3s;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.logo:hover,.logo[aria-expanded="true"]{background:var(--brass);color:var(--ink);transform:rotate(-10deg)}
+.logo span{grid-area:1/1;transition:opacity .25s,filter .25s,transform .25s}
+.logo .b{opacity:0;filter:blur(6px);transform:scale(.6);font:400 26px/1 var(--body)}
+.logo[aria-expanded="true"] .a{opacity:0;filter:blur(6px);transform:scale(.6)}
+.logo[aria-expanded="true"] .b{opacity:1;filter:none;transform:rotate(10deg)}
+.mail{font:400 11.5px/1 var(--body);letter-spacing:.3em;text-transform:uppercase;text-decoration:underline;text-decoration-color:var(--brass);text-decoration-thickness:1px;text-underline-offset:8px;padding:17px 4px}
+.mail:hover{color:var(--brass)}
+.tl{display:flex;align-items:center;gap:6px}
+.mlab{display:none;background:none;border:0;color:var(--ivory);cursor:pointer;padding:17px 8px}
+.mlab:hover{color:var(--brass)}
+@media (min-width:820px){.mlab{display:block}main .chap{padding-left:calc(var(--gut) + 140px)}}
+.btn:active,.addr button:active,.logo:active,.mail:active{transform:scale(.97);transition:transform .1s ease-out}
+.lnk:active,.menu a:active,.txt a:active,.addr a:active{opacity:.55}
+@keyframes pulse{0%{transform:scale(1,1)}30%{transform:scale(1.07,.92)}62%{transform:scale(.97,1.04)}100%{transform:scale(1,1)}}
+.addr button.ok{animation:pulse .5s ease-out;background-size:100% 100%;color:var(--ink)}
+.addr button{display:inline-flex;align-items:center}
+#copyT{display:inline-block;transition:filter .16s,opacity .16s}
+#copyT.sw{filter:blur(5px);opacity:0}
+.ck{width:0;height:16px;margin-left:0;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:width .3s,margin .3s;overflow:visible;flex:none}
+.ck circle{stroke-dasharray:51;stroke-dashoffset:51;transition:stroke-dashoffset .45s ease-out}
+.ck path{stroke-dasharray:13;stroke-dashoffset:13;transition:stroke-dashoffset .3s .32s ease-out}
+.ok .ck{width:16px;margin-left:12px}.ok .ck circle,.ok .ck path{stroke-dashoffset:0}
+.menu{position:fixed;inset:0;z-index:60;background:var(--ink);clip-path:circle(0 at calc(var(--gut) + 23px) 30px);transition:clip-path .6s cubic-bezier(.6,0,.2,1);display:flex;flex-direction:column;justify-content:center;padding:var(--bar) var(--gut) 32px;visibility:hidden}
+.menu.open{clip-path:circle(150vmax at calc(var(--gut) + 23px) 30px);visibility:visible}
+.menu ol{list-style:none;margin:0;padding:0;counter-reset:m}
+.menu li{counter-increment:m;overflow:hidden}
+.menu a{display:flex;align-items:baseline;gap:22px;padding:.12em 0;text-decoration:none;font:400 clamp(38px,7.4vw,92px)/1.1 var(--display);transform:translateY(105%);transition:transform .55s cubic-bezier(.2,.7,.2,1),color .2s,padding .3s}
+.menu a::before{content:counter(m,upper-roman) ".";font:italic 400 15px var(--display);color:var(--brass);min-width:34px}
+.menu.open a{transform:none}
+.menu li:nth-child(2) a{transition-delay:.05s}.menu li:nth-child(3) a{transition-delay:.1s}.menu li:nth-child(4) a{transition-delay:.15s}.menu li:nth-child(5) a{transition-delay:.2s}.menu li:nth-child(6) a{transition-delay:.25s}
+.menu a:hover{color:var(--brass);font-style:italic;padding-left:14px}
+.menu .sc{margin-top:30px;color:var(--mute)}
+.chap{position:sticky;top:0;z-index:40;height:var(--bar);display:flex;align-items:center;gap:16px;padding:0 calc(var(--gut) + 96px) 0 calc(var(--gut) + 62px);white-space:nowrap;background:rgba(10,12,17,.58);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(14px) saturate(160%);color:rgba(239,232,216,.84)}
+.chap::after{content:"";position:absolute;left:0;right:0;top:100%;height:16px;background:linear-gradient(rgba(10,12,17,.5),transparent);pointer-events:none}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){.chap,.logo{background:var(--ink);-webkit-backdrop-filter:none;backdrop-filter:none}.chap{border-bottom:1px solid var(--ivory)}}
+.chap i{font:italic 400 17px var(--display);color:var(--brass);flex:none;letter-spacing:0}
+.chap span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.chap span:last-child{margin-left:auto;display:none}
+@media (min-width:820px){.chap span:last-child{display:block}}
+@media (max-width:819px){.chap{padding-right:calc(var(--gut) + 104px);letter-spacing:.22em}.mail{letter-spacing:.22em}}
+.rise .l{display:block;overflow:hidden;padding-bottom:.14em;margin-bottom:-.14em}
+.rise .l>span{display:block}
+.rise.play .l>span{animation:rise 1.2s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i,0)*.11s)}
+@keyframes rise{from{transform:translateY(112%)}to{transform:none}}
+.wrap{max-width:1280px;margin:0 auto;padding:0 var(--gut)}
+.peek{position:fixed;z-index:80;left:0;top:0;width:270px;pointer-events:none;opacity:0;transform:translate(-999px,-999px);transition:opacity .25s;background:var(--paper);color:var(--pink);box-shadow:0 30px 70px -20px rgba(0,0,0,.85)}
+.peek.on{opacity:1}
+.peek svg{display:block;width:100%;background:var(--ink);color:var(--ivory)}
+.peek div{padding:14px 16px 16px}
+.peek strong{display:block;font:italic 400 26px/1 var(--display)}
+.peek p{font-size:14px;line-height:1.5;margin-top:8px}
+.peek .sc{font-size:9.5px;color:#7a6a45;display:block;margin-bottom:8px}
+.txt a[data-peek]{text-decoration:underline;text-decoration-color:var(--brass);text-decoration-thickness:1px;text-underline-offset:5px;color:var(--ivory)}
+</style>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="veil" id="veil" aria-hidden="true"></div>
+<div class="grain" id="grain" aria-hidden="true"></div>
+<div class="pgbar" id="pgbar" aria-hidden="true"></div>
+<header class="top">
+  <div class="tl"><button class="logo" id="logo" aria-expanded="false" aria-controls="menu" aria-label="Open menu"><span class="a">SK</span><span class="b" aria-hidden="true">&times;</span></button><button class="mlab sc" id="mlab" type="button" tabindex="-1" aria-hidden="true">Menu</button></div>
+  <a class="mail" href="#contact">Email me</a>
+</header>
+<nav class="menu" id="menu" aria-label="Site">
+  <ol>
+    <li><a href="#autos" data-peek="robot">Robot autos</a></li>
+    <li><a href="#aviator" data-peek="aviator">Aviator</a></li>
+    <li><a href="#app" data-peek="app">Guessing game</a></li>
+    <li><a href="#skills">Skills</a></li>
+    <li><a href="#about">About</a></li>
+    <li><a href="#contact">Contact</a></li>
+  </ol>
+  <p class="sc">Sumaedh &middot; Robotics and code</p>
+</nav>
+<div class="peek" id="peek" aria-hidden="true"><svg viewBox="0 0 270 140" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"></svg><div><span class="sc"></span><strong></strong><p></p></div></div>
+
+<main>
+<style>
+.hero{position:relative;min-height:100vh;min-height:100svh;display:flex;align-items:center;padding:calc(var(--bar) + 4vh) 0 12vh}
+.hero h1{font-size:clamp(44px,7.3vw,118px);letter-spacing:-.022em;margin-top:26px;max-width:11.5em}
+.hero .sub{max-width:30em;margin-top:30px;color:var(--mute);font-size:clamp(17px,1.5vw,21px)}
+.cta{display:flex;flex-wrap:wrap;align-items:center;gap:14px 34px;margin-top:40px}
+.btn{display:inline-flex;align-items:center;gap:14px;text-decoration:none;font:400 11.5px/1 var(--body);letter-spacing:.3em;text-transform:uppercase;padding:19px 28px;border:1px solid var(--brass);border-radius:999px;background:linear-gradient(var(--brass),var(--brass)) no-repeat left/0% 100%;transition:background-size .55s cubic-bezier(.2,.7,.2,1),color .35s}
+.btn:hover{background-size:100% 100%;color:var(--ink)}
+@property --ang{syntax:"<angle>";inherits:false;initial-value:0deg}
+.btn{position:relative}
+.btn::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:conic-gradient(from var(--ang),transparent 0 64%,#fff1cf 79%,transparent 93%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:edge 3.4s linear infinite;pointer-events:none}
+@keyframes edge{to{--ang:360deg}}
+.lnk{font:400 11.5px/1 var(--body);letter-spacing:.3em;text-transform:uppercase;text-decoration:none;padding:8px 0;border-bottom:1px solid var(--hair)}
+.lnk:hover{border-color:var(--brass);color:var(--brass)}
+.hint{position:absolute;right:var(--gut);bottom:5vh;width:118px;height:118px;color:var(--mute)}
+@media (min-width:820px){.hint{right:auto;left:calc(50% - 59px)}}
+.hint svg{width:100%;height:100%;animation:spin 26s linear infinite}
+.hint::after{content:"";position:absolute;left:50%;top:34%;width:1px;height:32%;background:linear-gradient(var(--brass),transparent)}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (max-width:819px){.hero{align-items:flex-start;padding-bottom:38vh}.hint{width:92px;height:92px;bottom:3vh}}
+</style>
+<section class="hero" id="top">
+  <div class="wrap" style="width:100%">
+    <p class="sc" style="color:var(--brass)">Student roboticist and programmer</p>
+    <h1 class="rise play">
+      <span class="l" style="--i:0"><span>Building competition</span></span>
+      <span class="l" style="--i:1"><span><em>robots</em> and the code</span></span>
+      <span class="l" style="--i:2"><span>that <em>drives</em> them</span></span>
+    </h1>
+    <p class="sub">I write autonomous routines for my competition robot and build games and apps in code.</p>
+    <div class="cta">
+      <a class="btn" href="#autos">See the robot autos <span aria-hidden="true">&rarr;</span></a>
+      <a class="lnk" href="#contact">Email me</a>
+    </div>
+  </div>
+  <div class="hint" aria-hidden="true"><svg viewBox="0 0 120 120"><path id="hintP" d="M60 60m-48 0a48 48 0 1 1 96 0a48 48 0 1 1-96 0" fill="none"/><text fill="currentColor" font-family="Jost,sans-serif" font-size="9.5" letter-spacing="4.1"><textPath href="#hintP">SCROLL TO RUN THE AUTONOMOUS &#183; </textPath></text></svg></div>
+</section>
+
+<style>
+.run{position:relative;height:460vh;height:460svh}
+.run .pin{position:sticky;top:0;height:100vh;height:100svh;margin-top:calc(var(--bar)*-1);display:flex;align-items:flex-end;justify-content:flex-end;padding:calc(var(--bar) + 16px) var(--gut) 5vh;pointer-events:none}
+.hud{width:min(100%,430px);pointer-events:auto}
+@media (max-width:819px){.run .pin{padding:0}.hud{width:100%;padding:90px var(--gut) 26px;background:linear-gradient(transparent,rgba(10,12,17,.86) 34%)}}
+@media (min-width:820px){.run .pin{align-items:center}}
+.inst{display:flex;align-items:center;gap:22px}
+.dial{width:92px;height:92px;flex:none;color:var(--ivory)}
+.dial #needle{transform-origin:50px 50px;transition:transform .12s linear}
+.read{display:grid;grid-template-columns:repeat(3,auto);gap:4px 26px}
+.read dt{font:400 9.5px var(--body);letter-spacing:.3em;color:var(--mute)}
+.read dd{margin:0;font:400 26px/1.1 var(--display);font-variant-numeric:tabular-nums lining-nums}
+@media (max-width:819px){.dial{width:70px;height:70px}.inst{gap:16px}.read{gap:4px 18px}.read dd{font-size:21px}}
+.read dd small{font:400 11px var(--body);letter-spacing:.12em;color:var(--mute);margin-left:3px}
+.prog{height:1px;background:var(--hair);margin-top:22px}.prog i{display:block;height:1px;width:0;background:var(--brass);box-shadow:0 0 12px var(--brass)}
+.caps{position:relative;min-height:232px;margin-top:22px}
+.cap{position:absolute;inset:0;opacity:0;transform:translateY(18px);transition:opacity .35s,transform .35s cubic-bezier(.2,.7,.2,1)}
+.cap.on{opacity:1;transform:none}
+.cap b{font:italic 400 16px var(--display);color:var(--brass)}
+.cap h3{font-size:clamp(34px,4.2vw,54px);margin-top:4px}.cap p{margin-top:12px;color:var(--mute);font-size:17px;max-width:27em}
+.note{font:400 10.5px var(--mono);letter-spacing:.04em;color:var(--mute);margin-top:10px}
+@media (prefers-reduced-motion:reduce){.run{height:auto}.run .pin{position:static;height:auto;margin-top:0;padding:120px var(--gut) 60px}.caps{min-height:0;display:grid;gap:26px}.cap{position:static;opacity:1;transform:none}}
+</style>
+<section id="autos" aria-label="Autonomous routines">
+  <div class="chap sc"><i>I.</i><span>Robot autos</span><span>Scroll to run the auto</span></div>
+  <div class="run" id="run">
+    <div class="pin">
+      <div class="hud">
+        <div class="inst">
+          <svg class="dial" viewBox="0 0 100 100" fill="none" stroke="currentColor" role="img" aria-label="Heading dial"><circle cx="50" cy="50" r="46" stroke-width=".6" opacity=".5"/><circle cx="50" cy="50" r="38" stroke-width=".4" opacity=".35"/><g stroke-width=".8" opacity=".8"><path d="M50 4v7M96 50h-7M50 96v-7M4 50h7"/></g><g stroke-width=".4" opacity=".6"><path d="M73 10.2l-2 3.5M89.8 27l-3.5 2M89.8 73l-3.5-2M73 89.8l-2-3.5M27 89.8l2-3.5M10.2 73l3.5-2M10.2 27l3.5 2M27 10.2l2 3.5"/></g><g id="needle"><path d="M50 50L84 50" stroke="#c8a15a" stroke-width="1.4"/><path d="M50 50L32 50" stroke-width=".6" opacity=".6"/><circle cx="50" cy="50" r="2.4" fill="#c8a15a" stroke="none"/></g></svg>
+          <dl class="read"><div><dt>ROUTE</dt><dd id="tr" style="font-style:italic">Close</dd></div><div><dt>X</dt><dd><span id="tx">132.0</span><small>in</small></dd></div><div><dt>Y</dt><dd><span id="ty">60.0</span><small>in</small></dd></div></dl>
+        </div>
+        <div class="prog"><i id="pg"></i></div>
+        <div class="caps" id="caps">
+          <div class="cap on"><b>i.</b><h3>Close start</h3><p>One of two leave/park autos for our BIOBUZZ robot. The team angles the robot toward its park zone by hand at the start.</p></div>
+          <div class="cap"><b>ii.</b><h3>Far start</h3><p>The second leave/park routine, for the far starting spot. The autos are built for the Red and Blue alliances.</p></div>
+          <div class="cap"><b>iii.</b><h3>The odometry pod broke</h3><p>So the autos drove on motor encoders instead. Earlier versions had four autos, one for each start position, and at Meet 1 they shot and then parked.</p></div>
+          <div class="cap"><b>iv.</b><h3>What I&rsquo;m doing now</h3><p>Writing the paths with Pedro Pathing&rsquo;s Java Paths class, checking them in the Pedro Pathing Visualizer, and testing two encoders on the fore bar in TeleOp.</p></div>
+        </div>
+        <p class="note">The scene illustrates a leave/park path. It is not match data.</p>
+      </div>
+    </div>
+  </div>
+
+<style>
+.detail{padding:16vh 0 18vh}
+.detail .wrap{display:grid;gap:44px}
+@media (min-width:900px){.detail .wrap{grid-template-columns:.95fr 1.05fr;gap:90px;align-items:start}.stick{position:sticky;top:calc(var(--bar) + 8vh)}}
+.detail h2,.app h2,.skills h2,.about h2{font-size:clamp(40px,5.4vw,80px)}
+.tags{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:28px;padding:0;list-style:none}
+.tags li{font:400 10.5px var(--body);letter-spacing:.3em;text-transform:uppercase;color:var(--mute)}
+.blk{border-top:1px solid var(--hair);padding:30px 0 34px}
+.blk h3{font:400 10.5px var(--body);letter-spacing:.3em;color:var(--brass);margin-bottom:16px}
+.blk p,.blk li{color:var(--mute)} .blk ol{margin:0;padding:0;list-style:none;counter-reset:s;display:grid;gap:12px}
+.blk ol li{counter-increment:s;display:grid;grid-template-columns:38px 1fr}
+.blk ol li::before{content:counter(s,lower-roman) ".";font:italic 400 16px var(--display);color:var(--brass)}
+.gear{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px;font:400 clamp(32px,4.2vw,56px)/1.05 var(--display);color:var(--ivory)}
+.gear small{font:400 9.5px var(--body);letter-spacing:.3em;color:var(--mute);display:block;margin-top:8px}
+.gear i{color:var(--brass)}
+.gear{font-variant-numeric:lining-nums tabular-nums}
+.odo.on{display:inline-flex;overflow:hidden;height:1.05em;vertical-align:bottom}
+.odo .od{display:block;height:1.05em}
+.odo .od>span{display:block;transition:transform 1.5s cubic-bezier(.2,.7,.2,1)}
+.odo .od b{display:block;height:1.05em;font-weight:400}
+.slot{border:1px dashed rgba(239,232,216,.32);padding:16px 18px;color:var(--mute);font:italic 400 17px var(--display)}
+</style>
+  <div class="detail">
+    <div class="wrap">
+      <div class="stick">
+        <p class="sc" style="color:var(--brass)">Robotics &middot; Team project</p>
+        <h2 class="rise" style="margin-top:18px"><span class="l" style="--i:0"><span>Autonomous routines</span></span><span class="l" style="--i:1"><span>for our <em>competition</em></span></span><span class="l" style="--i:2"><span>robot</span></span></h2>
+        <ul class="tags"><li>Java</li><li>Pedro Pathing</li><li>Encoders</li><li>Autonomous</li></ul>
+      </div>
+      <div>
+        <div class="blk"><h3>THE CHALLENGE</h3><p>The team angles the robot toward its park zone by hand at the start. The autos need to work from close and far starts, with routines for the Red and Blue alliances.</p></div>
+        <div class="blk"><h3>HOW I BUILD THEM</h3><p style="margin-bottom:20px">I build the routines in Java. I&rsquo;m now writing the paths with Pedro Pathing&rsquo;s Java Paths class and checking them in the Pedro Pathing Visualizer.</p>
+          <ol><li>Built two autos: one for the Red alliance and one for the Blue alliance.</li><li>Earlier versions had four autos, one for each start position.</li><li>At Meet 1, the autos shot and then parked.</li><li>When the odometry pod broke, the autos drove on motor encoders instead.</li><li>Testing two encoders on the fore bar in TeleOp.</li></ol></div>
+        <div class="blk"><h3>DRIVETRAIN</h3>
+          <div class="gear"><span>6000 rpm<small>MOTOR</small></span><i>&divide;</i><span>12 : 1<small>RATIO</small></span><i>=</i><span><em>about</em> <span class="odo" id="odo">500</span> rpm<small>AT THE WHEELS</small></span></div>
+          <p style="margin-top:18px">Classic goBILDA drivetrain, chained to the motor.</p></div>
+        <div class="blk"><h3>THE GAME</h3><p>This season&rsquo;s game is BIOBUZZ, played with hives, flowers, gardens and pollen. On our team, &ldquo;mid pollen&rdquo; means the pollen in the alliance-wall flower.</p></div>
+        <div class="blk"><h3>ENCODERS OR ODOMETRY</h3><p>Motor encoders count how far the wheels have turned, so any wheel slip becomes an error in where the robot thinks it is. An odometry pod rolls on the floor and measures the robot&rsquo;s real movement. Ours broke, which is why the first autos drove on encoders.</p></div>
+        <div class="blk"><h3>RESULTS</h3><div class="slot">Add: how the autos did at meets, and a photo or video of the robot</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.avi{position:relative;height:340vh;height:340svh}
+.avi .pin{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;margin-top:calc(var(--bar)*-1)}
+.sky{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:0 var(--gut) 9vh}
+.sky h2{font-size:clamp(84px,19vw,300px);font-style:italic;line-height:.84;letter-spacing:-.03em;margin-left:-.04em}
+.sky p{max-width:26em;margin-top:22px;color:var(--mute)}
+.paper{position:absolute;inset:var(--bar) 0 0 0;background:var(--paper);color:var(--pink);display:grid;align-items:center;padding:20px var(--gut) 24px;clip-path:circle(var(--r,150vmax) at 50% 42%)}
+.paper .in{max-width:1280px;margin:0 auto;width:100%;display:grid;gap:26px}
+@media (min-width:900px){.paper .in{grid-template-columns:1fr 1fr;gap:80px;align-items:center}}
+.paper h3{font-size:clamp(44px,6.4vw,96px)}.paper h3 em{color:#8a6a2c}
+.paper p{max-width:26em;margin-top:18px}.paper .sc{color:#8a6a2c}
+.paper ul{margin:0;padding:0;list-style:none;border-top:1px solid var(--pink)}
+.paper li{padding:15px 0;border-bottom:1px solid rgba(21,23,29,.18);display:grid;grid-template-columns:96px 1fr;gap:10px;font-size:17px}
+.paper li b{font:400 9.5px var(--body);letter-spacing:.3em;padding-top:8px;color:#8a6a2c}
+@media (prefers-reduced-motion:reduce){.avi{height:auto}.avi .pin{position:static;height:auto;margin-top:0}.sky{position:static;padding-block:140px 60px}.paper{position:static;clip-path:none;padding-block:80px}}
+</style>
+<section id="aviator" aria-label="Aviator">
+  <div class="chap sc"><i>II.</i><span>Aviator</span><span>Game development &middot; Playable now</span></div>
+  <div class="avi" id="avi">
+    <div class="pin">
+      <div class="sky" id="sky">
+        <p class="sc" style="color:var(--brass);margin:0">Game development &middot; Playable now</p>
+        <h2>Aviator</h2>
+        <p>A browser flight combat game I&rsquo;m building. It is live. Keep scrolling.</p>
+      </div>
+      <div class="paper" id="paper">
+        <div class="in">
+          <div>
+            <p class="sc">A browser flight combat game</p>
+            <h3 style="margin-top:14px">Jets and <em>propeller</em> fighters, in one sky</h3>
+            <p>Aviator is a flight combat game that runs in a browser tab. It is free, and there is nothing to download.</p>
+          </div>
+          <ul>
+            <li><b>FLY</b><span>Four original fighters: two supersonic jets and two propeller fighters.</span></li>
+            <li><b>FIGHT</b><span>35 levels in five events, with bronze, silver and gold medals.</span></li>
+            <li><b>LAND</b><span>A runway and an aircraft carrier: catapult launches and wire landings.</span></li>
+            <li><b>ONLINE</b><span>Dogfights with friends through a room code.</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<style>
+.shot{margin:0;border:1px solid var(--hair);background:var(--ink2)}
+.shot img{display:block;width:100%;height:auto}
+.shot figcaption{font:400 10.5px var(--mono);letter-spacing:.04em;color:var(--mute);padding:10px 14px}
+.shots{display:grid;gap:14px} @media (min-width:620px){.shots{grid-template-columns:1fr 1fr}}
+.blk .shot{margin-top:24px}.blk .tags{margin-top:20px}
+#aviD .wrap>*{min-width:0}.scrollx{overflow-x:auto}
+.fleet{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums lining-nums}
+.fleet th,.fleet td{text-align:right;padding:14px 0 14px 10px;border-bottom:1px solid var(--hair);font:400 clamp(19px,2vw,24px) var(--display);color:var(--ivory)}
+.fleet th:first-child{text-align:left;padding-left:0}
+.fleet thead th{font:400 9.5px/1.5 var(--body);letter-spacing:.24em;text-transform:uppercase;color:var(--mute);vertical-align:bottom}
+.fleet tbody th{font-size:clamp(22px,2.5vw,30px);line-height:1.1;font-weight:400}
+.fleet tbody th small{display:block;font:400 9.5px var(--body);letter-spacing:.24em;text-transform:uppercase;color:var(--mute);margin-top:7px}
+</style>
+  <div class="detail" id="aviD">
+    <div class="wrap">
+      <div class="stick">
+        <p class="sc" style="color:var(--brass)">Game development &middot; Playable now</p>
+        <h2 class="rise" style="margin-top:18px"><span class="l" style="--i:0"><span>Four fighters,</span></span><span class="l" style="--i:1"><span><em>thirty-five</em> levels,</span></span><span class="l" style="--i:2"><span>one browser tab</span></span></h2>
+        <ul class="tags"><li>JavaScript</li><li>three.js</li><li>WebGL</li><li>Flight physics</li><li>WebRTC</li></ul>
+        <p style="margin-top:38px"><a class="btn" href="https://sumaedh.github.io/aviator/">Play Aviator <span aria-hidden="true">&rarr;</span></a></p>
+      </div>
+      <div>
+        <div class="blk"><h3>THE GAME</h3><p>You fly a fighter from a chase view or from the cockpit: take off, fight, and bring it home. It opens in a browser tab, saves your medals on your device, and asks for no account.</p>
+          <figure class="shot"><img src="aviator/carrier.jpg" width="1280" height="720" loading="lazy" alt="A twin-engine jet fighter on an aircraft carrier's catapult at golden hour, seen from behind, with islands on the horizon."><figcaption>On the catapult at golden hour. Screenshot from the game.</figcaption></figure></div>
+        <div class="blk"><h3>FIVE EVENTS, SEVEN LEVELS EACH</h3>
+          <ol><li>Flight School. Seven drills: everything you need before anyone shoots back.</li><li>Dogfight. Air-to-air, from one beginner to their best pilot.</li><li>Strike. Trucks, fuel, radar and ships, and the flak that guards them.</li><li>Intercept. Bombers are coming, and they must not arrive.</li><li>Air Race. Gates, a stopwatch and nothing else.</li></ol>
+          <p style="margin-top:20px">Every level has bronze, silver and gold medals. Medals pay coins, and coins buy paint in the hangar.</p></div>
+        <div class="blk"><h3>THE AIRCRAFT</h3>
+          <div class="scrollx"><table class="fleet">
+            <thead><tr><th scope="col">Aircraft</th><th scope="col">Top speed<br>knots</th><th scope="col">Turn<br>&deg;/s</th><th scope="col">Roll<br>&deg;/s</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">F-71 Peregrine<small>Light fighter &middot; Jet</small></th><td>1,076</td><td>19.0</td><td>270</td></tr>
+              <tr><th scope="row">F-77 Condor<small>Heavy fighter &middot; Jet</small></th><td>1,070</td><td>21.2</td><td>211</td></tr>
+              <tr><th scope="row">P-9 Swift<small>Turn fighter &middot; Propeller</small></th><td>330</td><td>23.8</td><td>110</td></tr>
+              <tr><th scope="row">P-14 Marlin<small>Fighter-bomber &middot; Propeller</small></th><td>371</td><td>18.8</td><td>130</td></tr>
+            </tbody></table></div>
+          <p class="note" style="margin-top:14px">Measured by the game&rsquo;s own flight test at full power. The aircraft are original designs. Models generated with PicoBerry (Tripo), then reshaped and repainted for the game, CC BY 4.0.</p>
+          <figure class="shot"><img src="aviator/propeller.jpg" width="1280" height="720" loading="lazy" alt="A propeller fighter low over the sea in daylight with an island ahead."><figcaption>The P-9 Swift over the bay. Screenshot from the game.</figcaption></figure></div>
+        <div class="blk"><h3>FLIGHT MODEL</h3><p>Every wing and tail surface makes its own lift and drag, so an aircraft pushed too far will stall and spin. The landing gear sits on springs. Assisted mode levels the aircraft for you, and Realistic mode leaves it to the pilot.</p>
+          <div class="shots" style="margin-top:24px"><figure class="shot" style="margin-top:0"><img src="aviator/cockpit.jpg" width="1280" height="720" loading="lazy" alt="The view from the cockpit: a head-up display frame, radar scope, artificial horizon and engine gauges, with islands ahead."><figcaption>From the cockpit. Screenshot from the game.</figcaption></figure><figure class="shot" style="margin-top:0"><img src="aviator/runway.jpg" width="1280" height="720" loading="lazy" alt="A single-engine jet lined up on a runway at golden hour, hangars and mountains ahead."><figcaption>Lined up on the runway. Screenshot from the game.</figcaption></figure></div></div>
+        <div class="blk"><h3>CONTROLS</h3><p>It works with whatever is in your hands.</p>
+          <ul class="tags"><li>Mouse and keyboard</li><li>Touchscreen</li><li>Touchpad</li><li>Keyboard only</li><li>Gamepad</li></ul></div>
+        <div class="blk"><h3>ONLINE</h3><p>One player opens a room and shares the code, and friends join the same sky. The connection runs browser to browser.</p></div>
+        <div class="blk"><h3>THE HANGAR</h3><p>Six paint schemes: Squadron, Arctic, Desert, Night, Tiger and Air Racer.</p>
+          <figure class="shot"><img src="aviator/hangar.jpg" width="1280" height="720" loading="lazy" alt="The game's Hangar page: four aircraft with bars for speed, turn, armour and guns, and a list of paint schemes priced in coins."><figcaption>The Hangar page. Screenshot from the game.</figcaption></figure></div>
+        <div class="blk"><h3>HOW IT&rsquo;S BUILT</h3>
+          <ol><li>Plain JavaScript modules on three.js, with no build step.</li><li>The land is shaped by erosion noise, and the sea has its own wave shader.</li><li>The sky is lit by an atmosphere model, with clouds drawn by raymarching.</li><li>A flight test checks every aircraft before a release: top speed, turn, takeoff, landing, catapult launch and spin recovery.</li></ol></div>
+        <div class="blk"><h3>WHAT&rsquo;S NEXT</h3><p>Bots for online rooms, a carrier that moves, and testing on real phones.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.app{min-height:120vh;min-height:120svh;display:flex;align-items:center;padding:14vh 0}
+.app p.d{color:var(--mute);margin-top:24px;max-width:26em}
+.app .slot{margin-top:34px;max-width:26em}
+@media (max-width:819px){.app{align-items:flex-start;padding-bottom:52vh}}
+.skills{padding:16vh 0}
+.rows{margin-top:7vh;border-top:1px solid var(--ivory)}
+.row{display:grid;gap:4px 40px;padding:26px 0;border-bottom:1px solid var(--hair);align-items:baseline;transition:padding .5s cubic-bezier(.2,.7,.2,1)}
+@media (min-width:760px){.row{grid-template-columns:70px 1fr 1fr}}
+.row:hover{padding-left:18px}.row:hover h3{font-style:italic;color:var(--brass)}
+.row i{font:italic 400 17px var(--display);color:var(--brass)}
+.row h3{font-size:clamp(30px,3.8vw,50px);transition:color .3s}
+.row p{color:var(--mute)}
+</style>
+<section id="app" aria-label="Number guessing game app">
+  <div class="chap sc"><i>III.</i><span>Guessing game</span><span>App development &middot; PLTW class project</span></div>
+  <div class="app" id="appS"><div class="wrap" style="width:100%">
+    <p class="sc" style="color:var(--brass)">App development &middot; PLTW class project</p>
+    <h2 class="rise" style="margin-top:18px"><span class="l" style="--i:0"><span>A number</span></span><span class="l" style="--i:1"><span><em>guessing</em> game,</span></span><span class="l" style="--i:2"><span>built from blocks</span></span></h2>
+    <p class="d">I built this number guessing game app in MIT App Inventor for a PLTW class, using block coding, then improved it over several iterations.</p>
+    <ul class="tags"><li>MIT App Inventor</li><li>Block coding</li><li>PLTW</li></ul>
+    <div class="slot">Add: a screenshot and what you&rsquo;d add next</div>
+  </div></div>
+</section>
+<section id="skills" aria-label="Skills">
+  <div class="chap sc"><i>IV.</i><span>Skills</span><span>Code, robot sensing, autonomous paths</span></div>
+  <div class="skills" id="skillsS"><div class="wrap">
+    <h2 class="rise"><span class="l" style="--i:0"><span>Code, robot <em>sensing,</em></span></span><span class="l" style="--i:1"><span>and autonomous paths</span></span></h2>
+    <div class="rows">
+      <div class="row"><i>i.</i><h3>Java</h3><p>Robot code, Pedro Pathing</p></div>
+      <div class="row"><i>ii.</i><h3>Python</h3><p>Class work: loops, strings, lists</p></div>
+      <div class="row"><i>iii.</i><h3>MIT App Inventor</h3><p>Block coding for apps</p></div>
+      <div class="row"><i>iv.</i><h3>Robot sensing</h3><p>Motor encoders and odometry</p></div>
+      <div class="row"><i>v.</i><h3>Autonomous path planning</h3><p>Close and far start routines, Pedro Pathing Visualizer</p></div>
+    </div>
+  </div></div>
+</section>
+
+<style>
+.about{padding:16vh 0}
+.about .wrap{display:grid;gap:44px}
+@media (min-width:900px){.about .wrap{grid-template-columns:.85fr 1.15fr;gap:90px}}
+.about .txt{display:grid;gap:22px;color:var(--mute);max-width:33em}
+.about .txt p:first-child{color:var(--ivory);font:400 clamp(24px,2.5vw,34px)/1.3 var(--display)}
+.contact{position:relative;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding:14vh 0 0}
+.contact h2{font-size:clamp(50px,9.6vw,160px);letter-spacing:-.022em;margin-top:20px}
+.addr{display:flex;flex-wrap:wrap;align-items:center;gap:16px 30px;margin-top:44px}
+.addr a{font:italic 400 clamp(22px,3.6vw,44px) var(--display);text-decoration:underline;text-decoration-color:var(--brass);text-decoration-thickness:1px;text-underline-offset:8px;overflow-wrap:anywhere}
+.addr button{font:400 11.5px/1 var(--body);letter-spacing:.3em;text-transform:uppercase;background:none;color:var(--ivory);border:1px solid var(--brass);border-radius:999px;padding:17px 24px;cursor:pointer;background:linear-gradient(var(--brass),var(--brass)) no-repeat left/0% 100%;transition:background-size .55s cubic-bezier(.2,.7,.2,1),color .35s}
+.addr button:hover{background-size:100% 100%;color:var(--ink)}
+.seal{position:absolute;right:var(--gut);top:12vh;width:clamp(104px,15vw,190px);aspect-ratio:1;color:var(--brass);will-change:transform}
+@media (max-width:819px){.seal{top:auto;bottom:calc(96px + 6vh)}}
+.foot{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;margin-top:auto;padding:22px 0 26px;border-top:1px solid var(--hair);color:var(--mute)}
+</style>
+<section id="about" aria-label="About and contact">
+  <div class="chap sc"><i>V.</i><span>About</span><span>I build robots, games, and apps</span></div>
+  <div class="about" id="aboutS"><div class="wrap">
+    <h2 class="rise"><span class="l" style="--i:0"><span>I build robots,</span></span><span class="l" style="--i:1"><span><em>games,</em> and apps</span></span></h2>
+    <div class="txt">
+      <p>I&rsquo;m a student roboticist and programmer on a competition robotics team. I write the autonomous code for my team&rsquo;s robot.</p>
+      <p>For our BIOBUZZ season, I&rsquo;m working on <a href="#autos" data-peek="robot">leave/park autos</a> for close and far starts. I&rsquo;m writing paths with Pedro Pathing and testing motor encoders and odometry.</p>
+      <p>Outside robotics, I like building games and apps in code. <a href="#aviator" data-peek="aviator">Aviator</a> is my browser flight combat game, and I built a <a href="#app" data-peek="app">number guessing game app</a> in MIT App Inventor for a PLTW class.</p>
+      <p>This portfolio is a work in progress. The &ldquo;Add:&rdquo; notes show where I&rsquo;ll put real photos, results, and more project details when I have them.</p>
+    </div>
+  </div></div>
+  <div class="contact" id="contact">
+    <svg class="seal" id="seal" viewBox="0 0 200 200" aria-hidden="true"><path id="stP" d="M100 100m-80 0a80 80 0 1 1 160 0a80 80 0 1 1-160 0" fill="none"/><text fill="currentColor" font-family="Jost,sans-serif" font-size="11.5" letter-spacing="5.6"><textPath href="#stP">ROBOTS &#183; GAMES &#183; APPS &#183; AUTONOMOUS CODE &#183; </textPath></text><circle cx="100" cy="100" r="60" fill="none" stroke="currentColor" stroke-width=".8"/><circle cx="100" cy="100" r="54" fill="none" stroke="currentColor" stroke-width=".4"/><text x="100" y="116" text-anchor="middle" fill="currentColor" font-family="Bodoni Moda,Didot,serif" font-style="italic" font-size="46">SK</text></svg>
+    <div class="wrap" style="width:100%">
+      <p class="sc" style="color:var(--brass)">Contact</p>
+      <h2 class="rise"><span class="l" style="--i:0"><span>Want to talk</span></span><span class="l" style="--i:1"><span>robots or <em>code?</em></span></span></h2>
+      <div class="addr"><a href="mailto:sumaedhk1@gmail.com">sumaedhk1@gmail.com</a><button id="copy" type="button"><span id="copyT">Copy address</span><svg class="ck" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M6 10.4l2.8 2.8 5.4-5.6"/></svg></button></div>
+    </div>
+    <div class="wrap" style="width:100%;margin-top:auto;padding-top:10vh"><div class="foot sc"><span>Sumaedh &middot; Student roboticist and programmer</span><span>VI of VI</span></div></div>
+  </div>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(()=>{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)), lerp=(a,b,t)=>a+(b-a)*t;
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* film grain */
+try{const c=document.createElement('canvas');c.width=c.height=170;const x=c.getContext('2d'),d=x.createImageData(170,170);
+for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=255}
+x.putImageData(d,0,0);$('#grain').style.backgroundImage=`url(${c.toDataURL()})`}catch(e){}
+
+/* logo menu */
+const logo=$('#logo'),menu=$('#menu');
+const setMenu=o=>{menu.classList.toggle('open',o);logo.setAttribute('aria-expanded',o);logo.setAttribute('aria-label',o?'Close menu':'Open menu');$('#mlab').textContent=o?'Close':'Menu';menu.inert=!o;if(!o)hidePeek()};
+menu.inert=true;
+logo.addEventListener('click',()=>setMenu(!menu.classList.contains('open')));
+$('#mlab').addEventListener('click',()=>setMenu(!menu.classList.contains('open')));
+menu.addEventListener('click',e=>{if(e.target.closest('a'))setMenu(false)});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&menu.classList.contains('open')){setMenu(false);logo.focus()}});
+
+/* link preview */
+const peek=$('#peek'),pSvg=peek.querySelector('svg'),pTag=peek.querySelector('.sc'),pT=peek.querySelector('strong'),pD=peek.querySelector('p');
+const P={
+ robot:{tag:'Robotics · Team project',t:'Robot autos',d:'Two leave-and-park autonomous routines for our BIOBUZZ robot, built for close and far starts.',
+  art:'<path d="M20 112H250" opacity=".25"/><path d="M30 108C80 108 76 56 130 56C170 56 186 28 236 28"/><path d="M30 108C90 108 150 108 170 94C200 72 214 68 236 68" stroke-dasharray="3 6" opacity=".6"/><rect x="220" y="14" width="30" height="28" stroke="#c8a15a"/><circle cx="30" cy="108" r="3" fill="currentColor"/>'},
+ aviator:{tag:'Game development · Playable now',t:'Aviator',d:'A browser flight combat game: four fighters, 35 levels and online dogfights.',
+  art:'<path d="M0 100C60 90 110 106 160 96S240 86 270 94" opacity=".3"/><circle cx="135" cy="64" r="38" opacity=".4"/><circle cx="135" cy="64" r="10" stroke="#c8a15a"/><path d="M135 12V46M135 82V116M83 64H117M153 64H187"/>'},
+ app:{tag:'App development · PLTW',t:'Guessing game',d:'A number guessing game built in MIT App Inventor and improved over several iterations.',
+  art:'<rect x="58" y="22" width="150" height="24"/><rect x="76" y="54" width="150" height="24" opacity=".6"/><rect x="94" y="86" width="120" height="24" stroke="#c8a15a"/>'}};
+let peekOn=false;
+function showPeek(k,x,y){const p=P[k];if(!p)return;pSvg.innerHTML=p.art;pTag.textContent=p.tag;pT.textContent=p.t;pD.textContent=p.d;peekOn=true;peek.classList.add('on');movePeek(x,y)}
+function movePeek(x,y){if(!peekOn)return;const w=270,h=peek.offsetHeight||240;let px=x+24,py=y+24;if(px+w>innerWidth-12)px=x-w-24;if(py+h>innerHeight-12)py=y-h-24;peek.style.transform=`translate(${Math.max(12,px)}px,${Math.max(12,py)}px)`}
+function hidePeek(){peekOn=false;peek.classList.remove('on')}
+const fine=matchMedia('(hover:hover)').matches;
+if(fine)$$('a[data-peek]').forEach(a=>{
+ a.addEventListener('pointerenter',e=>showPeek(a.dataset.peek,e.clientX,e.clientY));
+ a.addEventListener('pointermove',e=>movePeek(e.clientX,e.clientY));
+ a.addEventListener('pointerleave',hidePeek);
+ a.addEventListener('focus',()=>{const r=a.getBoundingClientRect();showPeek(a.dataset.peek,r.left,r.bottom)});
+ a.addEventListener('blur',hidePeek)});
+
+/* rising lines */
+if('IntersectionObserver' in window&&!reduce){const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('play');io.unobserve(e.target)}}),{rootMargin:'0px 0px -10% 0px'});
+ $$('.rise:not(.play)').forEach(h=>{if(h.getBoundingClientRect().top>innerHeight)io.observe(h)})}
+
+/* odometer: digits roll to the value when it scrolls into view */
+(()=>{const o=$('#odo');if(!o||reduce||!('IntersectionObserver' in window))return;const v=o.textContent.trim();o.setAttribute('aria-label',v);o.textContent='';o.classList.add('on');
+ const cols=[...v].map((d,i)=>{const od=document.createElement('span');od.className='od';od.setAttribute('aria-hidden','true');const st=document.createElement('span');st.style.transitionDelay=(i*.14)+'s';st.innerHTML='0123456789'.split('').map(n=>'<b>'+n+'</b>').join('');od.appendChild(st);o.appendChild(od);return[st,+d]});
+ new IntersectionObserver((es,io)=>es.forEach(e=>{if(e.isIntersecting){cols.forEach(([st,d])=>st.style.transform='translateY('+(-d*1.05)+'em)');io.disconnect()}}),{threshold:.9}).observe(o)})();
+
+/* copy address */
+const cb=$('#copy'),ct=$('#copyT'),morph=t=>{if(ct.textContent===t)return;ct.classList.add('sw');setTimeout(()=>{ct.textContent=t;ct.classList.remove('sw')},160)};
+cb.addEventListener('click',async()=>{try{await navigator.clipboard.writeText('sumaedhk1@gmail.com');morph('Copied');cb.classList.add('ok')}catch(_){morph('Select the address to copy')}clearTimeout(cb._t);cb._t=setTimeout(()=>{morph('Copy address');cb.classList.remove('ok')},2400)});
+
+/* ---------- scroll state shared by the page and the 3D scene ---------- */
+const el={hero:$('.hero'),run:$('#run'),detail:$('.detail'),avi:$('#avi'),avid:$('#aviD'),app:$('#appS'),skills:$('#skillsS'),about:$('#aboutS'),contact:$('#contact')};
+const order=['hero','run','detail','avi','avid','app','skills','about','contact'];
+const VEIL={hero:.12,run:0,detail:.8,avi:0,avid:.8,app:.3,skills:.82,about:.82,contact:.28};
+const prog=e=>{const r=e.getBoundingClientRect();return clamp(-r.top/Math.max(1,r.height-innerHeight))};
+const caps=$$('#caps .cap'),paper=$('#paper'),sky=$('#sky'),seal=$('#seal'),veil=$('#veil'),needle=$('#needle');
+const S={sec:'hero',t:0,run:0,avi:0,app:0};
+function readScroll(){
+ const mid=innerHeight*.5;let sec='hero',t=0;
+ for(const k of order){const r=el[k].getBoundingClientRect();if(r.top<=mid){sec=k;t=clamp((mid-r.top)/Math.max(1,r.height))}}
+ S.sec=sec;S.t=t;S.run=reduce?1:prog(el.run);S.avi=reduce?1:prog(el.avi);
+ const ar=el.app.getBoundingClientRect();S.app=reduce?1:clamp((innerHeight-ar.top)/(innerHeight*.9));
+ if(!reduce){
+  const k=S.run<.32?0:S.run<.66?1:S.run<.84?2:3;caps.forEach((c,i)=>c.classList.toggle('on',i===k));
+  const a=S.avi;paper.style.setProperty('--r',(a<.4?0:1+ease(clamp((a-.4)/.5))*80)+'vmax');
+  sky.style.opacity=1-clamp((a-.62)/.2);
+  const sr=seal.getBoundingClientRect();if(sr.top<innerHeight)seal.style.transform=`rotate(${scrollY*.06}deg)`;
+ }
+ $('#pg').style.width=(S.run*100).toFixed(1)+'%';
+ $('#pgbar').style.transform='scaleX('+clamp(scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight)).toFixed(4)+')';
+}
+
+/* ---------- 3D scene: the field, the robot, the sky ---------- */
+const FT=12; /* field units are feet; the field is 12 ft (144 in) square, centred on the origin */
+const cClose=[[5,1],[3.5,1],[3,-1],[3,-3]],cFar=[[-5,3],[-1,3],[-1,-3],[3,-3]];
+let gl=null;
+function initGL(){
+ if(!window.THREE)return null;
+ const T=THREE,cv=$('#gl');let R;
+ try{R=new T.WebGLRenderer({canvas:cv,antialias:true,powerPreference:'high-performance'})}catch(e){return null}
+ const INK=new T.Color(0x0a0c11),DUSK=new T.Color(0x141d36),IV=0xefe8d8,BR=0xc8a15a,EM=0xe0705a,FR=0x8fb0f0;
+ const scene=new T.Scene();scene.background=INK.clone();scene.fog=new T.FogExp2(INK.clone(),.034);
+ const cam=new T.PerspectiveCamera(42,1,.1,400);
+ const V=(x,y,z)=>new T.Vector3(x,y,z);
+ const lineMat=(c,o)=>new T.LineBasicMaterial({color:c,transparent:true,opacity:o});
+ const loop=(pts,mat)=>new T.LineLoop(new T.BufferGeometry().setFromPoints(pts),mat);
+ /* floor */
+ const g=[];for(let i=-6;i<=6;i+=2){g.push(V(i,0,-6),V(i,0,6),V(-6,0,i),V(6,0,i))}
+ scene.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(g),lineMat(IV,.34)));
+ const far=new T.GridHelper(240,120,IV,IV);far.material.transparent=true;far.material.opacity=.075;far.position.y=-.02;scene.add(far);
+ scene.add(loop([V(-6,.01,-6),V(6,.01,-6),V(6,.01,6),V(-6,.01,6)],lineMat(BR,.95)));
+ const park=loop([V(2,.02,-4),V(4,.02,-4),V(4,.02,-2),V(2,.02,-2)],lineMat(EM,.95));scene.add(park);
+ /* glow texture */
+ const gc=document.createElement('canvas');gc.width=gc.height=128;const gx=gc.getContext('2d'),gr=gx.createRadialGradient(64,64,0,64,64,64);
+ gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.35,'rgba(255,255,255,.28)');gr.addColorStop(1,'rgba(255,255,255,0)');gx.fillStyle=gr;gx.fillRect(0,0,128,128);
+ const glowT=new T.CanvasTexture(gc);
+ const glow=(c,s,o)=>{const m=new T.Mesh(new T.PlaneGeometry(s,s),new T.MeshBasicMaterial({map:glowT,color:c,transparent:true,opacity:o,blending:T.AdditiveBlending,depthWrite:false}));m.rotation.x=-Math.PI/2;return m};
+ const parkGlow=glow(EM,5,.3);parkGlow.position.set(3,.015,-3);scene.add(parkGlow);
+ /* paths */
+ const SEG=110,RAD=6;
+ function path(P,c){const curve=new T.CubicBezierCurve3(...P.map(p=>V(p[0],.07,p[1])));
+  const ghost=new T.Line(new T.BufferGeometry().setFromPoints(curve.getPoints(80)),lineMat(c,.5));scene.add(ghost);
+  const core=new T.Mesh(new T.TubeGeometry(curve,SEG,.035,RAD,false),new T.MeshBasicMaterial({color:c}));
+  const halo=new T.Mesh(new T.TubeGeometry(curve,SEG,.13,RAD,false),new T.MeshBasicMaterial({color:c,transparent:true,opacity:.16,blending:T.AdditiveBlending,depthWrite:false}));
+  core.geometry.setDrawRange(0,0);halo.geometry.setDrawRange(0,0);scene.add(core,halo);
+  const ring=new T.Mesh(new T.RingGeometry(.2,.26,40),new T.MeshBasicMaterial({color:c,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.set(P[0][0],.03,P[0][1]);scene.add(ring);
+  return{curve,set(t){const n=Math.floor(SEG*t)*RAD*6;core.geometry.setDrawRange(0,n);halo.geometry.setDrawRange(0,n)}}}
+ const pClose=path(cClose,FR),pFar=path(cFar,BR);
+ /* robot */
+ const bot=new T.Group();
+ const body=new T.Mesh(new T.BoxGeometry(1.5,.46,1.5),new T.MeshBasicMaterial({color:0x10131a}));body.position.y=.3;
+ const edges=new T.LineSegments(new T.EdgesGeometry(body.geometry),lineMat(IV,.95));edges.position.y=.3;
+ const arrow=new T.Line(new T.BufferGeometry().setFromPoints([V(-.3,.54,0),V(.5,.54,0),V(.24,.54,-.22),V(.5,.54,0),V(.24,.54,.22)]),lineMat(BR,1));
+ const botGlow=glow(BR,6.5,.5);botGlow.position.y=.02;
+ bot.add(body,edges,arrow,botGlow);scene.add(bot);
+ /* dust and stars */
+ const pts=(n,f,size,c,o,fog)=>{const a=new Float32Array(n*3);for(let i=0;i<n;i++){const p=f();a[i*3]=p[0];a[i*3+1]=p[1];a[i*3+2]=p[2]}
+  const ge=new T.BufferGeometry();ge.setAttribute('position',new T.BufferAttribute(a,3));
+  return new T.Points(ge,new T.PointsMaterial({color:c,size,map:glowT,transparent:true,opacity:o,depthWrite:false,blending:T.AdditiveBlending,fog}))};
+ const rnd=(a,b)=>a+Math.random()*(b-a);
+ const dust=pts(520,()=>[rnd(-28,28),rnd(.2,13),rnd(-28,22)],.16,IV,.5,true);scene.add(dust);
+ const stars=pts(900,()=>{const th=rnd(0,6.283),ph=rnd(.08,1.45),r=150;return[r*Math.cos(th)*Math.cos(ph),r*Math.sin(ph),r*Math.sin(th)*Math.cos(ph)]},1.5,IV,0,false);scene.add(stars);
+ const sun=new T.Mesh(new T.PlaneGeometry(150,70),new T.MeshBasicMaterial({map:glowT,color:BR,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,fog:false}));sun.position.set(0,2,-140);scene.add(sun);
+ /* the aircraft: a paper dart, with its trail */
+ const jet=new T.Group(),jin=new T.Group();jet.add(jin);
+ const jv=[V(0,0,1.7),V(-1.15,0,-1),V(0,.06,-.7),V(1.15,0,-1),V(0,.55,-1)];
+ const jg=new T.BufferGeometry().setFromPoints([jv[0],jv[1],jv[2], jv[0],jv[2],jv[3], jv[2],jv[4],V(0,.06,.1)]);
+ jin.add(new T.Mesh(jg,new T.MeshBasicMaterial({color:IV,side:T.DoubleSide,transparent:true,opacity:.92,fog:false})));
+ const je=new T.LineSegments(new T.EdgesGeometry(jg,1),new T.LineBasicMaterial({color:BR,fog:false}));jin.add(je);
+ jet.scale.setScalar(1.25);jet.visible=false;scene.add(jet);
+ const arc=new T.QuadraticBezierCurve3(V(-30,9,-24),V(0,22,-34),V(30,13,-18));
+ const trail=new T.Mesh(new T.TubeGeometry(arc,160,.03,4,false),new T.MeshBasicMaterial({color:IV,transparent:true,opacity:.5,fog:false}));trail.geometry.setDrawRange(0,0);scene.add(trail);
+ /* blocks for the app */
+ const BX=-18,BZ=-7,blocks=[],LBL=['when Guess.Click do','if guess = secret','show “You got it”','else show a hint'];
+ [[5,IV,0,1.65],[4.4,FR,.5,.55],[3.6,BR,1,-.55],[4.4,FR,.5,-1.65]].forEach((b,i)=>{
+  const ge=new T.BoxGeometry(b[0],.86,.5),grp=new T.Group();
+  grp.add(new T.Mesh(ge,new T.MeshBasicMaterial({color:0x10131a})),new T.LineSegments(new T.EdgesGeometry(ge),new T.LineBasicMaterial({color:b[1]})));
+  const lc=document.createElement('canvas');lc.width=Math.round(b[0]*128);lc.height=110;const lx=lc.getContext('2d');lx.fillStyle='#'+b[1].toString(16).padStart(6,'0');lx.font='400 40px "IBM Plex Mono",ui-monospace,Menlo,monospace';lx.textBaseline='middle';lx.fillText(LBL[i],30,57);
+  const lab=new T.Mesh(new T.PlaneGeometry(b[0],.86),new T.MeshBasicMaterial({map:new T.CanvasTexture(lc),transparent:true,depthWrite:false}));lab.position.z=.26;grp.add(lab);
+  grp.userData={home:V(BX+b[2]-.5,5+b[3],BZ),away:V(BX+rnd(-7,7),5+rnd(-4,5),BZ+rnd(-8,3)),rot:V(rnd(-1.4,1.4),rnd(-1.4,1.4),rnd(-.8,.8))};
+  scene.add(grp);blocks.push(grp)});
+ const blockGlow=glow(BR,14,.16);blockGlow.rotation.x=0;blockGlow.position.set(BX,5,BZ-1);scene.add(blockGlow);
+
+ /* camera choreography */
+ const des={p:V(0,2,15),l:V(0,.6,0),veil:.12,sky:0},cur={p:V(0,2.4,17),l:V(0,.6,0),veil:.12,sky:0};
+ const rp=V(5,0,1),tg=V(),tmp=V();let wide=true,W=0,H=0,mx=0,my=0;
+ function size(){const w=cv.clientWidth,h=cv.clientHeight;if(w===W&&Math.abs(h-H)<120&&W)return;W=w;H=h;wide=w/h>1.05;
+  R.setPixelRatio(Math.min(devicePixelRatio||1,wide?2:1.75));R.setSize(w,h,false);cam.aspect=w/h;cam.fov=wide?40:58;cam.updateProjectionMatrix()}
+ function plan(time){
+  const t=S.t,o=wide?1:0,drift=reduce?0:Math.sin(time*.00012);
+  switch(S.sec){
+   case'hero':wide?(des.p.set(1.2+drift*.8,5.8+t*1.2,15.5-t*6.5),des.l.set(-2.6,2.4-t*1.8,-1)):(des.p.set(drift*.6,7+t*2,19-t*6),des.l.set(0,6.4-t*2.4,0));break;
+   case'run':{const f=tmp.copy(rp).multiplyScalar(.62);
+    if(wide){des.p.set(f.x+2.4-2.6*Math.cos(S.run*2.2),6.6-S.run*1.2,f.z+9.2);des.l.set(f.x+2.6,.2,f.z)}
+    else{des.p.set(f.x-1.5+S.run*3,13,f.z+14);des.l.set(f.x,.2,f.z+5.6)}break}
+   case'detail':des.p.set(7.6-t*1.6,1.25+t*.5,.4+t*1.4);des.l.set(3-2.2*o,.5,-3);break;
+   case'avi':{const u=ease(clamp(S.avi/.28));des.p.set(drift*1.2,2.4,13);des.l.set(0,lerp(2,wide?14:27,u),lerp(-3,-30,u));break}
+   case'avid':des.p.set(drift*1.2,2.4,13);des.l.set(0,wide?14:27,-30);break;
+   case'app':wide?(des.p.set(BX-4+t*1.2,5.3,7.5),des.l.set(BX-4.2,5,BZ)):(des.p.set(BX+t,7.5,11),des.l.set(BX,8.6,BZ));break;
+   case'skills':des.p.set(Math.sin(time*.00008)*7,25,7+Math.cos(time*.00008)*3);des.l.set(0,0,0);break;
+   case'about':des.p.set(-11+t*3,5.5,12.5);des.l.set(0,0,0);break;
+   default:wide?(des.p.set(-.4+drift,5,15),des.l.set(-3.2,.4,-1)):(des.p.set(drift*.6,6.5,18),des.l.set(0,7.4,0))}
+  des.veil=VEIL[S.sec]+(S.sec==='hero'&&!wide?.1:0);
+  des.sky=S.sec==='avi'?clamp(S.avi/.22):S.sec==='avid'?1:S.sec==='detail'&&t>.8?0:0;
+ }
+ let last=0,live=true;
+ function frame(time){if(!live)return;requestAnimationFrame(frame);
+  const dt=Math.min(.05,(time-last)/1000||.016);last=time;size();
+  /* the run */
+  const p=S.run,tc=ease(clamp(p/.30)),tf=ease(clamp((p-.34)/.30)),isFar=p>.32,cu=(isFar?pFar:pClose).curve,tt=isFar?tf:tc;
+  pClose.set(tc);pFar.set(tf);cu.getPoint(tt,rp);cu.getTangent(clamp(tt,.001,.999),tg);
+  bot.position.set(rp.x,0,rp.z);bot.rotation.y=-Math.atan2(tg.z,tg.x);
+  const head=(Math.atan2(-tg.z,tg.x)*180/Math.PI+360)%360;
+  needle.style.transform=`rotate(${-head}deg)`;
+  $('#tr').textContent=isFar?'Far':'Close';$('#tx').textContent=(rp.x*12+72).toFixed(1);$('#ty').textContent=(-rp.z*12+72).toFixed(1);
+  park.material.opacity=.6+.4*Math.sin(time*.003);parkGlow.material.opacity=.18+.14*Math.sin(time*.003)+(tf>.98||(!isFar&&tc>.98)?.25:0);
+  /* aircraft */
+  const a=S.avi,ja=clamp((a-.06)/.5);jet.visible=S.sec==='avi'&&ja>0&&ja<1;
+  if(jet.visible){arc.getPoint(ja,jet.position);arc.getPoint(Math.min(1,ja+.01),tmp);jet.lookAt(tmp);jin.rotation.z=Math.sin(ja*Math.PI)*.75-.2}
+  trail.geometry.setDrawRange(0,S.sec==='avi'||S.sec==='avid'?Math.floor(160*ja)*24:0);
+  /* blocks */
+  const e=ease(S.app),bv=S.app>0&&S.sec!=='about'&&S.sec!=='contact';blockGlow.visible=bv;blocks.forEach((b,i)=>{b.visible=bv;const u=b.userData,k=clamp(e*1.25-i*.08);b.position.lerpVectors(u.away,u.home,k);b.rotation.set(u.rot.x*(1-k),u.rot.y*(1-k)+(reduce?0:Math.sin(time*.0004+i)*.04),u.rot.z*(1-k))});
+  /* camera */
+  plan(time);const k=reduce?1:1-Math.exp(-dt*2.6);
+  cur.p.lerp(des.p,k);cur.l.lerp(des.l,k);cur.veil=lerp(cur.veil,des.veil,k);cur.sky=lerp(cur.sky,des.sky,k);
+  cam.position.copy(cur.p);if(!reduce){cam.position.x+=mx*.7;cam.position.y+=-my*.35+Math.sin(time*.0006)*.06}
+  cam.lookAt(cur.l);
+  scene.background.copy(INK).lerp(DUSK,cur.sky);scene.fog.color.copy(scene.background);
+  stars.material.opacity=cur.sky*.9;sun.material.opacity=cur.sky*.5;
+  if(!reduce){dust.rotation.y=time*.00002;stars.rotation.y=time*.000008}
+  veil.style.opacity=cur.veil.toFixed(3);
+  R.render(scene,cam)}
+ if(fine)addEventListener('pointermove',ev=>{mx=ev.clientX/innerWidth-.5;my=ev.clientY/innerHeight-.5},{passive:true});
+ document.addEventListener('visibilitychange',()=>{const was=live;live=!document.hidden;if(live&&!was){last=0;requestAnimationFrame(frame)}});
+ requestAnimationFrame(frame);
+ return true}
+
+readScroll();
+addEventListener('scroll',readScroll,{passive:true});
+addEventListener('resize',readScroll);
+gl=initGL();
+if(!gl){veil.style.opacity=0}
+})();
+</script>
+</body>
+</html>
