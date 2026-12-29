@@ -5,7 +5,7 @@ import { SPECS } from './sim.js';
 import { HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, surface } from './terrain.js';
 
 const FLEET = { jet: { light: 'peregrine', heavy: 'condor', bomber: 'jetBomber', speed: 230 }, prop: { light: 'swift', heavy: 'marlin', bomber: 'propBomber', speed: 115 } };
-const NAMES = ['Rook', 'Sabre', 'Moose', 'Ghost', 'Dutch', 'Echo', 'Hawk', 'Lancer', 'Pike', 'Raven', 'Tango', 'Flint'];
+export const NAMES = ['Rook', 'Sabre', 'Moose', 'Ghost', 'Dutch', 'Echo', 'Hawk', 'Lancer', 'Pike', 'Raven', 'Tango', 'Flint'];
 function land(x, z) { for (let r = 0; r < 4000; r += 150) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (terrainHeight(px, pz) > 6 && Math.abs(terrainHeight(px + 20, pz) - terrainHeight(px - 20, pz)) < 12) return [px, pz]; } return [x, z]; }
 const E = ENEMY_BASE, C = CARRIER, PI = Math.PI;
 const drones = (m, n) => { for (let i = 0; i < n; i++) { const d = m.enemy('bomber', -6000 + i * 2500, 1500 + i * 300, -17000 - i * 1500, PI / 2, { mode: 'cruise', tag: 'drone' }); d.ai.waypoint = { x: 90000, y: 1500 + i * 300, z: -17000 - i * 1500 }; d.ai.noGuns = true; } };
@@ -126,7 +126,7 @@ export const STORY = [
     [[2, 'Rook', 'Keep below the ridge line until the last moment. It cannot shoot what it cannot see.'], ['o0', 'Lighthouse', 'Their screens have gone dark. Come home, {you}.']], 'For the first time in a week the squadron takes off without being counted.'),
   ch('n8', 'i5', 'Storm Front', 'The northern approaches. 15:40', 'winter', ['North, into the weather. They are coming under the storm because they think nobody will fly in it.', 'Lighthouse cannot see them, and neither can you. Yet.'],
     [[2, 'Lighthouse', 'I have nothing on the scope, {you}. They are in there somewhere. Good hunting.'], [45, 'Rook', 'Lightning is not flak. Lightning is not flak. I keep telling myself.']], 'You land with ice on the leading edges. Hale is waiting on the apron in the sleet, and he is nearly smiling.'),
-  ch('n9', 's6', 'The Circle on the Map', 'Ostrand forward airfield. 17:50', 'winter', ['Every raid has come from one airfield. Hale draws a circle round it and puts the pencil down.', '"No more defending," he says. "We go and close it."'],
+  ch('n9', 's6', 'Ten Names', 'Ostrand forward airfield. 17:50', 'winter', ['Every raid has come from one airfield. Hale draws a circle round it on the map, then chalks ten names on the board: the ten best of the course, and nobody else.', '"No more defending," he says. "These ten go and close it." The last name he writes is yours.'],
     [[2, 'Lighthouse', 'Aircraft in the open, fuel beside the runway. Make every pass count, {you}.']], 'Their bombers do not come the next day, or the day after.'),
   ch('n10', 'a7', 'The Magpie', 'Over Calder Bay. 20:10', 'temperate', ['One of theirs has eleven kills and flies alone at dusk. Their radio calls him the Magpie.', 'This evening he asked the tower, on your own frequency, for you by name.'],
     [[2, 'Magpie', '{you}. I have read about you. Let us find out how much of it is true.'], [50, 'Rook', 'He turns better than you climb. Do not fight his fight.']], 'He does not get out. You fly one slow circle over the place, and go home.'),

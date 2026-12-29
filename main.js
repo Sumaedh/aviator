@@ -10,7 +10,7 @@ import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { Battle } from './battle.js';
 import { SPECS, Aircraft, steer, aimAt, flyBank, clamp, KT, FT } from './sim.js';
-import { EVENTS, SANDBOX, STORY, startMission, updateMission, medalFor, spawnPoint } from './missions.js';
+import { EVENTS, SANDBOX, STORY, NAMES, startMission, updateMission, medalFor, spawnPoint } from './missions.js';
 import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
 import { joinRoom } from './net.js';
 
@@ -101,7 +101,7 @@ function fly(o = {}) {
 // Story: a chapter opens on a slow turn round the aircraft with the world held still, the tale read over it between two black bars. Any key, click or tap begins.
 let cine = null, lines = [], lineT = 0, photo = null; const TEST_SKIP = TEST && !params.has('cine');
 function opening(def) { cine = { t: 0 }; $('hud').hidden = true; $('top').hidden = true; showPad(); const S = def.story, n = STORY.indexOf(def) + 1;
-  $('cineText').innerHTML = `<span class="label">${esc(S.place)}</span><h2><i>${ROMAN[n - 1]}.</i> ${esc(def.title)}</h2>${S.intro.map((p, i) => `<p style="animation-delay:${0.5 + i * 1.1}s">${esc(tell(p))}</p>`).join('')}<button class="go" id="cineGo" style="animation-delay:${0.6 + S.intro.length * 1.1}s">Begin</button><small>or press any key</small>`;
+  $('cineText').innerHTML = `<span class="label">${esc(S.place)}</span><h2><i>${ROMAN[n - 1]}.</i> ${esc(def.title)}</h2>${S.intro.map((p, i) => `<p style="animation-delay:${0.5 + i * 1.1}s">${esc(tell(p))}</p>`).join('')}${def.id === 'n9' ? `<ol class="board" style="animation-delay:${0.5 + S.intro.length * 1.1}s">${[...NAMES.slice(0, 9), save.name || 'You'].map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}<button class="go" id="cineGo" style="animation-delay:${0.6 + S.intro.length * 1.1}s">Begin</button><small>or press any key</small>`;
   $('cine').hidden = false; $('cine').onclick = begin; $('cineGo').focus({ preventScroll: true }); }
 function begin() { if (!cine || cine.t < 0.4) return; cine = null; mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
 addEventListener('keydown', e => { if (intro) { e.preventDefault(); if (intro.again && (e.code === 'Escape' || e.code === 'Space')) introEnd(); return; }
@@ -324,7 +324,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 17, NEWS = ['More to set up your way in Settings, Display: km/h and metres, instrument brightness, field of view, camera shake, and the kill camera on or off', 'Nobody flies alone: every sortie has a wingman, waiting overhead when you start on the ground', 'Radio calls in the story are captions now, in the size you chose, clear of the instruments', 'An opening scene the first time you start the game: the duel over the bay, between black bars, while the story is set (watch it again from Settings, Game)', 'Your first flight starts with a walk-round: Wing Commander Hale meets you at the aircraft and takes you round her, nose to nozzle, before you fly', 'Captions for everything that is said, in four sizes, with or without a backing (Settings, Display)', 'Replay the walk-round any time from Settings, Game', 'Online rooms stay open to new pilots when the link to matchmaking drops'];
+const RELEASE = 18, NEWS = ['Chapter nine is the strike the course was for: ten names go on the board, and yours is the last one chalked up', 'More to set up your way in Settings, Display: km/h and metres, instrument brightness, field of view, camera shake, and the kill camera on or off', 'Nobody flies alone: every sortie has a wingman, waiting overhead when you start on the ground', 'Radio calls in the story are captions now, in the size you chose, clear of the instruments', 'An opening scene the first time you start the game: the duel over the bay, between black bars, while the story is set (watch it again from Settings, Game)', 'Your first flight starts with a walk-round: Wing Commander Hale meets you at the aircraft and takes you round her, nose to nozzle, before you fly', 'Captions for everything that is said, in four sizes, with or without a backing (Settings, Display)', 'Replay the walk-round any time from Settings, Game', 'Online rooms stay open to new pilots when the link to matchmaking drops'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
