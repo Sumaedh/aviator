@@ -26,7 +26,7 @@ const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard']
 let dirty = false;
 const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
-function applySettings() { if (params.has('quality')) { stage.quality = +params.get('quality'); stage.lockQuality = true; } else if (save.quality === 'auto') stage.lockQuality = false; else { stage.quality = { low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; } audio.volume(save.volume / 12); audio.mute(!!save.mute); $('fps').hidden = !save.fps; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
+function applySettings() { if (params.has('quality')) { stage.quality = +params.get('quality'); stage.lockQuality = true; } else if (save.quality === 'auto') stage.lockQuality = false; else { stage.quality = { low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; } audio.volume(save.volume / 12); audio.mute(!!save.mute); $('fps').hidden = !save.fps; $('hud').style.opacity = save.hudA ?? 1; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
 
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
@@ -313,7 +313,7 @@ function events() {
       else if (v.remote) { /* the other player announces their own end */ }
       else if (who) hud.say(v.team === player.team ? `${v.name} is down` : `${who === 'You' ? 'Splash one!' : who + ':'} ${v.spec.name} destroyed${e.how === 'missile' ? ' by missile' : ''}`, v.team === player.team ? '#ff9a4a' : who === 'You' ? '#ffe14a' : '#7cc4ff');
       else hud.say(`${v.name || v.spec.name} crashed`, '#ccc');
-      if (e.by === player && !v.player && !net) { slowmo = 1.3; killCam = v; const w = battle.aircraft.find(o => o.alive && o.team === player.team && o !== player); if (w && Math.random() < 0.6) { radioT = 0; radio(w.name, ['Good kill, lead!', 'Splash one!', 'Nice shooting!'][Math.floor(Math.random() * 3)]); } } }
+      if (e.by === player && !v.player && !net) { slowmo = save.killcam === 'off' ? 0 : 1.3; killCam = v; const w = battle.aircraft.find(o => o.alive && o.team === player.team && o !== player); if (w && Math.random() < 0.6) { radioT = 0; radio(w.name, ['Good kill, lead!', 'Splash one!', 'Nice shooting!'][Math.floor(Math.random() * 3)]); } } }
     else if (e.type === 'groundkill') { const m = groundMeshes.get(e.g); if (m) burnOut(m); if (mode === 'fly' && e.by === player) hud.say(`${e.g.kind.toUpperCase()} destroyed`, '#ffe14a'); }
   }
   battle.events.length = 0;
@@ -324,7 +324,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 16, NEWS = ['Nobody flies alone: every sortie has a wingman, waiting overhead when you start on the ground', 'Radio calls in the story are captions now, in the size you chose, clear of the instruments', 'An opening scene the first time you start the game: the duel over the bay, between black bars, while the story is set (watch it again from Settings, Game)', 'Your first flight starts with a walk-round: Wing Commander Hale meets you at the aircraft and takes you round her, nose to nozzle, before you fly', 'Captions for everything that is said, in four sizes, with or without a backing (Settings, Display)', 'Replay the walk-round any time from Settings, Game', 'Online rooms stay open to new pilots when the link to matchmaking drops'];
+const RELEASE = 17, NEWS = ['More to set up your way in Settings, Display: km/h and metres, instrument brightness, field of view, camera shake, and the kill camera on or off', 'Nobody flies alone: every sortie has a wingman, waiting overhead when you start on the ground', 'Radio calls in the story are captions now, in the size you chose, clear of the instruments', 'An opening scene the first time you start the game: the duel over the bay, between black bars, while the story is set (watch it again from Settings, Game)', 'Your first flight starts with a walk-round: Wing Commander Hale meets you at the aircraft and takes you round her, nose to nozzle, before you fly', 'Captions for everything that is said, in four sizes, with or without a backing (Settings, Display)', 'Replay the walk-round any time from Settings, Game', 'Online rooms stay open to new pilots when the link to matchmaking drops'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -352,7 +352,7 @@ function updateCamera(dt, alpha) {
     const yaw = clamp(Math.atan2(-b.x, -b.z) * k, watch ? -2.5 : -1, watch ? 2.5 : 1) + clamp(p.omega.y * 0.25, -0.5, 0.5), pitch = clamp(Math.asin(clamp(b.y, -1, 1)) * k, -0.5, watch ? 1.35 : 0.8) + clamp(p.omega.x * 0.22, -0.15, 0.45);
     headYaw += (yaw - headYaw) * ease(dt, 6); headPitch += (pitch - headPitch) * ease(dt, 6);
     camera.position.copy(b.set(-Math.sin(headYaw) * 0.16, eye.y - clamp((p.g - 1) * 0.012, -0.03, 0.09), eye.z).multiplyScalar(p.spec.scale || 1).applyQuaternion(p.quat)).add(rp);
-    camera.quaternion.copy(p.quat); camera.rotateY(headYaw); camera.rotateX(headPitch); camera.rotateZ(clamp(p.omega.z * 0.03, -0.08, 0.08)); fov = 72; }
+    camera.quaternion.copy(p.quat); camera.rotateY(headYaw); camera.rotateX(headPitch); camera.rotateZ(clamp(p.omega.z * 0.03, -0.08, 0.08)); fov = 72 + (save.fov || 0); }
   else if (viewMode === 'flyby' && !(slowmo > 0 && killCam)) { // a camera standing ahead of the aircraft that watches it come, pass and go, then moves on
     if (!flyby.t || (flyby.t -= dt) <= 0 || flyby.pos.distanceTo(rp) > Math.max(900, speed * 5)) { flyby.t = 6; flyby.pos.copy(rp).addScaledVector(p.vel, 2.3).addScaledVector(c.set(1, 0, 0).applyQuaternion(p.quat).setY(0).normalize(), (Math.random() < 0.5 ? -1 : 1) * len * (1.2 + Math.random()));
       flyby.pos.y += len * (Math.random() * 0.9 - 0.35); flyby.pos.y = Math.max(flyby.pos.y, Math.max(0, terrainHeight(flyby.pos.x, flyby.pos.z)) + 2); }
@@ -366,9 +366,9 @@ function updateCamera(dt, alpha) {
     camera.position.copy(rp).addScaledVector(camDir, -dist).addScaledVector(UP, h);
     camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 2.5);
     camera.up.copy(camUp); camera.lookAt(c.copy(rp).addScaledVector(camDir, 400).addScaledVector(UP, h));
-    fov = 58 + clamp(speed / 380, 0, 1) * 12 + p.ab * 5;
+    fov = 58 + (save.fov || 0) + clamp(speed / 380, 0, 1) * 12 + p.ab * 5;
   }
-  shake = Math.max(0, shake - dt * 2.2); const s = shake + (mode === 'fly' && p.alive ? clamp((speed - 150) / 900, 0, 0.12) * (p.agl < 150 ? 2 : 1) + p.ab * 0.05 + Math.max(0, p.g - 6) * 0.04 + (p.sep > 0.25 && !p.onGround ? 0.5 : 0) : 0); // the airframe shakes when the wing stalls
+  shake = Math.max(0, shake - dt * 2.2); const s = (shake + (mode === 'fly' && p.alive ? clamp((speed - 150) / 900, 0, 0.12) * (p.agl < 150 ? 2 : 1) + p.ab * 0.05 + Math.max(0, p.g - 6) * 0.04 + (p.sep > 0.25 && !p.onGround ? 0.5 : 0) : 0)) * (save.shake ?? 1); // the airframe shakes when the wing stalls
   if (s > 0) { camera.rotateX((Math.random() - 0.5) * 0.012 * s); camera.rotateY((Math.random() - 0.5) * 0.012 * s); camera.rotateZ((Math.random() - 0.5) * 0.02 * s); }
   const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive, P = entry?.group.userData; stage.pit.enabled = inPit;
   if (P && !!P.inPit !== inPit) { P.inPit = inPit; entry.group.traverse(o => o.layers.set(inPit ? 1 : 0)); if (P.pilot) P.pilot.visible = !inPit; if (P.skin) { P.skin.visible = !inPit; P.frame.visible = inPit; } }                // from the cockpit, the aircraft is drawn in its own pass, without the pilot's head
@@ -474,6 +474,11 @@ function prefs(page, sub, redraw, flying) {
     note('Unlimited draws every frame the device can make, past what the screen can show. It lowers the delay between your hand and the picture on a fast machine, and uses more power. Turn on the counter to see the figure.');
     chips('Caption size', () => save.cap || 'm', v => { save.cap = v; }, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large'], ['xl', 'Extra large']]); chips('Caption backing', () => save.capBg !== false, v => { save.capBg = v; }, [[true, 'Dark panel'], [false, 'None']]);
     chips('Frame rate counter', () => !!save.fps, v => { save.fps = v; }, [[false, 'Hidden'], [true, 'Shown']]);
+    chips('Speed and height', () => save.units || 'kt', v => { save.units = v; }, [['kt', 'Knots and feet'], ['metric', 'km/h and metres']]);
+    stepper('Instrument brightness', () => save.hudA ?? 1, v => { save.hudA = v; }, 0.3, 1, 0.1, v => Math.round(v * 100) + '%');
+    stepper('Field of view', () => save.fov || 0, v => { save.fov = v; }, -10, 15, 5, v => (v > 0 ? '+' : '') + v + '°');
+    chips('Camera shake', () => save.shake ?? 1, v => { save.shake = v; }, [[1, 'Full'], [0.5, 'Half'], [0, 'Off']]);
+    chips('Kill camera', () => save.killcam || 'on', v => { save.killcam = v; }, [['on', 'On'], ['off', 'Off']]);
     chips('Head-up display colour', () => save.hud || 'auto', v => { save.hud = v; }, [['auto', 'Standard'], ['amber', 'Amber'], ['white', 'White'], ['cyan', 'Cyan']]);
   } else {
     field('Callsign', save.name, v => { save.name = v.slice(0, 16); }, 16, 'Pilot');
@@ -653,7 +658,7 @@ function advance(dt) {
     else if (o && o.type === 'land' && p.alive && !p.onGround && p.agl < 600) hint = `Gear ${p.gearDown ? 'down ✓' : tp ? 'UP: tap Gear' : 'UP: press G'}   flaps ${p.flapsDown ? '✓' : tp ? ': tap Flaps' : ': press F'}   aim for ${(p.spec.vStall * 1.3 * KT).toFixed(0)} knots, sink under ${(p.spec.sinkLimit * 0.6 * FT * 60).toFixed(0)} ft/min`;
     else if (o && o.type === 'land' && p.onGround && p.vel.length() > 6) hint = tp ? 'Hold Brake' : 'Hold B to brake';
     else if (p.realistic && p.alive && p.fuel <= 0) hint = 'Out of fuel';
-    hud.draw(dt, { color: HUDC[save.hud] || '', player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock, lift: padLift });
+    hud.draw(dt, { metric: save.units === 'metric', color: HUDC[save.hud] || '', player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock, lift: padLift });
     audio.update(p, { paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
     const t = mission.doneAt || mission.time, top = (net ? '' : clockText(t) + (mission.par ? `<small>${t <= mission.par[1] ? 'gold ' + clockText(mission.par[1]) : t <= mission.par[0] ? 'silver ' + clockText(mission.par[0]) : 'bronze'}</small>` : '')) + (p.realistic ? `<small>fuel ${Math.round(p.fuel)} kg</small>` : '');
     if (top !== topText) $('top').innerHTML = topText = top;

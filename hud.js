@@ -78,8 +78,8 @@ export function createHud(canvas, camera, lens) {
 
     // Flight data, bottom left: speed in knots and altitude in feet, large.
     x.strokeStyle = x.fillStyle = col; const L = 28 * S, Bm = H - 30 * S - H * (st.lift || 0);   // lift: the share of the screen the on-screen controls take at the bottom, so the instruments sit above them, not under the thumbs
-    font(15); x.globalAlpha = 0.8; text('KTS', L, Bm - 62 * S); text('FT', L + 150 * S, Bm - 62 * S); x.globalAlpha = 1;
-    font(58, 700); text((p.ias * KT).toFixed(0), L, Bm - 8 * S); text((p.pos.y * FT).toFixed(0), L + 150 * S, Bm - 8 * S);
+    font(15); x.globalAlpha = 0.8; text(st.metric ? 'KM/H' : 'KTS', L, Bm - 62 * S); text(st.metric ? 'M' : 'FT', L + 150 * S, Bm - 62 * S); x.globalAlpha = 1;
+    font(58, 700); text((p.ias * (st.metric ? 3.6 : KT)).toFixed(0), L, Bm - 8 * S); text((p.pos.y * (st.metric ? 1 : FT)).toFixed(0), L + 150 * S, Bm - 8 * S);
     font(15); text(`G ${p.g.toFixed(1)}    AOA ${(p.alpha * 57.3).toFixed(0)}°    ${jet ? 'M ' + p.mach.toFixed(2) : 'VS ' + (p.vel.y * FT * 60).toFixed(0)}    HDG ${String(Math.round(p.heading * 57.3) % 360).padStart(3, '0')}`, L, Bm + 14 * S);
     x.strokeRect(L, Bm - 112 * S, 150 * S, 9 * S); x.fillRect(L, Bm - 112 * S, 150 * S * Math.min(p.thr, 0.9) / 0.9 * (jet ? 0.82 : 1), 9 * S); if (jet && p.ab > 0) { x.fillStyle = '#ff9a3a'; x.fillRect(L + 150 * S * 0.82, Bm - 112 * S, 150 * S * 0.18 * p.ab, 9 * S); x.fillStyle = col; }
     font(12); text(jet && p.ab > 0 ? 'AFTERBURNER' : 'THROTTLE', L, Bm - 118 * S);
