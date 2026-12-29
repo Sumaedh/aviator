@@ -58,7 +58,7 @@ export class Battle {
       if (ac.alive) { this.pilot(ac, dt); this.weapons(ac, dt); }
       const was = ac.alive; ac.step(dt, this.env);
       if (was && !ac.alive) this.killed(ac, null, ac.crashWhy || 'crashed');
-      if (!ac.alive && ac.crashed && !ac.wreckDone) { ac.wreckDone = true; this.events.push({ type: 'explosion', pos: ac.pos.clone(), size: 26, water: ac.crashed === 'water' }); }
+      if (!ac.alive && ac.crashed && !ac.wreckDone) { ac.wreckDone = true; this.events.push({ type: 'explosion', pos: ac.pos.clone(), size: 26, water: ac.crashed === 'water', ground: ac.crashed !== 'water' }); }
     }
     this.stepBullets(dt); this.stepMissiles(dt); this.stepGround(dt);
     for (let i = this.flares.length - 1; i >= 0; i--) { const fl = this.flares[i]; fl.life -= dt; fl.vel.y -= 5 * dt; fl.vel.multiplyScalar(1 - 1.2 * dt); fl.pos.addScaledVector(fl.vel, dt); if (fl.life <= 0) this.flares.splice(i, 1); }
@@ -181,14 +181,14 @@ export class Battle {
       if (hit) { if (W.splash && m.life > 0) this.splash(m, W); this.explode(m, W.splash ? W.splash * 0.6 : 9); }
     }
   }
-  explode(m, size) { m.alive = false; this.missiles.splice(this.missiles.indexOf(m), 1); this.events.push({ type: 'explosion', pos: m.pos.clone(), size, water: m.pos.y < 1.5 && terrainHeight(m.pos.x, m.pos.z) <= 0 }); }
+  explode(m, size) { m.alive = false; this.missiles.splice(this.missiles.indexOf(m), 1); this.events.push({ type: 'explosion', pos: m.pos.clone(), size, water: m.pos.y < 1.5 && terrainHeight(m.pos.x, m.pos.z) <= 0, ground: m.pos.y - terrainHeight(m.pos.x, m.pos.z) < 4 && terrainHeight(m.pos.x, m.pos.z) > 0 }); }
   splash(m, W) {
     for (const g of this.ground) { if (!g.alive || g.team === m.team) continue; const dd = Math.max(0, m.pos.distanceTo(g.pos) - g.r); if (dd < W.splash) this.hurtGround(g, W.dmg * (1 - dd / W.splash), m.owner); }
     for (const ac of this.aircraft) if (ac.alive && ac.team !== m.team && ac.pos.distanceTo(m.pos) < W.splash * 0.6) this.hurt(ac, W.dmg * 0.5, m.owner, m.kind);
   }
   hurtGround(g, n, by) {
     if (!g.alive) return; g.hp -= n;
-    if (g.hp <= 0) { g.alive = false; this.kills[1 - g.team]++; if (by && by.spec) by.groundKills = (by.groundKills || 0) + 1; this.events.push({ type: 'groundkill', g, by }); this.events.push({ type: 'explosion', pos: g.pos.clone(), size: g.kind === 'fuel' ? 45 : g.kind === 'ship' ? 60 : 18, burn: true });
+    if (g.hp <= 0) { g.alive = false; this.kills[1 - g.team]++; if (by && by.spec) by.groundKills = (by.groundKills || 0) + 1; this.events.push({ type: 'groundkill', g, by }); this.events.push({ type: 'explosion', pos: g.pos.clone(), size: g.kind === 'fuel' ? 45 : g.kind === 'ship' ? 60 : 18, burn: true, ground: g.kind !== 'ship' });
       for (const o of this.ground) if (o.parent === g) o.alive = false; }
   }
 

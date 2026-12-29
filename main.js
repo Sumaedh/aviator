@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { createStage, loadRelief } from './gfx.js';
 import { createWorld, buildGroundUnit, burnOut, loadGround } from './world.js';
-import { buildAircraft, animateAircraft, SCHEMES, loadSkins, reskin } from './models.js';
+import { buildAircraft, animateAircraft, SCHEMES, loadSkins, reskin, repaint } from './models.js';
 import { createFx } from './fx.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
@@ -21,7 +21,7 @@ const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.fl
 
 // What is kept between visits: medals, best times, coins, paint, settings. Stored in this browser only.
 const SAVE = 'aviator.save.v2', PRIZE = [0, 100, 200, 350], MEDAL = ['', 'Bronze', 'Silver', 'Gold'];
-const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false, stats: { sorties: 0, kills: 0, ground: 0, secs: 0 }, stick: { kind: 'auto', twist: 'auto', lever: 'auto', flip: false } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false, owner: false, skins: {}, stats: { sorties: 0, kills: 0, ground: 0, secs: 0 }, stick: { kind: 'auto', twist: 'auto', lever: 'auto', flip: false } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 const keep = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
 function applySettings() { if (params.has('quality')) { stage.quality = +params.get('quality'); stage.lockQuality = true; } else if (save.quality === 'auto') stage.lockQuality = false; else { stage.quality = { low: 0, medium: 1, high: 2 }[save.quality]; stage.lockQuality = true; } audio.volume(save.volume / 12); }
@@ -38,6 +38,8 @@ stage.onThunder = () => audio.thunder();
 const aim = { yaw: 0, pitch: 0 }, aimDir = new THREE.Vector3(0, 0, -1), camDir = new THREE.Vector3(0, 0, -1), camUp = new THREE.Vector3(0, 1, 0);
 const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), rp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), q0 = new THREE.Quaternion();
 const AIRS = { golden: { x: 1.5, z: 1, gust: 0.13 }, day: { x: 4.2, z: 1.8, gust: 0.28 }, dusk: { x: 2.5, z: -1, gust: 0.16 }, storm: { x: 9, z: 4, gust: 1 } };   // wind (m/s, the way the air moves) and rough air for each sky
+if (save.scheme && save.scheme !== 'standard' && !Object.keys(save.skins).length) for (const k of ['peregrine', 'condor', 'swift', 'marlin']) save.skins[k] = save.scheme;   // saves from before each aircraft had its own paint
+const skin = () => (SCHEMES[save.skins[save.aircraft]] ? save.skins[save.aircraft] : 'standard');
 const level = () => ui.tab === 'campaign' ? EVENTS[ui.event].levels[ui.level] : ui.tab === 'online' ? SANDBOX.arena : SANDBOX[ui.sub];
 
 // ---------------------------------------------------------------- who is holding what: a mouse, a touchpad, thumbs on glass, keys, a gamepad
@@ -50,7 +52,7 @@ function showPad() { const s = scheme(), flying = mode === 'fly'; document.body.
 addEventListener('resize', () => showPad());
 
 // ---------------------------------------------------------------- scene contents for the current battle
-function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? save.scheme : 'standard'), ac === player); objects.add(group); crafts.push({ ac, group }); }
+function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player); objects.add(group); crafts.push({ ac, group }); }
 function populate() {
   objects.clear(); crafts.length = 0; groundMeshes.clear(); gateMeshes.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac);
@@ -59,14 +61,19 @@ function populate() {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(g.r * 0.88, g.r * 0.02, 8, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 0.6), fog: false, transparent: true, opacity: 0.9 }));
     ring.position.set(g.x, g.y, g.z); const prev = i ? mission.gates[i - 1] : { x: player.pos.x, y: g.y, z: player.pos.z }; ring.lookAt(prev.x, g.y, prev.z); objects.add(ring); gateMeshes.push(ring); });
 }
-function attract() { // behind the menu: the chosen aircraft and two wingmen circling the bay
+let duel = null, duelEnd = 0, sceneKey = '';
+function attract() { // behind the menu: two fighters of the same era flying a guns-only duel over the bay, filmed over each one's shoulder. In the hangar: your aircraft and two wingmen, flying steady so you can look at the paint
+  const hangar = ui.tab === 'hangar', key = [hangar, save.aircraft, skin(), ui.tab === 'campaign' ? level().time : ui.time].join(); if (key === sceneKey && mode === 'menu' && player?.alive && battle.aircraft.includes(player) && !duelEnd) return; sceneKey = key; duelEnd = 0;   // nothing to rebuild: the fight goes on while you change page
   battle.reset(); battle.net = null; mission = null; gen++; battle.era = SPECS[save.aircraft].era;
-  const sp = battle.era === 'jet' ? 190 : 105, lead = battle.addAircraft(save.aircraft, 0, { mode: 'fighter' }).place(HOME.x + 2600, 520, HOME.z - 6500, 1.2, sp);
-  lead.ai.patrol = { x: HOME.x + 1500, y: 520, z: HOME.z - 7500 };
-  for (let i = 1; i <= 2; i++) { const w = battle.addAircraft(save.aircraft, 0, { mode: 'fighter' }).place(lead.pos.x - 40 * i, 515, lead.pos.z + (i % 2 ? 35 : -35) * i, 1.2, sp); w.ai.leader = lead; w.ai.slot = i; }
+  const sp = battle.era === 'jet' ? 190 : 105, alt = hangar ? 520 : 1100, lead = battle.addAircraft(save.aircraft, 0, { mode: 'fighter', skill: hangar ? 'veteran' : 'ace' }).place(HOME.x + 2600, alt, HOME.z - 6500, 1.2, sp);
+  lead.ai.patrol = { x: HOME.x + 1500, y: alt, z: HOME.z - 7500 }; duel = null;
+  if (hangar) for (let i = 1; i <= 2; i++) { const w = battle.addAircraft(save.aircraft, 0, { mode: 'fighter' }).place(lead.pos.x - 40 * i, 515, lead.pos.z + (i % 2 ? 35 : -35) * i, 1.2, sp); w.ai.leader = lead; w.ai.slot = i; }
+  else { duel = battle.addAircraft({ peregrine: 'condor', condor: 'peregrine', swift: 'marlin', marlin: 'swift' }[save.aircraft], 1, { mode: 'fighter', skill: 'ace' }).place(lead.pos.x + Math.sin(1.2) * 1700, alt + 120, lead.pos.z - Math.cos(1.2) * 1700, 1.2 + Math.PI, sp);
+    for (const a of [lead, duel]) a.stores.aam = a.stores.rocket = a.stores.bomb = 0; }                       // guns only: the fight stays close and lasts
   player = lead; stage.setTime(ui.tab === 'campaign' ? level().time : ui.time); populate();
 }
 function fly(o = {}) {
+  sceneKey = '';
   { const ir = $('iris'); ir.classList.remove('opening'); void ir.offsetWidth; ir.classList.add('opening'); }   // the view opens through a growing circle
   const def = level(); gen++;
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn, name: save.name || 'You' });
@@ -120,31 +127,32 @@ addEventListener('pagehide', leaveOnline);
 function netStep(dt) {
   const p = player; netT -= dt; meT -= dt; netThreat -= dt;
   if (netT <= 0) { netT = 1 / 15; net.send({ t: 's', p: p.pos.toArray().map(r1), q: p.quat.toArray().map(r3), v: p.vel.toArray().map(r1), a: [r1(p.thr), r1(p.ab), r1(p.gear), r1(p.g), (p.alive ? 1 : 0) | (p.trigger.gun && p.ammo > 0 ? 2 : 0) | (p.trigger.flare ? 4 : 0)] }); }
-  if (meT <= 0) { meT = 1; net.send({ t: 'me', n: save.name || 'Pilot', k: save.aircraft, sc: save.scheme, kills: p.kills, deaths });
+  if (meT <= 0) { meT = 1; net.send({ t: 'me', n: save.name || 'Pilot', k: save.aircraft, sc: skin(), kills: p.kills, deaths });
     const rows = [{ name: save.name || 'You', kills: p.kills, deaths }, ...peers.values()].sort((x, y) => y.kills - x.kills);
     $('scores').textContent = `Room ${ui.room}\n` + rows.map(x => `${x.name}  ${x.kills} / ${x.deaths}`).join('\n') + (peers.size ? '' : '\nwaiting for others'); }
   if (p.alive) respawnT = 4; else if ((respawnT -= dt) <= 0) { const s = spawnPoint(++spawnN); p.reset(); p.wreckDone = false; p.place(s.x, s.y, s.z, s.heading, p.spec.jet ? 230 : 115); p.input.throttle = 0.85; if (p.realistic) p.fuel = p.spec.fuelMax; p.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); hud.say('Back in the fight', '#7dff9c', 3); }
 }
 
 // ---------------------------------------------------------------- input
-const keys = new Set(), pressed = new Set(), mouse = { l: false, r: false, wheel: 0 }; let padWas = [], stickLever = null;
+const keys = new Set(), pressed = new Set(), tapped = new Set(), mouse = { l: false, r: false, wheel: 0 }; let padWas = [], stickLever = null;
 const typing = e => e.target instanceof HTMLInputElement;
-addEventListener('keydown', e => { if (typing(e)) return; if (!e.repeat) { keys.add(e.code); pressed.add(e.code); } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.code) && mode === 'fly') e.preventDefault(); audio.wake(); });
+addEventListener('keydown', e => { if (typing(e)) return; if (!e.repeat) { keys.add(e.code); pressed.add(e.code); tapped.add(e.code); } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.code) && mode === 'fly') e.preventDefault(); audio.wake(); });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.l = mouse.r = false; });
-view.addEventListener('mousedown', e => { if (e.button === 0) mouse.l = true; if (e.button === 2) mouse.r = true; if (mode === 'fly' && !paused && !mouseAim && scheme() === 'mouse') lockPointer(); });
+view.addEventListener('mousedown', e => { if (e.button === 0) { mouse.l = true; tapped.add('Mouse0'); } if (e.button === 2) { mouse.r = true; tapped.add('Mouse2'); } if (mode === 'fly' && !paused && !mouseAim && scheme() === 'mouse') lockPointer(); });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
 addEventListener('contextmenu', e => e.preventDefault()); addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('touchmove', e => { if (mode === 'fly' && !paused) e.preventDefault(); }, { passive: false });   // a thumb on the glass flies the aircraft: it never scrolls or zooms the page
 addEventListener('wheel', e => { mouse.wheel -= Math.sign(e.deltaY) * 0.08; }, { passive: true });
 addEventListener('pointerdown', e => { const t = e.pointerType === 'touch'; if (t !== touchOn && (t || e.pointerType === 'mouse')) { touchOn = t; showPad(); } }, true); // Auto follows whichever you used last: finger or mouse
 addEventListener('mousemove', e => { const R = Math.min(innerWidth, innerHeight) * 0.4; cur.x = clamp((e.clientX - innerWidth / 2) / R, -1, 1); cur.y = clamp((e.clientY - innerHeight / 2) / R, -1, 1); if (!mouseAim || paused) return; const k = 0.0019 * save.sens; aim.yaw += e.movementX * k; aim.pitch = clamp(aim.pitch - e.movementY * k * (save.invert ? -1 : 1), -1.5, 1.5); });
-function lockPointer() { try { const r = view.requestPointerLock?.(); r?.catch?.(() => {}); } catch { /* refused: keyboard flying still works */ } }
+function lockPointer() { if (scheme() !== 'mouse') return; try { const r = view.requestPointerLock?.(); r?.catch?.(() => {}); } catch { /* refused: keyboard flying still works */ } }
 document.addEventListener('pointerlockchange', () => { const was = mouseAim; mouseAim = document.pointerLockElement === view; if (was && !mouseAim && mode === 'fly' && !paused && $('panel').hidden) pause(true); });
 
-const down = (...k) => k.some(x => keys.has(x)) ? 1 : 0, hit = (...k) => k.some(x => pressed.has(x));
+const down = (...k) => k.some(x => keys.has(x) || tapped.has(x)) ? 1 : 0,   // tapped: a click or key press that began and ended between two frames still counts once (a quick right-click used to launch nothing)
+  hit = (...k) => k.some(x => pressed.has(x));
 // On-screen buttons press the same keys the keyboard does, so everything behind them is one code path.
 for (const bt of document.querySelectorAll('#pad [data-key]')) { const code = bt.dataset.key, hold = bt.hasAttribute('data-hold'), up = () => { keys.delete(code); bt.classList.remove('on'); };
-  bt.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); pressed.add(code); if (hold) { keys.add(code); bt.classList.add('on'); try { bt.setPointerCapture(e.pointerId); } catch { /* a synthetic press has no pointer to capture */ } } });
+  bt.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); pressed.add(code); tapped.add(code); if (hold) { keys.add(code); bt.classList.add('on'); try { bt.setPointerCapture(e.pointerId); } catch { /* a synthetic press has no pointer to capture */ } } });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) bt.addEventListener(t, up); }
 const drag = (box, move, end) => { box.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); box.setPointerCapture(e.pointerId); move(e); }); box.addEventListener('pointermove', e => { if (box.hasPointerCapture(e.pointerId)) move(e); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(t, end); };
 let hold = null; // where the thumb came down: the stick appears under it, anywhere on the left side of the screen
@@ -186,7 +194,8 @@ function control(dt) { // the player's hands on the aircraft, once per rules ste
   if (stick) { const lv = (1 - (save.stick.flip ? -1 : 1) * (pad.axes[SA.lever] ?? 1)) / 2; if (stickLever == null || Math.abs(lv - stickLever) > 0.015) { if (stickLever != null) p.input.throttle = lv; stickLever = lv; } }   // the lever sets the throttle outright, once it has been moved
   p.input.brake = down('KeyB') || btn(B.brake) ? 1 : 0;
   p.aimHelp = p.assist ? (sch === 'touch' ? 0.04 : mouseAim ? 0.014 : 0.03) : 0;                                   // Assisted: the guns are laid on the firing solution once the nose is nearly on it. More help where the controls are coarser
-  p.trigger.gun = !!(down('Space') || (mouse.l && (mouseAim || sch === 'pointer')) || btn(B.gun)); p.trigger.fire = !!(down('Enter') || (mouse.r && (mouseAim || sch === 'pointer')) || btn(B.fire)); p.trigger.flare = !!(down('KeyX') || btn(B.flare));
+  const click = sch !== 'touch';                                                                                       // the mouse buttons shoot in every scheme but touch, pointer locked or not
+  p.trigger.gun = !!(down('Space') || (click && (mouse.l || tapped.has('Mouse0'))) || btn(B.gun)); p.trigger.fire = !!(down('Enter') || (click && (mouse.r || tapped.has('Mouse2'))) || btn(B.fire)); p.trigger.flare = !!(down('KeyX') || btn(B.flare));
   if (!p.target || !p.target.alive) { if ((hintT += dt) > 0.5) { hintT = 0; battle.cycleTarget(p, false); } }
 }
 const BUILD = (v => v ? `Version of ${new Date(v * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : '')(+new URL(import.meta.url).searchParams.get('v'));   // deploy.sh stamps the release time into the address this file is loaded from
@@ -197,7 +206,7 @@ function switches() { // key and button presses that toggle something: handled o
     if (hit('KeyG') || tap(B.gear)) { p.gearDown = !p.gearDown; audio.gear(); } if (hit('KeyF') || tap(B.flaps)) p.flapsDown = !p.flapsDown;
     const list = ['aam', 'rocket', 'bomb'].filter(k => p.spec.stores[k]); let pick = hit('KeyR') || tap(B.weapon) ? list[(list.indexOf(p.weapon) + 1) % list.length] : null;
     list.forEach((k, i) => { if (hit('Digit' + (i + 1))) pick = k; });                                // R steps through the weapons, the number keys pick one outright
-    if (pick) { p.weapon = pick; hud.say(`${WEAPON[pick]}: ${p.stores[pick]} left. ${onScreen() ? 'Fire' : mouseAim ? 'Right mouse button or Enter' : 'Enter'} launches, ${onScreen() ? 'Guns' : 'Space'} is the cannon`, '#9fe0ff', 3.5); }
+    if (pick) { p.weapon = pick; hud.say(`${WEAPON[pick]}: ${p.stores[pick]} left. ${scheme() === 'touch' ? 'Fire' : 'Right mouse button or Enter'} launches, ${onScreen() ? 'Guns' : 'Space'} is the cannon`, '#9fe0ff', 3.5); }
     if (weaponBtn.textContent !== WEAPON[p.weapon]) weaponBtn.textContent = WEAPON[p.weapon];           // the on-screen button always names what Fire will launch
     if (hit('KeyT', 'Tab') || tap(B.target)) battle.cycleTarget(p, true);
     if (hit('KeyC') || tap(B.view)) { save.view = viewMode = viewMode === 'chase' ? 'cockpit' : 'chase'; keep(); }   // the view you last flew in is the view the next flight starts in
@@ -211,7 +220,7 @@ function switches() { // key and button presses that toggle something: handled o
 function events() {
   for (const e of battle.events) {
     const d = e.pos ? e.pos.distanceTo(camera.position) : 0;
-    if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water); audio.explosion(d); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
+    if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground); audio.explosion(d); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
     else if (e.type === 'gun') { if (e.ac.pos.distanceTo(camera.position) < 2500) for (const port of e.ac.spec.gun.ports) fx.muzzle(a.set(port[0], port[1], port[2] - 1).multiplyScalar(e.ac.spec.scale || 1).applyQuaternion(e.ac.quat).add(e.ac.pos), e.ac.vel); if (e.ac === player) shake = Math.max(shake, 0.12); }
     else if (e.type === 'spark') { fx.spark(e.pos); if (e.on && e.on !== player && mode === 'fly' && d < 1500) audio.hit(); }
     else if (e.type === 'puff') fx.puff(e.pos, e.water);
@@ -238,7 +247,8 @@ function sync(alpha, dt) {
   for (const [g, m] of groundMeshes) { if (g.kind === 'truck' && g.alive) { m.position.copy(g.pos); m.position.y -= 2; m.rotation.y = -g.heading; } if (g.kind === 'aaa' && g.aim && g.alive) m.lookAt(g.aim.pos.x, m.position.y, g.aim.pos.z), m.rotateY(Math.PI); if (g.kind === 'radar' && g.alive) m.getObjectByName('dish').rotation.z += dt; }
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
-const lean = { x: 0, y: 0, tx: 0, ty: 0 }; let heroAt = 0, heroKey = '', lastTitle = '';
+const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
+const OWNER = '2ef10d2495c485f17e793357a0ca2495537d7077cd6ca75bea96f8105c81af4a';   // SHA-256 of the owner's code (Settings > Owner code). The code itself is in no file here
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -249,7 +259,12 @@ function updateCamera(dt, alpha) {
   const wide = mode === 'menu' && innerWidth > 900, vw = innerWidth, vh = innerHeight;                                       // in the menu the aircraft is framed to the right of the panel
   if (wide) { if (!camera.view?.enabled || camera.view.fullWidth !== vw || camera.view.fullHeight !== vh) camera.setViewOffset(vw, vh, -240, 0.03 * vh, vw, vh); } else if (camera.view?.enabled) camera.clearViewOffset();   // -240: half the 480-wide panel
   if (mode === 'menu') { lean.x += (lean.tx - lean.x) * Math.min(1, dt * 3); lean.y += (lean.ty - lean.y) * Math.min(1, dt * 3); const hero = Math.max(0, 1 - (performance.now() - heroAt) / 1300);
-    const ang = clock * 0.11 + 2.4 + lean.x * 0.22, far = 1.75 * (1 + 0.45 * hero * hero); b.set(Math.sin(ang) * len * far, len * (0.3 + 0.12 * Math.sin(clock * 0.07) + lean.y * 0.16), Math.cos(ang) * len * far); camera.position.copy(rp).add(b.applyQuaternion(p.quat)); camera.up.copy(UP); camera.lookAt(rp); fov = 42; }
+    const foe = duel && duel.alive && p.alive ? duel : null, shot = foe ? Math.floor(clock / 9) % 3 : 1;                 // the duel is cut every nine seconds: over your shoulder, round your aircraft, over the other pilot's shoulder
+    if (shot === 1) { const ang = clock * 0.11 + 2.4 + lean.x * 0.22, far = 1.75 * (1 + 0.45 * hero * hero); b.set(Math.sin(ang) * len * far, len * (0.3 + 0.12 * Math.sin(clock * 0.07) + lean.y * 0.16), Math.cos(ang) * len * far); camera.position.copy(rp).add(b.applyQuaternion(p.quat)); camera.up.copy(UP); camera.lookAt(rp); }
+    else { dB.copy(foe.pos).addScaledVector(foe.vel, alpha); const A = shot ? dB : rp, B = shot ? rp : dB; dA.copy(A).sub(B).normalize(); if (shot !== shotWas) camOff.copy(dA); else camOff.lerp(dA, ease(dt, 2.2)).normalize();
+      b.crossVectors(UP, camOff).normalize(); camera.position.copy(A).addScaledVector(camOff, len * 2.3).addScaledVector(b, len * (0.7 + lean.x * 0.5)); camera.position.y += len * (0.5 + lean.y * 0.2); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 4);
+      camera.up.copy(UP); camera.lookAt(b.copy(A).lerp(B, 0.06)); }
+    shotWas = shot; fov = 42; }
   else if (!p.alive) { camera.up.copy(UP); if (camera.position.distanceTo(rp) < 60) camera.position.addScaledVector(b.copy(camera.position).sub(rp).setY(0.4).normalize(), 20 * dt); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 6); camera.lookAt(rp); }
   else if (viewMode === 'cockpit') { // the pilot's head: it looks where the aircraft is being flown, leads the turn, sinks under g, and can lock onto the target
     const eye = entry.group.userData.eye, watch = keys.has('KeyV') && p.target && p.target.alive, k = watch ? 1 : mouseAim ? 0.6 : 0;
@@ -301,7 +316,7 @@ function finish() {
     L ? `Touchdown ${(L.sink * FT * 60).toFixed(0)} ft/min at ${(L.speed * KT).toFixed(0)} kts: ${L.sink < 1.5 ? 'greased it' : L.sink < 3 ? 'good' : 'firm'}` : '', prize ? `+${prize} coins` : ''].filter(Boolean).join('\n');
   const ev = EVENTS[ui.event], next = campaign && won && (ui.level + 1 < ev.levels.length || ui.event + 1 < EVENTS.length);
   won ? audio.good() : audio.bad();
-  card(won ? 'Mission complete' : 'Mission failed', won ? note || 'Good work.' : mission.why, stats,
+  card(won ? 'Mission complete' : 'Mission failed', won ? note || `Good work${save.name ? ', ' + save.name : ''}.` : mission.why, stats,
     [...(next ? [['Next level', () => { if (++ui.level >= ev.levels.length) { ui.level = 0; ui.event++; } fly(); lockPointer(); }, true]] : []), [won ? 'Fly again' : 'Try again', () => { fly(); lockPointer(); }, !next], ['Menu', toMenu]], !won, medal);
 }
 
@@ -323,9 +338,9 @@ function drawMap(def) { // the level from above: north is up, sea dark, land by 
 }
 function drawMenu() {
   const page = $('page'); page.textContent = ''; document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === ui.tab));
-  $('fly').hidden = ui.tab !== 'campaign' && ui.tab !== 'free'; $('side').hidden = ui.tab === 'help' || ui.tab === 'settings'; $('wallet').textContent = `◆ ${save.coins} coins`;
+  $('fly').hidden = ui.tab !== 'campaign' && ui.tab !== 'free'; $('side').hidden = ui.tab === 'help' || ui.tab === 'settings'; $('wallet').innerHTML = `<span class="cs">${esc(save.name)}${save.name ? ' · ' : ''}</span>◆ ${save.coins} coins`;
   const TAB = { campaign: ['i', 'Campaign'], free: ['ii', 'Free flight'], online: ['iii', 'Online'], hangar: ['iv', 'Hangar'], help: ['v', 'How to play'], settings: ['vi', 'Settings'] }, ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
-  $('chap').innerHTML = `<i>${TAB[ui.tab][0]}.</i><span>${TAB[ui.tab][1]}</span><span>${rank().name} · ${medals()} of 105 medals</span>`;
+  $('chap').innerHTML = `<i>${TAB[ui.tab][0]}.</i><span>${TAB[ui.tab][1]}</span><span>${save.owner ? 'Owner · ' : ''}${rank().name} · ${medals()} of 105 medals</span>`; $('enlist').hidden = !!save.name || (TEST && !params.has('gate'));   // no flying without a pilot record
   $('fly').textContent = ui.tab === 'campaign' ? 'Fly ' + level().title : 'Fly';
   if (heroKey !== ui.tab + save.aircraft) { heroKey = ui.tab + save.aircraft; heroAt = performance.now(); }                              // a new page or aircraft: the camera starts wide and pushes in
   const heading = (a, b = '') => { const key = ui.tab + a + b, h = el('h2', key !== lastTitle ? 'ttl play' : 'ttl', `<span class="l"><span>${a}</span></span>${b ? `<span class="l" style="--i:1"><span><em>${b}</em></span></span>` : ''}`); lastTitle = key; page.append(h); }, split = name => { const w = name.split(' '); return w.length > 1 ? [w.slice(0, -1).join(' '), w.at(-1)] : [name]; };
@@ -357,10 +372,11 @@ function drawMenu() {
     const row = el('div', 'opts'), h = el('button', 'go', 'Open a room'), j = el('button', 'go alt', 'Join'); h.onclick = () => { audio.wake(); goOnline(true); }; j.onclick = () => { audio.wake(); goOnline(false); }; row.append(h, j); page.append(row);
     if (ui.status) page.append(el('p', 'note', `<b>${esc(ui.status)}</b>`)); planes(); drawMap(SANDBOX.arena); title = 'Online Dogfight'; brief = 'Everyone for themselves over the bay. Shot down? You are back in a few seconds. The scoreboard shows kills and losses.';
   } else if (ui.tab === 'hangar') {
-    heading(...split(SPECS[save.aircraft].name)); planes(true); page.append(el('div', 'label', 'Paint')); const list = el('div', 'list');
-    for (const [key, sc] of Object.entries(SCHEMES)) { const own = save.owned.includes(key), bt = el('button', 'item'); bt.setAttribute('aria-pressed', key === save.scheme);
-      bt.innerHTML = `<b>${own ? '✓' : '◆'}</b><span>${sc.name}</span><i>${key === save.scheme ? 'On your aircraft' : own ? 'Owned' : sc.price + ' coins'}</i><span></span>`;
-      bt.onclick = () => { if (!own) { if (save.coins < sc.price) { ui.status = `${sc.name} costs ${sc.price} coins. You have ${save.coins}: medals and kills earn more.`; return drawMenu(); } save.coins -= sc.price; save.owned.push(key); } ui.status = ''; save.scheme = key; keep(); again(); }; list.append(bt); }
+    heading(...split(SPECS[save.aircraft].name)); planes(true); page.append(el('div', 'label', `Paint for the ${SPECS[save.aircraft].name}`)); const list = el('div', 'list');
+    for (const [key, sc] of Object.entries(SCHEMES)) { const own = save.owner || save.owned.includes(key), bt = el('button', 'item'); bt.setAttribute('aria-pressed', key === skin());
+      bt.innerHTML = `<b>${own ? '✓' : '◆'}</b><span>${sc.name}</span><i>${key === skin() ? 'On this aircraft' : own ? 'Owned' : sc.price + ' coins'}</i><span class="sw" style="--a:${sc.top || '#7b8791'};--b:${sc.camo || '#a8b0b6'}"></span>`;
+      const tryOn = k => { const g = crafts.find(x => x.ac === player)?.group; if (g) repaint(g, k); }; bt.onmouseenter = bt.onfocus = () => tryOn(key); bt.onmouseleave = bt.onblur = () => tryOn(skin());   // pointing at a scheme shows it on the aircraft
+      bt.onclick = () => { if (!own) { if (save.coins < sc.price) { ui.status = `${sc.name} costs ${sc.price} coins. You have ${save.coins}: medals and kills earn more.`; drawMenu(); return tryOn(key); } save.coins -= sc.price; save.owned.push(key); } ui.status = ''; save.skins[save.aircraft] = key; keep(); again(); }; list.append(bt); }
     page.append(list); if (ui.status) page.append(el('p', 'note', `<b>${esc(ui.status)}</b>`)); const s = SPECS[save.aircraft]; drawMap(SANDBOX.free); title = s.name;
     brief = `${s.role}. Stalls at ${(s.vStall * KT).toFixed(0)} knots, pulls ${s.gMax} g, ${s.power ? (s.power / 745.7).toFixed(0) + ' horsepower' : (s.tAb / 1000).toFixed(0) + ' kN of thrust with afterburner'}, ${(s.mass / 1000).toFixed(1)} tonnes.`; parText = flown(save.aircraft); kick = 'In the hangar';
   } else if (ui.tab === 'help') {
@@ -396,6 +412,8 @@ function drawMenu() {
         chips('Lever pushed forward', () => save.stick.flip, v => { save.stick.flip = v; }, [[false, 'More power'], [true, 'Less power']]); }
       if (pad) { const live = el('div', 'axes'); live.id = 'axes'; page.append(live); } }
     page.append(el('p', 'note', `${esc(BUILD)} Fighter models: generated with PicoBerry (Tripo), CC BY 4.0. Ground photographs: ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
+    if (save.owner) { page.append(el('p', 'note', '<b>Owner mode is on.</b> Every paint scheme is unlocked on this device.')); chips('Owner mode', () => true, () => { save.owner = false; }, [[true, 'On'], [false, 'Turn off']]); }
+    else { field('Owner code', '', async v => { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v.trim())); if ([...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('') === OWNER) { save.owner = true; keep(); drawMenu(); } }, 40, 'For the owner of this game'); page.lastElementChild.querySelector('input').type = 'password'; }
     drawMap(SANDBOX.free); title = 'Settings'; brief = 'Saved in this browser. Medals, coins and paint are kept here too, so they stay on this device.';
   }
   $('briefTitle').textContent = title; $('brief').textContent = brief; $('pars').innerHTML = parText; $('kick').textContent = kick; $('side').classList.remove('peek');
@@ -409,6 +427,7 @@ function record() { const S = save.stats, r = rank(), n = medals(), row = (k, v)
 { const nav2 = $('nav2'), logo = $('logo'), openNav = on => { if (on) record(); nav2.classList.toggle('open', on); nav2.setAttribute('aria-hidden', !on); logo.setAttribute('aria-expanded', on); };   // the logo opens every section at once
   logo.onclick = () => openNav(!nav2.classList.contains('open')); addEventListener('keydown', e => { if (e.code === 'Escape' && nav2.classList.contains('open')) { openNav(false); logo.focus(); } });
   nav2.querySelectorAll('button').forEach(b => b.onclick = () => { openNav(false); ui.tab = b.dataset.tab; ui.status = ''; attract(); drawMenu(); }); }
+$('enlistF').onsubmit = e => { e.preventDefault(); const v = $('enlistName').value.trim().slice(0, 16); if (v.length < 2) return; save.name = v; keep(); audio.wake(); drawMenu(); };
 addEventListener('gamepadconnected', () => { if (mode === 'menu') drawMenu(); }); addEventListener('gamepaddisconnected', () => { stickLever = null; if (mode === 'menu') drawMenu(); });
 setInterval(() => { const box = $('axes'), pad = box && !$('menu').hidden && getPad(); if (!pad) return;                    // Settings: each axis as a bar that follows the stick, and the buttons held down
   box.innerHTML = [...pad.axes].map((v, i) => `<span>Axis ${i + 1}</span><u style="--l:${(50 + Math.min(0, v) * 50).toFixed(1)}%;--w:${(Math.abs(v) * 50).toFixed(1)}%"></u><b>${v.toFixed(2)}</b>`).join('') + `<span>Buttons</span><b style="grid-column:2 / -1">${pad.buttons.map((b, i) => b.pressed ? i + 1 : 0).filter(Boolean).join(' ') || 'none held'}</b>`; }, 100);
@@ -422,10 +441,11 @@ function advance(dt) {
   clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= 0.3; } // the kill camera runs the world at a third speed
   if (mode === 'fly' && !paused) switches();
   const running = (mode === 'fly' && !paused) || mode === 'menu' || mode === 'result';
-  if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') control(STEP); battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else updateMission(mission, STEP); } acc -= STEP; } }
+  if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else updateMission(mission, STEP); } acc -= STEP; } }
   if (net && mode === 'fly') netStep(dt);
   if (mode === 'fly' && mission.status !== 'running') finish();
-  pressed.clear();
+  if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
+  pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();
   const alpha = running ? acc : 0, p = player;
   events(); sync(alpha, dt); updateCamera(dt, alpha); world.update(camera.position, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock); fx.update(running ? dt : 0, battle, crafts);
   if (mode === 'fly' || mode === 'result') {

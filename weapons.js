@@ -4,34 +4,47 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { air } from './gfx.js';
 
-const tint = (g, hex) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g.index ? g.toNonIndexed() : g; };
+// k: which finish a part has. 0 paint, 1 bare metal, 2 glass. The merged weapon keeps one draw group per finish.
+const tint = (g, hex, k = 0) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); const o = g.index ? g.toNonIndexed() : g; o.userData.k = k; return o; };
 // a body of revolution from [radius, station] pairs along the weapon's axis
-const turn = (pts, hex, seg = 14) => tint(new THREE.LatheGeometry(pts.map(([r, a]) => new THREE.Vector2(r, a)), seg).rotateX(Math.PI / 2), hex);
-// n flat fins from [station, radius] corners, set evenly round the body; `at` turns the set (45 degrees = an X when seen from behind)
-const fins = (pts, n, hex, at = 0, t = 0.012) => Array.from({ length: n }, (_, i) => tint(new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([a, r]) => new THREE.Vector2(a, r))), { depth: t, bevelEnabled: false }).translate(0, 0, -t / 2).rotateY(-Math.PI / 2).rotateZ(at + i * 2 * Math.PI / n), hex));
-const box = (w, h, d, x, y, z, hex) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex);
-const GREY = 0xc9cdd0, STEEL = 0x8d9399, OLIVE = 0x4b5036, GLASS = 0x141a22, YELLOW = 0xc7a12a, BROWN = 0x6a4a2c, POD = 0xaeb3b1, DARK = 0x2a2c2e;
+const turn = (pts, hex, seg = 14, k = 0) => tint(new THREE.LatheGeometry(pts.map(([r, a]) => new THREE.Vector2(r, a)), seg).rotateX(Math.PI / 2), hex, k);
+// n fins from [station, radius] corners, set evenly round the body, with chamfered edges; `at` turns the set (45 degrees = an X when seen from behind)
+const fins = (pts, n, hex, at = 0, t = 0.012, k = 0) => Array.from({ length: n }, (_, i) => tint(new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([a, r]) => new THREE.Vector2(a, r))), { depth: t * 0.3, bevelEnabled: true, bevelThickness: t * 0.35, bevelSize: 0.008, bevelSegments: 1 }).translate(0, 0, -t * 0.15).rotateY(-Math.PI / 2).rotateZ(at + i * 2 * Math.PI / n), hex, k));
+const box = (w, h, d, x, y, z, hex, k = 0) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex, k);
+const nose = (R, z0, z1, n = 8, p = 0.6) => Array.from({ length: n + 1 }, (_, i) => [R * (i / n) ** p, z0 + (z1 - z0) * i / n]);   // an ogive: blunt at the tip, running out tangent to the body
+const band = (r, z, w, hex, k = 0) => turn([[r, z], [r, z + w]], hex, 24, k), lug = (R, z) => box(0.022, 0.034, 0.06, 0, R + 0.012, z, STEEL, 1);
+const around = (g, n, at = 0) => Array.from({ length: n }, (_, i) => { const c = g.clone().rotateZ(at + i * 2 * Math.PI / n); c.userData.k = g.userData.k; return c; });
+const GREY = 0xc9cdd0, WHITE = 0xd9dcdc, STEEL = 0x8d9399, OLIVE = 0x4b5036, GLASS = 0x0c1016, YELLOW = 0xc7a12a, BROWN = 0x6a4a2c, POD = 0xaeb3b1, DARK = 0x1e2022, Q = Math.PI / 4;
 
 const SHAPES = {
-  // short-range heat-seeker: 2.9 m long, 127 mm body, glass seeker dome, four nose fins, four tail fins
-  aam: () => [turn([[0, -1.45], [0.034, -1.435], [0.054, -1.39], [0.0635, -1.31]], GLASS), turn([[0.0635, -1.31], [0.0635, 1.42], [0.05, 1.45], [0, 1.45]], GREY), turn([[0.0655, -0.78], [0.0655, -0.72]], YELLOW), turn([[0.0655, -0.2], [0.0655, -0.14]], BROWN),
-    ...fins([[-1.14, 0.06], [-0.98, 0.19], [-0.9, 0.19], [-0.87, 0.06]], 4, STEEL, Math.PI / 4), ...fins([[0.94, 0.06], [1.2, 0.29], [1.41, 0.29], [1.41, 0.06]], 4, STEEL, Math.PI / 4)],
-  // 70 mm folding-fin rocket, 1.4 m
-  rocket: () => [turn([[0, -0.7], [0.022, -0.66], [0.035, -0.55], [0.035, -0.3]], OLIVE, 8), turn([[0.035, -0.3], [0.035, 0.68], [0.025, 0.7], [0, 0.7]], GREY, 8), ...fins([[0.5, 0.03], [0.62, 0.1], [0.7, 0.1], [0.7, 0.03]], 4, STEEL, 0, 0.008)],
-  // 19-tube launcher with its nose fairing, 1.5 m by 0.4 m
-  pod: () => [turn([[0, -0.86], [0.09, -0.83], [0.17, -0.7], [0.203, -0.52]], 0x8f9492), turn([[0.203, -0.52], [0.203, 0.56], [0.17, 0.66]], POD), turn([[0.17, 0.66], [0, 0.66]], DARK), turn([[0.205, -0.52], [0.205, -0.47]], DARK), box(0.05, 0.05, 0.12, 0, 0.21, -0.18, STEEL), box(0.05, 0.05, 0.12, 0, 0.21, 0.18, STEEL)],
-  // 500 lb low-drag bomb: 2.2 m, 273 mm, four tail fins, yellow nose band
-  bomb: () => [turn([[0, -1.1], [0.03, -1.09], [0.03, -1.03], [0.075, -0.98], [0.115, -0.8], [0.1365, -0.5], [0.1365, 0.2], [0.11, 0.62], [0.07, 1.1], [0, 1.1]], OLIVE), turn([[0.119, -0.8], [0.1285, -0.68]], YELLOW),
-    ...fins([[0.66, 0.1], [0.92, 0.19], [1.1, 0.19], [1.1, 0.06]], 4, OLIVE, Math.PI / 4, 0.014), box(0.03, 0.04, 0.06, 0, 0.145, -0.18, STEEL), box(0.03, 0.04, 0.06, 0, 0.145, 0.18, STEEL)],
-  // propeller era: a 5 inch rocket, 1.7 m, on its two stubs; a fat 500 lb bomb with a box tail
-  rocket0: () => [turn([[0, -0.86], [0.03, -0.83], [0.0635, -0.68], [0.0635, -0.3]], OLIVE, 10), turn([[0.045, -0.3], [0.045, 0.84], [0, 0.86]], STEEL, 10), ...fins([[0.58, 0.04], [0.68, 0.19], [0.86, 0.19], [0.86, 0.04]], 4, STEEL, Math.PI / 4)],
-  bomb0: () => [turn([[0, -0.75], [0.035, -0.74], [0.035, -0.69], [0.11, -0.6], [0.17, -0.38], [0.18, -0.1], [0.165, 0.2], [0.09, 0.56], [0.06, 0.6]], OLIVE), turn([[0.176, -0.36], [0.181, -0.28]], YELLOW),
-    ...fins([[0.3, 0.12], [0.45, 0.2], [0.75, 0.2], [0.75, 0.05]], 4, OLIVE, 0, 0.014), turn([[0.2, 0.55], [0.2, 0.75]], OLIVE, 4).rotateZ(Math.PI / 4)],
+  // short-range heat-seeker: 2.9 m long, 127 mm body. Dark seeker dome, bare-metal guidance section with double-delta canards, painted warhead and motor with their colour bands,
+  // tail fins with a rolleron at each tip, three hangers on top, a cable cover underneath, a nozzle you can see into
+  aam: () => [turn(nose(0.0635, -1.45, -1.33, 8, 0.5), GLASS, 20, 2), turn([[0.0635, -1.33], [0.0635, -0.86]], 0x9aa0a5, 20, 1), band(0.0646, -1.33, 0.012, DARK), band(0.0646, -0.868, 0.008, DARK),
+    turn([[0.0635, -0.86], [0.0635, 1.4]], WHITE, 20), band(0.0648, -0.8, 0.05, YELLOW), band(0.0648, -0.6, 0.035, 0x7d8388, 1), band(0.0648, -0.2, 0.05, BROWN), band(0.0646, -0.52, 0.006, DARK), band(0.0646, 0.9, 0.006, DARK),
+    turn([[0.0635, 1.4], [0.058, 1.45]], STEEL, 20, 1), turn([[0.058, 1.45], [0.046, 1.37], [0, 1.37]], DARK, 20),
+    ...fins([[-1.16, 0.06], [-1.06, 0.15], [-0.99, 0.2], [-0.93, 0.2], [-0.9, 0.06]], 4, STEEL, Q, 0.01, 1), ...fins([[0.9, 0.06], [1.18, 0.3], [1.4, 0.3], [1.4, 0.06]], 4, WHITE, Q),
+    ...around(box(0.016, 0.05, 0.075, 0, 0.3, 1.355, STEEL, 1), 4, Q), box(0.03, 0.03, 0.06, 0, 0.075, -0.55, STEEL, 1), box(0.03, 0.03, 0.06, 0, 0.075, 0.2, STEEL, 1), box(0.03, 0.03, 0.06, 0, 0.075, 0.95, STEEL, 1), box(0.022, 0.012, 1.1, 0, -0.067, 0.3, GREY)],
+  // 70 mm folding-fin rocket, 1.4 m: olive warhead with its yellow band, pale motor tube, nozzle
+  rocket: () => [turn([...nose(0.035, -0.7, -0.52, 6), [0.035, -0.3]], OLIVE, 12), band(0.0358, -0.46, 0.03, YELLOW), turn([[0.035, -0.3], [0.035, 0.66]], WHITE, 12), turn([[0.035, 0.66], [0.028, 0.7], [0.018, 0.65], [0, 0.65]], DARK, 12), ...fins([[0.52, 0.03], [0.6, 0.11], [0.7, 0.11], [0.7, 0.03]], 4, STEEL, 0, 0.006, 1)],
+  // 19-tube launcher, 1.4 m by 0.4 m, flown without its nose fairing: you see the tubes and the tips of the rockets in them
+  pod: () => { const at = [[0, 0], ...Array.from({ length: 6 }, (_, i) => [0.076 * Math.cos(i * Math.PI / 3), 0.076 * Math.sin(i * Math.PI / 3)]), ...Array.from({ length: 12 }, (_, i) => [0.15 * Math.cos(i * Math.PI / 6), 0.15 * Math.sin(i * Math.PI / 6)])];
+    return [turn([[0.203, -0.7], [0.203, 0.5], [0.185, 0.6], [0.17, 0.66]], POD, 24), turn([[0, -0.699], [0.203, -0.699]], 0x6f7473, 24), turn([[0.17, 0.66], [0, 0.66]], DARK, 24), band(0.2046, -0.7, 0.03, STEEL, 1), band(0.2042, -0.25, 0.01, DARK), band(0.2042, 0.3, 0.01, DARK), lug(0.203, -0.18), lug(0.203, 0.18),
+      ...at.flatMap(([x, y]) => [tint(new THREE.CircleGeometry(0.031, 10).rotateY(Math.PI).translate(x, y, -0.7005), DARK), tint(new THREE.ConeGeometry(0.024, 0.07, 8).rotateX(-Math.PI / 2).translate(x, y, -0.69), OLIVE)])]; },
+  // 500 lb low-drag bomb: 2.2 m, 273 mm. Ogive body and boat tail, nose fuze with its arming vane, yellow nose band, four fins on a tail cone, two suspension lugs
+  bomb: () => [turn([...nose(0.1365, -1.03, -0.38, 10, 0.55), [0.1365, 0.25], [0.118, 0.6], [0.085, 0.82], [0.06, 1.08], [0, 1.08]], OLIVE, 24), turn([[0, -1.11], [0.024, -1.1], [0.03, -1.06], [0.03, -0.99]], STEEL, 12, 1), turn([[0.0795, -0.8], [0.09, -0.74]], YELLOW, 24),
+    box(0.075, 0.008, 0.012, 0, 0, -1.116, STEEL, 1), box(0.008, 0.075, 0.012, 0, 0, -1.116, STEEL, 1), ...fins([[0.6, 0.1], [0.86, 0.19], [1.08, 0.19], [1.08, 0.055]], 4, OLIVE, Q, 0.012), lug(0.1365, -0.18), lug(0.1365, 0.18), band(0.1372, 0.24, 0.008, DARK)],
+  // propeller era: a 5 inch rocket, 1.7 m, bare steel motor with two lug bands; a fat 500 lb bomb with a box tail
+  rocket0: () => [turn([...nose(0.0635, -0.86, -0.62, 7), [0.0635, -0.3]], OLIVE, 14), band(0.0645, -0.5, 0.03, YELLOW), turn([[0.0635, -0.3], [0.045, -0.27], [0.045, 0.84], [0.03, 0.86], [0, 0.84]], 0x9a9fa3, 14, 1), band(0.047, -0.2, 0.03, STEEL, 1), band(0.047, 0.45, 0.03, STEEL, 1),
+    ...fins([[0.56, 0.045], [0.66, 0.2], [0.86, 0.2], [0.86, 0.045]], 4, STEEL, Q, 0.008, 1)],
+  bomb0: () => [turn([...nose(0.18, -0.69, -0.2, 9, 0.5), [0.18, 0.05], [0.15, 0.3], [0.09, 0.56], [0.06, 0.6]], OLIVE, 22), turn([[0, -0.76], [0.03, -0.75], [0.035, -0.69], [0.035, -0.65]], STEEL, 10, 1), turn([[0.128, -0.45], [0.143, -0.39]], YELLOW, 22),
+    ...fins([[0.3, 0.1], [0.45, 0.2], [0.75, 0.2], [0.75, 0.05]], 4, OLIVE, 0, 0.01), turn([[0.2, 0.55], [0.2, 0.75]], OLIVE, 4).rotateZ(Q), lug(0.18, -0.12), lug(0.18, 0.12)],
 };
 const made = {};
-export const weaponGeo = name => made[name] ??= mergeGeometries(SHAPES[name]().map(g => { g.deleteAttribute('uv'); return g; }));
-let mat;
-export const weaponMat = () => mat ??= air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.15, side: THREE.DoubleSide }));
+export const weaponGeo = name => made[name] ??= (() => { const parts = SHAPES[name]().map(g => { g.deleteAttribute('uv'); return g; }).sort((a, b) => a.userData.k - b.userData.k), g = mergeGeometries(parts); let start = 0;
+  for (const k of [0, 1, 2]) { const n = parts.reduce((s, p) => s + (p.userData.k === k ? p.attributes.position.count : 0), 0); if (n) g.addGroup(start, n, k); start += n; } return g; })();
+let mats;
+export const weaponMats = () => mats ??= [{ roughness: 0.58, metalness: 0 }, { roughness: 0.34, metalness: 0.85 }, { roughness: 0.06, metalness: 0 }].map(o => air(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, ...o })));   // paint, bare metal, glass
+export const weaponMat = () => weaponMats()[0];
 // which shape a kind of store takes on a jet or a propeller aircraft, how far under the wing its axis hangs, and its radius
 export const STORE_SHAPE = (kind, jet) => kind === 'aam' ? 'aam' : kind === 'bomb' ? (jet ? 'bomb' : 'bomb0') : jet ? 'pod' : 'rocket0';
 export const HANG = { aam: 0.2, bomb: 0.26, bomb0: 0.25, pod: 0.3, rocket0: 0.13 };

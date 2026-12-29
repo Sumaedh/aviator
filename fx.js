@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { AIR, AIR_GLSL } from './gfx.js';
 import { terrainHeight } from './terrain.js';
-import { weaponGeo, weaponMat, Trails } from './weapons.js';
+import { weaponGeo, weaponMats, Trails } from './weapons.js';
 
 // Every particle is a lumpy puff, not a disc: its edge is eaten away by noise, more as it ages, and each has its own turn.
 // Smoke is lit like a ball by the sun and the sky. Fire cools as it ages: white-hot, yellow, orange, red, gone.
@@ -52,16 +52,21 @@ export function createFx(scene, camera, renderer) {
   const uScale = { value: 1 };
   const smoke = new Particles(scene, 7000, false, uScale), fire = new Particles(scene, 3500, true, uScale);
   const tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 1), new THREE.MeshBasicMaterial({ fog: false }), 3000); tracers.frustumCulled = false; tracers.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(tracers);
-  const rounds = {}, counts = {}; for (const k of ['aam', 'rocket', 'bomb', 'rocket0', 'bomb0']) { const r = rounds[k] = new THREE.InstancedMesh(weaponGeo(k), weaponMat(), 64); r.frustumCulled = false; r.count = 0; scene.add(r); } // each weapon flies as the same model that hung under the wing
-  const trails = new Trails(scene);
+  const rounds = {}, counts = {}; for (const k of ['aam', 'rocket', 'bomb', 'rocket0', 'bomb0']) { const r = rounds[k] = new THREE.InstancedMesh(weaponGeo(k), weaponMats(), 64); r.frustumCulled = false; r.count = 0; scene.add(r); } // each weapon flies as the same model that hung under the wing
+  const trails = new Trails(scene, 72);
   const fires = []; // long-burning wrecks: { pos, until, size }
 
-  function explosion(pos, size, water) { // a flash, a fireball that boils and cools, smoke rising out of it, burning fragments thrown clear
+  function explosion(pos, size, water, ground) { // a flash, a fireball that boils and cools, smoke rising out of it, burning fragments thrown clear
     const n = Math.min(60, 12 + size * 1.5);
-    fire.emit(pos.x, pos.y + size * 0.2, pos.z, 0, 0, 0, size * 5, 0.11, 7, 6, 4.5, 0.6, 0);
+    fire.emit(pos.x, pos.y + size * 0.2, pos.z, 0, 0, 0, size * 6.5, 0.09, 13, 12, 9.5, 0.6, 0);
     for (let i = 0; i < n; i++) { const s = size * (0.4 + Math.random()); fire.emit(pos.x + R(size * 0.25), pos.y + R(size * 0.25) + size * 0.25, pos.z + R(size * 0.25), R(s * 1.4), Math.abs(R(s * 1.4)) + s * 0.3, R(s * 1.4), size * (0.7 + Math.random() * 0.8), 0.5 + Math.random() * 0.9, 3.4, 2.6, 1.6, 1.8, 2.2, -1); }
-    for (let i = 0; i < n; i++) { const s = size * (0.3 + Math.random() * 0.9), g = 0.025 + Math.random() * 0.06; smoke.emit(pos.x + R(size * 0.35), pos.y + R(size * 0.3) + size * 0.3, pos.z + R(size * 0.35), R(s), Math.abs(R(s)) + 2.5, R(s), size * (0.8 + Math.random() * 0.9), 3 + Math.random() * 5, g, g, g * 0.95, 2.6, 1.1, -1.6, 0.9); }
+    for (let i = 0; i < n; i++) { const s = size * (0.3 + Math.random() * 0.9), g = (0.025 + Math.random() * 0.06) * (ground ? 2.6 : 1); smoke.emit(pos.x + R(size * 0.35), pos.y + R(size * 0.3) + size * 0.3, pos.z + R(size * 0.35), R(s), Math.abs(R(s)) + 2.5, R(s), size * (0.8 + Math.random() * 0.9), 3 + Math.random() * 5, g, g, g * 0.95, 2.6, 1.1, -1.6, 0.9); }
     for (let i = 0; i < 26; i++) fire.emit(pos.x, pos.y, pos.z, R(size * 5.5), Math.abs(R(size * 5.5)), R(size * 5.5), 0.5 + Math.random() * 0.9, 0.7 + Math.random() * 1.3, 4, 3, 1.6, 0, 0.5, 15);
+    if (ground) {                                                                                       // a burst on land: earth thrown up and falling back, a ring of dust running out along the ground, a stem of dark smoke that climbs for many seconds
+      for (let i = 0; i < 30; i++) { const a = Math.random() * 6.283, sp = size * (0.5 + Math.random() * 1.3), g = 0.15 + Math.random() * 0.08; smoke.emit(pos.x, pos.y + 0.5, pos.z, Math.cos(a) * sp, size * (1.2 + Math.random() * 2.2), Math.sin(a) * sp, size * (0.35 + Math.random() * 0.5), 2.2 + Math.random() * 2.2, g * 1.28, g, g * 0.7, 2.2, 1.4, 9, 0.95); }
+      for (let i = 0; i < 36; i++) { const a = i / 36 * 6.283 + R(0.1), sp = size * (1.6 + Math.random() * 0.8), g = 0.3 + Math.random() * 0.1; smoke.emit(pos.x + Math.cos(a) * size * 0.3, pos.y + 0.6, pos.z + Math.sin(a) * size * 0.3, Math.cos(a) * sp, 0.4, Math.sin(a) * sp, size * 0.45, 2.5 + Math.random() * 2, g * 1.15, g, g * 0.8, 2.4, 2.6, -0.3, 0.5); }
+      for (let i = 0; i < 24; i++) { const t = i / 24, g = 0.13 + Math.random() * 0.08; smoke.emit(pos.x + R(size * 0.15), pos.y + size * 0.3, pos.z + R(size * 0.15), R(size * 0.12), size * (0.5 + t * 1.1), R(size * 0.12), size * (0.7 + t * 0.6), 7 + Math.random() * 7, g * 1.1, g, g * 0.9, 1.5, 0.75, -0.8, 0.92); }
+    }
     if (water) for (let i = 0; i < 40; i++) smoke.emit(pos.x + R(size * 0.4), 1, pos.z + R(size * 0.4), R(size * 0.5), size * (0.8 + Math.random() * 2), R(size * 0.5), size * 0.5, 1.5 + Math.random() * 1.5, 0.9, 0.93, 0.95, 2, 0.8, 16, 0.8);
   }
   function update(dt, battle, crafts) {
@@ -87,7 +92,9 @@ export function createFx(scene, camera, renderer) {
     }
     for (const k in rounds) { rounds[k].count = counts[k]; rounds[k].instanceMatrix.needsUpdate = true; }
     trails.update(battle.time, battle.air, col.copy(AIR.uSunCol.value).multiplyScalar(0.22).addScalar(0.62));
-    for (const f of battle.flares) { fire.emit(f.pos.x, f.pos.y, f.pos.z, f.vel.x, f.vel.y, f.vel.z, 7, 0.07, 5, 4, 2.4, 0, 0); if (Math.random() < 0.5) smoke.emit(f.pos.x, f.pos.y, f.pos.z, R(2), 1, R(2), 1.5, 1.6, 0.85, 0.85, 0.85, 3, 0.6, 0, 0.35); }
+    for (const f of battle.flares) { const k = 0.7 + Math.random() * 0.6, x = f.pos.x, y = f.pos.y, z = f.pos.z;   // a flare: a white-hot point that sputters, its glow, sparks dropping away, and a rope of white smoke that hangs behind it
+      fire.emit(x, y, z, f.vel.x, f.vel.y, f.vel.z, 2.6 * k, 0.05, 20, 19, 16, 0, 0); fire.emit(x, y, z, f.vel.x, f.vel.y, f.vel.z, 6.5 * k, 0.06, 2.6, 2.3, 1.9, 0, 0);
+      if (dt > 0) { fire.emit(x, y, z, f.vel.x * 0.5 + R(10), f.vel.y * 0.5 + R(10), f.vel.z * 0.5 + R(10), 0.4, 0.3 + Math.random() * 0.45, 7, 4.6, 1.8, 0, 1.5, 12); trails.add(f, f.pos, 1.7, 7, 5); } }
     // Aircraft: battle damage smoke, fire on the way down, vapour off the wingtips, contrails, spray off the sea.
     for (const { ac, group } of crafts) {
       const p = ac.pos, s = ac.spec, sc = s.scale || 1, P = group.userData;
