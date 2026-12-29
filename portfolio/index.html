@@ -80,7 +80,9 @@ main{position:relative;z-index:2}
 a,button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .skip{position:fixed;left:var(--gut);top:-90px;z-index:95;background:var(--ivory);color:var(--ink);padding:15px 18px;text-decoration:none}
 .skip:focus{top:8px}
-.legal{font:400 10.5px/1.7 var(--mono);letter-spacing:.04em;color:var(--mute);margin:0;padding:0 0 26px;max-width:62em}
+.legal{font:400 10.5px/1.7 var(--mono);letter-spacing:.04em;color:var(--mute);margin:0;padding:0 0 26px;max-width:72ch}
+main p,main li{max-width:48ch}
+.menu a[aria-current]{color:var(--brass);font-style:italic}
 .auto{position:fixed;right:var(--gut);bottom:20px;z-index:55;height:46px;min-width:46px;padding:0 17px;border:1px solid var(--brass);border-radius:23px;background:rgba(10,12,17,.6);color:var(--ivory);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:11px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:background .3s,color .3s,opacity .3s}
 .auto[aria-pressed="true"]{background:var(--brass);color:var(--ink)}
 @media (hover:hover){.auto:hover{background:var(--brass);color:var(--ink)}}
@@ -466,7 +468,9 @@ x.putImageData(d,0,0);$('#grain').style.backgroundImage=`url(${c.toDataURL()})`}
 
 /* logo menu */
 const logo=$('#logo'),menu=$('#menu');
-const setMenu=o=>{menu.classList.toggle('open',o);logo.setAttribute('aria-expanded',o);logo.setAttribute('aria-label',o?'Close menu':'Open menu');$('#mlab').textContent=o?'Close':'Menu';menu.inert=!o;if(!o)hidePeek()};
+const setMenu=o=>{menu.classList.toggle('open',o);logo.setAttribute('aria-expanded',o);logo.setAttribute('aria-label',o?'Close menu':'Open menu');$('#mlab').textContent=o?'Close':'Menu';menu.inert=!o;if(!o)hidePeek();
+  if(o){const here=$$('main section[id],#contact').filter(s=>s.getBoundingClientRect().top<innerHeight/2).pop(); // the chapter on screen is marked in the menu
+    $$('.menu a').forEach(a=>here&&a.getAttribute('href')==='#'+here.id?a.setAttribute('aria-current','location'):a.removeAttribute('aria-current'))}};
 menu.inert=true;
 logo.addEventListener('click',()=>setMenu(!menu.classList.contains('open')));
 $('#mlab').addEventListener('click',()=>setMenu(!menu.classList.contains('open')));
