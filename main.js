@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createStage, loadRelief } from './gfx.js';
 import { createWorld, buildGroundUnit, burnOut, loadGround } from './world.js';
 import { buildAircraft, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress } from './models.js';
-import { portrait, loadPilot, look, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
+import { portrait, loadPilot, look, cast, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
@@ -26,7 +26,7 @@ const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard']
 let dirty = false;
 const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
-function applySettings() { if (params.has('quality')) { stage.quality = +params.get('quality'); stage.lockQuality = true; } else if (save.quality === 'auto') stage.lockQuality = false; else { stage.quality = { low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; } audio.volume(save.volume / 12); audio.mute(!!save.mute); $('fps').hidden = !save.fps; }
+function applySettings() { if (params.has('quality')) { stage.quality = +params.get('quality'); stage.lockQuality = true; } else if (save.quality === 'auto') stage.lockQuality = false; else { stage.quality = { low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; } audio.volume(save.volume / 12); audio.mute(!!save.mute); $('fps').hidden = !save.fps; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
 
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
@@ -87,6 +87,7 @@ function attract() { // behind the menu: two fighters of the same era flying a g
 function fly(o = {}) {
   sceneKey = '';
   { const ir = $('iris'); ir.classList.remove('opening'); void ir.offsetWidth; ir.classList.add('opening'); }   // the view opens through a growing circle
+  const first = !save.walked && !TEST_SKIP && ui.tab !== 'online'; if (first) { ui.tab = 'campaign'; ui.event = 0; ui.level = 0; }   // nobody flies before the walk-round: the very first flight is flight school, and it starts on foot
   const def = level(); gen++;
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
   if (def.guns) for (const a of battle.aircraft) a.stores.aam = 0;                                                  // a gun duel: nobody carries missiles
@@ -94,7 +95,7 @@ function fly(o = {}) {
   const sky = ui.tab === 'free' ? ui.time : def.time; stage.setTime(sky); world.climate(land()); Object.assign(battle.air, AIRS[sky] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
-  duel = null; lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (def.story && !TEST_SKIP) opening(def); else cine = null;
+  duel = null; lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); else cine = null;
   hud.say(def.title.toUpperCase(), '#ffb238', 6); if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
 }
 // Story: a chapter opens on a slow turn round the aircraft with the world held still, the tale read over it between two black bars. Any key, click or tap begins.
@@ -103,7 +104,36 @@ function opening(def) { cine = { t: 0 }; $('hud').hidden = true; $('top').hidden
   $('cineText').innerHTML = `<span class="label">${esc(S.place)}</span><h2><i>${ROMAN[n - 1]}.</i> ${esc(def.title)}</h2>${S.intro.map((p, i) => `<p style="animation-delay:${0.5 + i * 1.1}s">${esc(tell(p))}</p>`).join('')}<button class="go" id="cineGo" style="animation-delay:${0.6 + S.intro.length * 1.1}s">Begin</button><small>or press any key</small>`;
   $('cine').hidden = false; $('cine').onclick = begin; $('cineGo').focus({ preventScroll: true }); }
 function begin() { if (!cine || cine.t < 0.4) return; cine = null; mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
-addEventListener('keydown', e => { if (cine && !e.repeat && !typing(e)) { e.preventDefault(); begin(); keys.delete(e.code); pressed.delete(e.code); tapped.delete(e.code); } });
+addEventListener('keydown', e => { if (cine?.walk) { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); walkNext(); } else if (e.code === 'Escape' && cine.walk.replay) walkEnd(); return; }
+  if (cine && !e.repeat && !typing(e)) { e.preventDefault(); begin(); keys.delete(e.code); pressed.delete(e.code); tapped.delete(e.code); } });
+// The walk-round: before the first flight the wing commander walks out to the aircraft and takes the new pilot round it, station by station, the camera cutting to each. The world is held still
+// (`cine`), but the throttle is live, so the engine answers when he asks for the afterburner. Each line stays until it has been read; nothing skips it the first time (a replay ends on Esc).
+const WALK = [ // cam: [yaw (0 = from behind, pi/2 = from the right), pitch, distance in aircraft lengths]. at: where he stands, metres right and aft of the middle of a 15 m aircraft. how: the line of How to fly shown with it. need: what the pilot must do
+  { cam: [2.3, 0.1, 1.7], go: [[11, -3.8], [4.4, -5.6]], say: 'So you are {you}. Wing Commander Hale. Welcome to Kestrel Field. Nobody here flies an aircraft they have not walked round, so walk with me.' },
+  { cam: [2.75, 0.07, 0.8], at: [3.2, -6.6], say: 'Start at the nose. Whatever you point this at is where you are going: she flies to where you look, and levels herself when you let go.', how: 'Steer' },
+  { cam: [1.95, 0.12, 0.95], at: [5.6, -1.2], say: 'The wing. Missiles on the rails, rockets and bombs underneath, the gun in the root. Keep him in front of you until the tone goes steady, then fire.', how: 'Missile, rocket, bomb' },
+  { cam: [0.5, 0.11, 0.85], at: [3.9, 8.4], say: 'The engine. Speed is life, and this is where it comes from. Open the throttle all the way now and watch what the nozzle does.', prop: 'The engine. Speed is life, and this is where it comes from. Open the throttle all the way now and feel her pull against the brakes.', how: 'Throttle', need: 'full' },
+  { cam: [0.5, 0.11, 0.85], at: [3.9, 8.4], say: 'That is the afterburner. It wins fights and it drinks the tank dry. Bring her back to idle.', prop: 'That is every horse she has. Use them to climb, and never waste height you paid for. Bring her back to idle.', how: 'Throttle', need: 'idle' },
+  { cam: [1.2, 0.16, 1.0], at: [5.0, 4.6], say: 'When the missile warning sounds, drop flares and turn hard across it. Wheels up after take-off; wheels and flaps down to land.', how: 'Flares' },
+  { cam: [2.6, 0.2, 1.25], at: [2.6, -3.4], say: 'That is all of her. Your wingman is already strapped in and waiting. Climb aboard, {you}, and take her off the ground before breakfast.' }];
+let hale = null; const wq = new THREE.Quaternion(), wq2 = new THREE.Quaternion(), wv = new THREE.Vector3(), wv2 = new THREE.Vector3(), wAt = new THREE.Vector3();
+const device = () => { const pad = getPad(), s = scheme(); return pad ? (isStick(pad) ? 'stick' : 'gamepad') : { mouse: 'kbm', pointer: 'pad', touch: 'touch', keys: 'keys' }[s] || 'kbm'; };
+function walkround(replay) { cine = { t: 0, walk: { i: -1, t: 0, replay }, shot: { yaw: 2.3, pitch: 0.1, far: 1.7, at: wAt.copy(player.pos) } }; $('hud').hidden = true; $('top').hidden = true; $('cine').hidden = true; document.body.classList.add('walk'); showPad();
+  loadPilot().then(ok => { if (ok && cine?.walk && !hale) hale = cast(scene, { helmet: 'black', trim: 'gold', art: 'twin', visor: 'smoke', suit: 'navy' }, 'HALE'); }); walkNext(true); }
+function walkNext(force) { const W = cine?.walk; if (!W) return; const S = WALK[W.i]; if (!force && (W.t < 1.6 || (S.go && W.t < 5) || (S.need && !W.met))) return;   // not before the line has been read, he has arrived, and the thing asked for is done
+  if (++W.i >= WALK.length) return walkEnd(); W.t = 0; W.met = false; const N = WALK[W.i], say = !player.spec.jet && N.prop || N.say, how = N.how && (howTo()[device()].find(r => r[0] === N.how) || howTo().kbm.find(r => r[0] === N.how));
+  $('capWho').textContent = 'Wing Commander Hale'; $('capText').innerHTML = esc(tell(say)) + (how ? `<em>${how[0]}: ${how[1]}</em>` : ''); $('capGo').textContent = ''; $('cap').hidden = false; $('cap').classList.add('in'); void $('cap').offsetWidth; $('cap').classList.remove('in'); audio.click?.(); }
+function walkStep(dt) { const W = cine.walk, S = WALK[W.i], p = player, k = (crafts.find(x => x.ac === p)?.group.userData.len ?? 15) / 15, gy = p.pos.y - p.spec.restY; W.t += dt;
+  control(dt); tapped.clear(); p.engine(dt, 0); if (S.need) W.met ||= S.need === 'full' ? (p.spec.jet ? p.ab > 0.6 : p.thr > 0.9) : p.thr < 0.25;                                  // the throttle is live: the engine answers
+  const put = ([x, z], out) => out.set(x * k, 0, z * k).applyQuaternion(wq.setFromAxisAngle(UP, -p.heading)).add(p.pos).setY(gy), u = S.go ? Math.min(1, W.t / 5) : 1, e = u * u * (3 - 2 * u);
+  put(S.go ? S.go[0] : S.at, wv); if (S.go) wv.lerp(put(S.go[1], wv2), e); wAt.copy(wv).lerp(p.pos, 0.5).setY(gy + 1.5); Object.assign(cine.shot, { yaw: S.cam[0] + 0.04 * Math.sin(clock * 0.3), pitch: S.cam[1], far: S.cam[2], at: wAt });
+  if (hale) { const P = hale.pose, walking = S.go && u < 1, to = walking ? put(S.go[1], wv2) : camera.position; hale.mixer.update(dt); P.position.copy(wv); P.rotation.y = Math.atan2(to.x - wv.x, to.z - wv.z);
+    if (walking) { const ph = W.t * 6.4, swing = (n, a) => { const b = hale.bone(n); if (!b) return; b.parent.getWorldQuaternion(wq).invert(); b.quaternion.premultiply(wq2.setFromAxisAngle(wv2.set(1, 0, 0).applyQuaternion(P.quaternion).applyQuaternion(wq), a)); };   // a stride laid over the standing pose: thighs swing about the hips' side-to-side axis, each knee folds as its leg comes forward
+      swing('LeftUpperLeg', 0.32 * Math.sin(ph)); swing('RightUpperLeg', -0.32 * Math.sin(ph)); swing('LeftLowerLeg', 0.55 * Math.max(0, Math.cos(ph))); swing('RightLowerLeg', 0.55 * Math.max(0, -Math.cos(ph))); P.position.y += 0.03 * Math.abs(Math.sin(ph)); } }
+  $('capGo').textContent = W.t < 1.6 || (S.go && u < 1) ? '' : S.need && !W.met ? (S.need === 'full' ? 'Open the throttle all the way' : 'Close the throttle') : onScreen() ? 'Tap here to go on' : 'Space to go on'; }
+function walkEnd(quiet) { if (hale) { cast(null); hale = null; } document.body.classList.remove('walk'); $('cap').hidden = true; if (!cine?.walk) return; const p = player; p.input.throttle = 0; p.thr = p.ab = 0; p.trigger.gun = p.trigger.flare = false;
+  cine.walk = null; cine.t = 1; if (!quiet) { if (!save.walked) { save.walked = true; keep(); } begin(); } }   // left for the menu half way: it starts again next time
+$('cap').onclick = () => walkNext();
 function script(dt, done) { // the chapter's radio: lines due by the clock, and lines waiting on an objective (done: the index of one just completed)
   lineT -= dt; for (let i = 0; i < lines.length; i++) { const [when, who, text] = lines[i]; if (typeof when === 'number' ? mission.time >= when && lineT <= 0 : when === 'o' + done) { lines.splice(i, 1); lineT = 4; hud.say(`${who}: ${tell(text)}`, '#9fd4ff', 8); audio.click?.(); break; } } }
 // Photo mode, from the pause card: the flight stays frozen, the camera goes where you drag it, and S saves the picture.
@@ -111,7 +141,7 @@ function shoot(on) { photo = on ? { yaw: 2.4, pitch: 0.18, far: 1.9 } : null; $(
 addEventListener('pointermove', e => { if (photo && e.buttons) { photo.yaw -= e.movementX * 0.006; photo.pitch = clamp(photo.pitch + e.movementY * 0.005, -1.2, 1.3); } });
 addEventListener('wheel', e => { if (photo) photo.far = clamp(photo.far * (e.deltaY > 0 ? 1.1 : 0.9), 0.7, 8); }, { passive: true });
 addEventListener('keydown', e => { if (!photo) return; if (e.code === 'Escape') shoot(false); if (e.code === 'KeyS') { advance(0); const a = el('a'); a.href = view.toDataURL('image/png'); a.download = `aviator-${Date.now()}.png`; a.click(); } });
-function toMenu() { cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
+function toMenu() { if (cine?.walk) walkEnd(true); cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
 
 // ---------------------------------------------------------------- online: everyone flies their own aircraft and decides what their own weapons hit
 let net = null, netT = 0, meT = 0, deaths = 0, respawnT = 0, spawnN = 0, netThreat = 0;
@@ -281,7 +311,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 13, NEWS = ['Two new jets: the Peregrine and the Condor are finely modelled airframes now, with clear canopies, sharp edges and real nozzles', 'A real airbase: ribbed hangars, hardened shelters, a control tower, radar, a fuel farm, floodlights, vehicles and aircraft parked on the flight line', 'A sortie from the runway now starts abeam the shelters and the tower', 'On the two jets a paint scheme is a tint over the new model for now'];
+const RELEASE = 14, NEWS = ['Your first flight starts with a walk-round: Wing Commander Hale meets you at the aircraft and takes you round her, nose to nozzle, before you fly', 'Captions for everything that is said, in four sizes, with or without a backing (Settings, Display)', 'Replay the walk-round any time from Settings, Game', 'Online rooms stay open to new pilots when the link to matchmaking drops'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -292,9 +322,9 @@ function updateCamera(dt, alpha) {
   let fov = 58;
   const wide = mode === 'menu' && innerWidth > 900, vw = innerWidth, vh = innerHeight;                                       // in the menu the aircraft is framed to the right of the panel
   if (wide) { if (!camera.view?.enabled || camera.view.fullWidth !== vw || camera.view.fullHeight !== vh) camera.setViewOffset(vw, vh, -240, 0.03 * vh, vw, vh); } else if (camera.view?.enabled) camera.clearViewOffset();   // -240: half the 480-wide panel
-  if (mode === 'fly' && (cine || photo)) { const P = photo || { yaw: clock * 0.14 + 2.4, pitch: 0.16 + 0.06 * Math.sin(clock * 0.2), far: 1.85 };                 // a story opening, or photo mode: round the aircraft, wherever it is
+  if (mode === 'fly' && (cine || photo)) { const P = photo || cine.shot || { yaw: clock * 0.14 + 2.4, pitch: 0.16 + 0.06 * Math.sin(clock * 0.2), far: 1.85 };                 // a story opening, or photo mode: round the aircraft, wherever it is
     b.set(Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), Math.cos(P.yaw) * Math.cos(P.pitch)).multiplyScalar(len * P.far).applyQuaternion(q0.setFromAxisAngle(UP, -p.heading));
-    camera.position.copy(rp).add(b); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 1.2); camera.up.copy(UP); camera.lookAt(rp); fov = photo ? 46 : 38; }
+    camera.position.copy(P.at || rp).add(b); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 1.2); camera.up.copy(UP); camera.lookAt(P.at || rp); fov = photo ? 46 : 38; }
   else if (mode === 'menu') { lean.x += (lean.tx - lean.x) * Math.min(1, dt * 3); lean.y += (lean.ty - lean.y) * Math.min(1, dt * 3); const hero = Math.max(0, 1 - (performance.now() - heroAt) / 1300);
     const foe = duel && duel.alive && p.alive ? duel : null, shot = foe ? Math.floor(clock / 9) % 3 : 1;                 // the duel is cut every nine seconds: over your shoulder, round your aircraft, over the other pilot's shoulder
     if (shot === 1) { const ang = clock * 0.11 + 2.4 + lean.x * 0.22, far = 1.75 * (1 + 0.45 * hero * hero); b.set(Math.sin(ang) * len * far, len * (0.3 + 0.12 * Math.sin(clock * 0.07) + lean.y * 0.16), Math.cos(ang) * len * far); camera.position.copy(rp).add(b.applyQuaternion(p.quat)); camera.up.copy(UP); camera.lookAt(rp); }
@@ -329,7 +359,8 @@ function updateCamera(dt, alpha) {
   if (s > 0) { camera.rotateX((Math.random() - 0.5) * 0.012 * s); camera.rotateY((Math.random() - 0.5) * 0.012 * s); camera.rotateZ((Math.random() - 0.5) * 0.02 * s); }
   const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive, P = entry?.group.userData; stage.pit.enabled = inPit;
   if (P && !!P.inPit !== inPit) { P.inPit = inPit; entry.group.traverse(o => o.layers.set(inPit ? 1 : 0)); if (P.pilot) P.pilot.visible = !inPit; if (P.skin) { P.skin.visible = !inPit; P.frame.visible = inPit; } }                // from the cockpit, the aircraft is drawn in its own pass, without the pilot's head
-  camera.fov += (fov - camera.fov) * ease(dt, 3); camera.near = clamp(p.agl * 0.03, 2, 9); camera.updateProjectionMatrix();
+  camera.fov += (fov - camera.fov) * ease(dt, 3); camera.near = cine?.walk ? 0.8 : clamp(p.agl * 0.03, 2, 9);   // the walk-round's camera stands on the apron: the ground at its feet must not be cut away
+  camera.updateProjectionMatrix();
   // The lens reacts: streaks at speed down low, grey-out under sustained g, red-out pushing over.
   const fly = mode === 'fly' && p.alive;
   lens.uBlur.value += ((fly ? clamp((speed - 70) / 330, 0, 1) * (0.1 + 0.3 * clamp(1 - p.agl / 500, 0, 1)) : 0.05) - lens.uBlur.value) * ease(dt, 2);
@@ -428,12 +459,14 @@ function prefs(page, sub, redraw, flying) {
     note(`Drawing now at <b>${QUAL[stage.quality]}</b>. Auto keeps every effect on and first makes the picture softer when it stops being smooth, so the game looks the same on every computer; only a very slow one loses effects. Ultra draws more pixels than the screen has and is for a strong graphics card. The game sets no frame-rate limit: it draws as fast as your display refreshes, 60, 144 or 240 times a second.`);
     chips('Frame rate', () => save.rate || 'display', v => { save.rate = v; }, [['display', 'Match the display'], ['max', 'Unlimited']]);
     note('Unlimited draws every frame the device can make, past what the screen can show. It lowers the delay between your hand and the picture on a fast machine, and uses more power. Turn on the counter to see the figure.');
+    chips('Caption size', () => save.cap || 'm', v => { save.cap = v; }, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large'], ['xl', 'Extra large']]); chips('Caption backing', () => save.capBg !== false, v => { save.capBg = v; }, [[true, 'Dark panel'], [false, 'None']]);
     chips('Frame rate counter', () => !!save.fps, v => { save.fps = v; }, [[false, 'Hidden'], [true, 'Shown']]);
     chips('Head-up display colour', () => save.hud || 'auto', v => { save.hud = v; }, [['auto', 'Standard'], ['amber', 'Amber'], ['white', 'White'], ['cyan', 'Cyan']]);
   } else {
     field('Callsign', save.name, v => { save.name = v.slice(0, 16); }, 16, 'Pilot');
     { const row = group('Your progress'); press(row, 'Save to a file', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(save)], { type: 'application/json' })); a.download = 'aviator-save.json'; a.click(); URL.revokeObjectURL(a.href); });
       press(row, 'Load from a file', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (!d || typeof d !== 'object' || typeof d.medals !== 'object') throw 0; delete d.owner; Object.assign(save, d); keep(); location.reload(); } catch { ui.status = 'That file is not an Aviator save.'; redraw(); } }; i.click(); });   // a file cannot switch owner mode on
+      if (!flying) press(row, 'Replay the walk-round', () => { save.walked = false; audio.wake(); fly(); });
       press(row, resetArmed === true ? 'Press again to erase medals, coins and paint' : 'Reset progress', () => { if (resetArmed !== true) { resetArmed = true; return redraw(); } localStorage.removeItem(SAVE); location.reload(); }); if (ui.status) note(`<b>${esc(ui.status)}</b>`); }
     if (user) { note(`Signed in as <b>${esc(user.email)}</b>${user.admin ? '. <b>Owner</b>: everything is unlocked.' : '.'}`); const row = group('Account'); press(row, 'Sign out', () => acct.out());
       press(row, resetArmed === 'acct' ? 'Press again to delete your account for good' : 'Delete account', async () => { if (resetArmed !== 'acct') { resetArmed = 'acct'; return redraw(); } try { await acct.remove(); } catch (e) { ui.status = WHY[e.code] ?? 'The account could not be deleted. Try again.'; redraw(); } }); }
@@ -442,6 +475,15 @@ function prefs(page, sub, redraw, flying) {
     note('<a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a> · © 2026 Sumaedh');
   }
 }
+function howTo() { const k = s => `<kbd>${s}</kbd>`;   // what does what, for each way of playing: the How to fly page and the walk-round read from it
+    const rest = [['Next weapon, next target', `${k('R')} and ${k('T')}`], ['Flares', `${k('X')} when the missile warning sounds`], ['Gear, flaps, brakes', `${k('G')}, ${k('F')}, hold ${k('B')}`], ['Cockpit, fly-by camera, watch target', `${k('C')}, ${k('C')} again, hold ${k('V')}`], ['Pause, sound', `${k('P')}, ${k('M')}`]];
+    const sets = { kbm: [['Steer', 'Click the view once, then move the mouse. The aircraft flies to where you point.'], ['Throttle', `${k('Shift')} more, ${k('Z')} less, or the mouse wheel`], ['Guns', `Left click or ${k('Space')}`], ['Missile, rocket, bomb', `Right click or ${k('Enter')}`], ['Rudder', `${k('Q')} and ${k('E')}`], ...rest],
+      pad: [['Set it up', 'Settings, then Controls: <b>Point to fly</b>'], ['Steer', 'Move the pointer away from the middle of the screen. The further out, the harder the turn. No clicking, no holding.'], ['Throttle', 'Drag the yellow bar at the left edge, or scroll with two fingers'], ['Guns', `Click the view, tap ${k('Space')}, or hold the Guns button`], ['Everything else', 'Fire, Flares, Gear, Flaps, Brake, Weapon, Target, View and Pause are buttons on the screen. The keyboard keys still work if you have them.']],
+      touch: [['Steer', 'Left thumb on the round stick. Push it toward where you want to go: sideways turns, up climbs.'], ['Throttle', 'Slide the yellow bar at the left edge. The orange part at the top is the afterburner.'], ['Shoot', 'Right thumb: hold Guns, tap Fire for a missile, rocket or bomb'], ['Everything else', 'Flares, Gear, Flaps, Brake, Weapon, Target, View and Pause are buttons on the screen'], ['Tip', 'Hold the device sideways and tap ⛶ at the top right for full screen']],
+      keys: [['Set it up', 'Settings, then Controls: <b>Keyboard</b>'], ['Steer', `${k('W')} ${k('A')} ${k('S')} ${k('D')} or the arrow keys. ${k('S')} pulls the nose up.`], ['Throttle', `${k('Shift')} more, ${k('Z')} less`], ['Guns', k('Space')], ['Missile, rocket, bomb', k('Enter')], ['Rudder', `${k('Q')} and ${k('E')}`], ...rest],
+      stick: [['Steer', 'The stick flies the aircraft directly: back to climb, sideways to roll. Twist it for the rudder.'], ['Throttle', 'The lever on the base'], ['Guns', 'Trigger'], ['Missile, rocket, bomb', 'Thumb button (2)'], ['Flares', 'Button 3'], ['Next weapon, next target', 'Buttons 4 and 5'], ['View, gear, flaps, brakes', 'Buttons 6, 7, 8 and 9'], ['Pause', 'Button 12'], ['If an axis is wrong', 'Browsers number a stick’s axes differently. Settings shows every axis moving live and lets you pick which one is the twist and which the throttle.']],
+      gamepad: [['Steer', 'Left stick. Right stick left and right is the rudder.'], ['Throttle', 'Right trigger more, left trigger less'], ['Guns', 'A'], ['Missile, rocket, bomb', 'B or X'], ['Flares', 'Left bumper'], ['Next weapon, next target', 'Right bumper, Y'], ['Gear, flaps, brakes', 'D-pad down, D-pad up, press the left stick'], ['Pause', 'Start']] };
+  return sets; }
 function drawMenu() {
   const page = $('page'); page.textContent = ''; document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === ui.tab));
   $('fly').hidden = ui.tab !== 'campaign' && ui.tab !== 'free' && ui.tab !== 'story'; $('side').hidden = ui.tab === 'help' || ui.tab === 'settings'; $('wallet').innerHTML = `<span class="cs">${esc(save.name)}${save.name ? ' · ' : ''}</span>◆ ${save.coins} coins`;
@@ -500,15 +542,9 @@ function drawMenu() {
     const s = SPECS[save.aircraft]; drawMap(SANDBOX.free); title = s.name;
     brief = `${s.role}. Stalls at ${(s.vStall * KT).toFixed(0)} knots, pulls ${s.gMax} g, ${s.power ? (s.power / 745.7).toFixed(0) + ' horsepower' : (s.tAb / 1000).toFixed(0) + ' kN of thrust with afterburner'}, ${(s.mass / 1000).toFixed(1)} tonnes.`; parText = flown(save.aircraft); kick = 'In the hangar';
   } else if (ui.tab === 'help') {
-    heading('How to', 'fly'); const dev = ui.dev || (isStick(getPad()) ? 'stick' : touchOn ? 'touch' : 'kbm'), how = el('div', 'how'), k = s => `<kbd>${s}</kbd>`;
+    heading('How to', 'fly'); const dev = ui.dev || (isStick(getPad()) ? 'stick' : touchOn ? 'touch' : 'kbm'), how = el('div', 'how');
     chips('I play with', () => dev, v => { ui.dev = v; }, [['kbm', 'Mouse and keyboard'], ['pad', 'Touchpad or mouse only'], ['touch', 'Touchscreen'], ['keys', 'Keyboard only'], ['gamepad', 'Gamepad'], ['stick', 'Flight stick']]);
-    const rest = [['Next weapon, next target', `${k('R')} and ${k('T')}`], ['Flares', `${k('X')} when the missile warning sounds`], ['Gear, flaps, brakes', `${k('G')}, ${k('F')}, hold ${k('B')}`], ['Cockpit, fly-by camera, watch target', `${k('C')}, ${k('C')} again, hold ${k('V')}`], ['Pause, sound', `${k('P')}, ${k('M')}`]];
-    const sets = { kbm: [['Steer', 'Click the view once, then move the mouse. The aircraft flies to where you point.'], ['Throttle', `${k('Shift')} more, ${k('Z')} less, or the mouse wheel`], ['Guns', `Left click or ${k('Space')}`], ['Missile, rocket, bomb', `Right click or ${k('Enter')}`], ['Rudder', `${k('Q')} and ${k('E')}`], ...rest],
-      pad: [['Set it up', 'Settings, then Controls: <b>Point to fly</b>'], ['Steer', 'Move the pointer away from the middle of the screen. The further out, the harder the turn. No clicking, no holding.'], ['Throttle', 'Drag the yellow bar at the left edge, or scroll with two fingers'], ['Guns', `Click the view, tap ${k('Space')}, or hold the Guns button`], ['Everything else', 'Fire, Flares, Gear, Flaps, Brake, Weapon, Target, View and Pause are buttons on the screen. The keyboard keys still work if you have them.']],
-      touch: [['Steer', 'Left thumb on the round stick. Push it toward where you want to go: sideways turns, up climbs.'], ['Throttle', 'Slide the yellow bar at the left edge. The orange part at the top is the afterburner.'], ['Shoot', 'Right thumb: hold Guns, tap Fire for a missile, rocket or bomb'], ['Everything else', 'Flares, Gear, Flaps, Brake, Weapon, Target, View and Pause are buttons on the screen'], ['Tip', 'Hold the device sideways and tap ⛶ at the top right for full screen']],
-      keys: [['Set it up', 'Settings, then Controls: <b>Keyboard</b>'], ['Steer', `${k('W')} ${k('A')} ${k('S')} ${k('D')} or the arrow keys. ${k('S')} pulls the nose up.`], ['Throttle', `${k('Shift')} more, ${k('Z')} less`], ['Guns', k('Space')], ['Missile, rocket, bomb', k('Enter')], ['Rudder', `${k('Q')} and ${k('E')}`], ...rest],
-      stick: [['Steer', 'The stick flies the aircraft directly: back to climb, sideways to roll. Twist it for the rudder.'], ['Throttle', 'The lever on the base'], ['Guns', 'Trigger'], ['Missile, rocket, bomb', 'Thumb button (2)'], ['Flares', 'Button 3'], ['Next weapon, next target', 'Buttons 4 and 5'], ['View, gear, flaps, brakes', 'Buttons 6, 7, 8 and 9'], ['Pause', 'Button 12'], ['If an axis is wrong', 'Browsers number a stick’s axes differently. Settings shows every axis moving live and lets you pick which one is the twist and which the throttle.']],
-      gamepad: [['Steer', 'Left stick. Right stick left and right is the rudder.'], ['Throttle', 'Right trigger more, left trigger less'], ['Guns', 'A'], ['Missile, rocket, bomb', 'B or X'], ['Flares', 'Left bumper'], ['Next weapon, next target', 'Right bumper, Y'], ['Gear, flaps, brakes', 'D-pad down, D-pad up, press the left stick'], ['Pause', 'Start']] };
+    const sets = howTo();
     how.append(el('dl', 'kv', sets[dev].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')));
     how.append(el('h3', '', 'Your first five minutes'), el('ol', '', ['<b>Take off.</b> Full throttle. When the speed on the left passes the number in the hint, ease the nose up, then raise the gear.', '<b>Fly.</b> Point where you want to go. Let go and the aircraft levels itself. Speed is life: do not climb until you are fast.',
       '<b>Find him.</b> Red brackets mark the bandit and an arrow at the edge of the screen points to him. Get behind him.', '<b>Shoot.</b> Guns: put the small circle ahead of him on your gun cross and hold. Missiles: keep him in front until the tone goes steady, then fire.',
@@ -583,7 +619,7 @@ $('full').onclick = () => { const d = document; (d.fullscreenElement ? d.exitFul
 let topText = '', bars = false;
 function advance(dt) {
   clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= 0.3; } // the kill camera runs the world at a third speed
-  if (cine) cine.t += dt; if (mode === 'fly' && !paused && !cine) switches();
+  if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (mode === 'fly' && !paused && !cine) switches();
   const running = (mode === 'fly' && !paused && !cine) || mode === 'menu' || mode === 'result';
   if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else updateMission(mission, STEP); } acc -= STEP; } }
   if (net && mode === 'fly') netStep(dt);

@@ -18,6 +18,7 @@ export async function joinRoom(code, { host, local, on }) {
     const timer = setTimeout(() => fail(host ? 'Could not reach the matchmaking service. Try again in a moment.' : 'No room with that code answered. Check the code, and that the host is still in the game.'), 15000);
     peer.on('error', e => fail(e.type === 'unavailable-id' ? 'That room code is already in use. Pick another, or join it instead.' : e.type === 'peer-unavailable' ? 'No room with that code. Check the code with the host.' : 'Connection problem: ' + (e.type || e.message)));
     const api = { host, send(m) { m.f = peer.id; for (const c of conns.values()) if (c.open) c.send(m); }, close() { clearTimeout(timer); try { peer.destroy(); } catch { /* already gone */ } } };
+    peer.on('disconnected', () => { if (done && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch { /* destroyed meanwhile */ } }, 1500); });   // the link to the matchmaking service drops now and then: without it nobody new can find the room
     peer.on('open', id => { api.id = id;
       if (host) { done = true; clearTimeout(timer); ok(api);
         peer.on('connection', c => { c.on('open', () => conns.set(c.peer, c));

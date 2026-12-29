@@ -50,10 +50,16 @@ function nameTex(name) { if (name === nameKey) return; nameKey = name; U.uName.v
 
 // One picture of the pilot, drawn with the game's own renderer into a side buffer and handed back as an image address ('' until the model has loaded). shot: 'full' or 'bust'.
 // env: the sky's reflection map, so a mirror visor has something to mirror. turn: radians the figure is turned from facing the camera.
-export function portrait(renderer, env, o, name, shot = 'bust', turn = -0.3) {
-  if (!fig) return ''; const p = look(o), full = shot === 'full', w = full ? 240 : 264, h = full ? 500 : 316, { scene, cam, pose } = fig, centre = p.art === 'stripe' ? p.trim : p.helmet;
+function wear(p, name) { const centre = p.art === 'stripe' ? p.trim : p.helmet;   // the look goes into the shader's colours: one figure, one look at a time
   U.uHelm.value.set(HELMETS[p.helmet][1]); U.uTrim.value.set(HELMETS[p.trim][1]); U.uVisor.value.set(VISORS[p.visor][1]); U.uSuit.value.set(SUITS[p.suit][1]); U.uArt.value = Object.keys(ARTS).indexOf(p.art); U.uMirror.value = p.visor === 'smoke' ? 0.55 : 1;
-  U.uInk.value.set(dark(HELMETS[centre][1]) ? '#ece8dc' : '#15171a'); nameTex(name); scene.environment = env || null; pose.rotation.y = turn;
+  U.uInk.value.set(dark(HELMETS[centre][1]) ? '#ece8dc' : '#15171a'); nameTex(name); }
+// The figure as an actor in the game's own scene (the walk-round): the same model lent out and put back, so it is never in two places. cast(null) returns it to the menus.
+export function cast(to, o, name) { if (!fig) return null; const { pose, mixer, scene } = fig;
+  if (!to) { scene.add(pose); pose.position.set(0, 0, 0); pose.rotation.set(0, 0, 0); mixer.setTime(0.4); return null; }
+  wear(look(o), name); to.add(pose); return { pose, mixer, bone: n => pose.getObjectByName(n) }; }
+export function portrait(renderer, env, o, name, shot = 'bust', turn = -0.3) {
+  if (!fig) return ''; const p = look(o), full = shot === 'full', w = full ? 240 : 264, h = full ? 500 : 316, { scene, cam, pose } = fig;
+  wear(p, name); scene.environment = env || null; pose.rotation.y = turn;
   const at = aim.copy(fig.head).applyAxisAngle(UP, turn); cam.aspect = w / h; cam.fov = full ? 23 : 21;                                                             // the close-up follows the head wherever the pose and the turn put it
   if (full) { cam.position.set(0, fig.tall * 0.54, fig.tall * 2.6); cam.lookAt(0, fig.tall * 0.5, 0); } else { cam.position.set(at.x, at.y + 0.1, at.z + 1.95); cam.lookAt(at.x, at.y + 0.005, at.z); } cam.updateProjectionMatrix();
   const rt = new THREE.WebGLRenderTarget(w * 2, h * 2), prev = renderer.getRenderTarget(), col = new THREE.Color(), a = renderer.getClearAlpha(), px = new Uint8Array(w * h * 16); renderer.getClearColor(col);
