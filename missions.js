@@ -167,7 +167,7 @@ export function startMission(def, battle, playerKey, options = {}) {
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
   const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, offered: false, par: null };
   const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey];
-  if (start === 'runway') player.park(HOME.x, HOME.elev, HOME.z + HOME.halfLen - 90, 0);
+  if (start === 'runway') player.park(HOME.x, HOME.elev, HOME.z + 640, 0);   // abeam the shelters and the tower, with 1,900 m of runway ahead
   else if (start === 'carrier') { player.park(C.x + 9, C.deck, C.z + 25, 0); player.cat = true; }
   else if (start === 'approach') { const z = HOME.z + HOME.halfLen + 7000; player.place(HOME.x, Math.max(HOME.elev + 420, terrainHeight(HOME.x, z) + 300), z, 0, sp.vStall * 1.7); player.input.throttle = 0.5; }
   else if (options.spawn) { const p = options.spawn; player.place(p.x, p.y, p.z, p.heading, F.speed); player.input.throttle = 0.85; }

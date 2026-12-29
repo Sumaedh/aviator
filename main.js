@@ -30,9 +30,9 @@ function applySettings() { if (params.has('quality')) { stage.quality = +params.
 
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
-const crafts = [], groundMeshes = new Map(), gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
+const crafts = [], parked = [], groundMeshes = new Map(), gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
 if (new URLSearchParams(location.search).get('relief') !== '0') loadRelief().catch(e => console.warn('relief not loaded, flying over the plain formula:', e));
-loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => reskin(crafts.map(c => c.group)));   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
+loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => reskin([...crafts.map(c => c.group), ...parked]));   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
 const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; hud.say(`${who}: ${text}`, color, 4); };
@@ -61,10 +61,13 @@ let pilotOK = false; const faces = new Map();   // pilotOK: the modelled pilot h
 function face(shot = 'bust', turn = shot === 'full' ? -0.5 : -0.3) { if (!pilotOK) return ''; const k = JSON.stringify([save.pilot, save.name, !!scene.environment, shot, Math.round(turn * 25)]);   // the pilot's picture, drawn again only for a new look, callsign or angle
   if (!faces.has(k)) { if (faces.size > 48) faces.clear(); try { faces.set(k, portrait(stage.renderer, scene.environment, save.pilot, save.name, shot, turn)); } catch { return ''; } } return faces.get(k); }
 loadPilot().then(ok => { pilotOK = ok; if (ok && mode === 'menu') { record(); if (ui.tab === 'hangar') drawMenu(); } });
+const LINE = [[150, 395, 4.71], [150, 441, 4.71], [150, 487, 4.71], [296, 20, 4.5], [296, 170, 4.9], [296, -130, 4.71]];   // the flight line at home: [east, south, heading] of each parked aircraft, in front of the shelters and the hangars
 function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player, ac === player ? tag() : ac.remote && ac.name ? { name: ac.name } : null); objects.add(group); crafts.push({ ac, group }); }
 function populate() {
   objects.clear(); crafts.length = 0; groundMeshes.clear(); gateMeshes.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac);
+  parked.length = 0; LINE.forEach(([x, z, h], i) => { const key = (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin'])[i % 2], ac = new Aircraft(SPECS[key], 0).park(HOME.x + x, HOME.elev, HOME.z + z, h), g = buildAircraft(key, 0);   // shortcut: scenery only, cannot be hit or flown; make them battle ground units when a mission needs to strafe a flight line
+    g.position.copy(ac.pos); g.quaternion.copy(ac.quat); animateAircraft(g, ac, 0); objects.add(g); parked.push(g); });
   for (const g of battle.ground) { if (g.parent) continue; const m = buildGroundUnit(g.kind, g.team); m.position.copy(g.pos); m.position.y -= g.kind === 'ship' ? 0 : 2; objects.add(m); groundMeshes.set(g, m); }
   if (mission) mission.gates.forEach((g, i) => { // gates: glowing rings facing along the course
     const ring = new THREE.Mesh(new THREE.TorusGeometry(g.r * 0.88, g.r * 0.02, 8, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 0.6), fog: false, transparent: true, opacity: 0.9 }));
@@ -278,7 +281,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 12, NEWS = ['A new afterburner: the flame is a real volume with shock diamonds, a blue root and a kick as reheat lights', 'You can look up the jet pipe: flame holders, liner rings and a turbine that glows with the throttle', 'Heat haze behind your engine, and the flame lights your own aircraft', 'The engine nozzle moves like a real one: petals close for dry thrust and open wide as the afterburner lights', 'Auto graphics keeps every effect on and only softens the picture on a slow computer, so the game looks the same everywhere'];
+const RELEASE = 13, NEWS = ['Two new jets: the Peregrine and the Condor are finely modelled airframes now, with clear canopies, sharp edges and real nozzles', 'A real airbase: ribbed hangars, hardened shelters, a control tower, radar, a fuel farm, floodlights, vehicles and aircraft parked on the flight line', 'A sortie from the runway now starts abeam the shelters and the tower', 'On the two jets a paint scheme is a tint over the new model for now'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -435,7 +438,7 @@ function prefs(page, sub, redraw, flying) {
     if (user) { note(`Signed in as <b>${esc(user.email)}</b>${user.admin ? '. <b>Owner</b>: everything is unlocked.' : '.'}`); const row = group('Account'); press(row, 'Sign out', () => acct.out());
       press(row, resetArmed === 'acct' ? 'Press again to delete your account for good' : 'Delete account', async () => { if (resetArmed !== 'acct') { resetArmed = 'acct'; return redraw(); } try { await acct.remove(); } catch (e) { ui.status = WHY[e.code] ?? 'The account could not be deleted. Try again.'; redraw(); } }); }
     else if (acct === false) note('Sign-in is not available here, so your pilot record is kept on this device only.');
-    page.append(el('p', 'note', `${esc(BUILD)} Fighter models: generated with PicoBerry (Tripo), CC BY 4.0. Ground photographs: ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
+    page.append(el('p', 'note', `${esc(BUILD)} Jet models: "F-16 Fighting Falcon" by k.botond431 and the shape of "Boeing F/A-18E/F Super Hornet" by andertan, both from Sketchfab, CC BY 4.0, changed for the game (see Credits). Propeller fighters and pilot: generated with PicoBerry (Tripo), CC BY 4.0. Ground photographs: ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
     note('<a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a> · © 2026 Sumaedh');
   }
 }

@@ -187,22 +187,64 @@ const MATS = { concrete: M(0x8d8c86), steel: M(0x565b62, { metalness: 0.6, rough
 const box = (w, h, d, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; return m; };
 const cyl = (r, h, mat, x = 0, y = 0, z = 0, seg = 16, r2 = r) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, h, seg), mat); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; return m; };
 
+// Painted surfaces for buildings, drawn once: rows of windows (some lit after dark), and ribbed sheet metal. Tiles repeat, so a box says how many metres one tile covers (tbox).
+function sheet(draw, size = 256) { if (typeof document === 'undefined') return null; const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d'), size); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
+const rnd = (i => () => { i = (i * 16807) % 2147483647; return i / 2147483647; })(7);
+const wallTex = lit => sheet((x, n) => { x.fillStyle = lit ? '#000' : '#b9b6ad'; x.fillRect(0, 0, n, n); if (!lit) { for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '255,255,255'},0.035)`; x.fillRect(rnd() * n, rnd() * n, 2 + rnd() * 22, 1 + rnd() * 3); } x.fillStyle = 'rgba(0,0,0,0.16)'; x.fillRect(0, n - 5, n, 5); }
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) { const px = 10 + i * 64, py = 30 + j * 128, on = ((i * 7 + j * 3) % 5) < 2; if (lit) { x.fillStyle = on ? '#ffd9a0' : '#000'; x.fillRect(px, py, 44, 62); } else { x.fillStyle = '#5b6168'; x.fillRect(px - 3, py - 3, 50, 68); x.fillStyle = '#1b2a33'; x.fillRect(px, py, 44, 62); x.fillStyle = 'rgba(150,190,210,0.35)'; x.fillRect(px, py, 44, 20); x.fillStyle = '#5b6168'; x.fillRect(px + 21, py, 2, 62); } } });
+const ribTex = () => sheet((x, n) => { for (let i = 0; i < n; i++) { const v = 150 + 55 * Math.sin(i / n * Math.PI * 2 * 16); x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(i, 0, 1, n); } for (let i = 0; i < 60; i++) { x.fillStyle = 'rgba(70,40,20,0.10)'; x.fillRect(rnd() * n, rnd() * n, 3 + rnd() * 5, 30 + rnd() * 120); } });
+const W1 = wallTex(false), W2 = wallTex(true), RIB = ribTex();
+Object.assign(MATS, { wall: M(0xffffff, { map: W1, emissiveMap: W2, emissive: 0xffffff, emissiveIntensity: 1.6, roughness: 0.9 }), sheet: M(0x9aa3a8, { map: RIB, metalness: 0.55, roughness: 0.5 }), sheetG: M(0x4d5a48, { map: RIB, metalness: 0.4, roughness: 0.6 }), yellow: M(0xc9a21a), orange: M(0xd0601c), tyre: M(0x101113, { roughness: 0.95 }), flood: M(0xffffff, { emissive: 0xfff2d8, emissiveIntensity: 6 }), beacon: M(0x300000, { emissive: 0xff2010, emissiveIntensity: 5 }) });
+// A box whose painted tile covers `tile` metres on the walls, whatever the box's size.
+function tbox(w, h, d, mat, x = 0, y = 0, z = 0, tile = 12) { const m = box(w, h, d, mat, x, y, z), uv = m.geometry.attributes.uv; for (let i = 0; i < 24; i++) { const f = i >> 2, su = f < 2 ? d : w, sv = f === 2 || f === 3 ? d : h; uv.setXY(i, uv.getX(i) * su / tile, uv.getY(i) * sv / tile); } return m; }
+const at = (o, x, y, z, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; return o; };
+function arch(r, len, mat, flat = 0.6, seg = 20) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg, 1, false, 0, Math.PI), mat); m.rotation.set(Math.PI / 2, Math.PI / 2, 0); m.scale.set(1, 1, flat); m.castShadow = m.receiveShadow = true; const uv = m.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * len / 8, uv.getX(i) * 4); const g = new THREE.Group(); g.add(m); return g; }   // a barrel roof along z; the ribs run over the curve
+// One big hangar, doors toward -x (the runway): ribbed walls, barrel roof with ribs, doors half open on a dark bay, a number over the door, lamps under the eaves.
+function hangar(w = 62, d = 54, h = 12) { const g = new THREE.Group();
+  g.add(tbox(w, h, 1, MATS.sheet, 0, 0, -d / 2, 8), tbox(w, h, 1, MATS.sheet, 0, 0, d / 2, 8), tbox(1, h, d, MATS.sheet, w / 2, 0, 0, 8), box(w - 1, 0.3, d - 1, MATS.dark, 0, 0.02, 0));
+  const roof = arch(d / 2 + 1.2, w + 2, MATS.roof, 0.42); roof.rotation.y = Math.PI / 2; roof.position.y = h; g.add(roof);
+  for (let i = 0; i <= 6; i++) { const rib = arch(d / 2 + 1.5, 0.7, MATS.steel, 0.43, 16); rib.rotation.y = Math.PI / 2; rib.position.set(-w / 2 - 1 + i * (w + 2) / 6, h, 0); g.add(rib); }
+  g.add(box(1, h, d * 0.27, MATS.sheetG, -w / 2, 0, -d * 0.365), box(1, h, d * 0.27, MATS.sheetG, -w / 2, 0, d * 0.365), box(1.4, 1.2, d + 1, MATS.steel, -w / 2, h - 0.6, 0), box(0.6, 3, d * 0.5, MATS.yellow, -w / 2 - 0.5, h + 0.4, 0));
+  for (const z of [-d / 2 + 4, 0, d / 2 - 4]) g.add(box(0.5, 0.4, 1.6, MATS.flood, -w / 2 - 0.9, h - 1.6, z));
+  for (let i = -1; i <= 1; i++) g.add(box(0.5, 0.3, 0.5, MATS.flood, i * 16, h + 3.5, 0), at(cyl(1.1, 2.2, MATS.steel, 0, 0, 0, 8), i * 18, h + d * 0.2 - 0.4, 8));
+  g.add(tbox(10, 4.5, 14, MATS.wall, w / 2 + 5, 0, d / 2 - 9, 9));                                                                         // the workshop lean-to
+  return g; }
+// A hardened shelter: a thick concrete arch, open at the front, earth-coloured, with a blast wall.
+function shelter() { const g = new THREE.Group(), a = arch(13, 30, MATS.concrete, 0.62, 14), b = arch(11.6, 30.4, MATS.dark, 0.6, 14); a.rotation.y = b.rotation.y = Math.PI / 2; g.add(a, b, box(1, 8, 26, MATS.concrete, 15.4, 0, 0), box(0.8, 5, 30, MATS.concrete, -24, 0, 0));
+  for (const z of [-12.2, 12.2]) g.add(box(30, 1.4, 1.6, MATS.concrete, 0, 0, z)); g.add(box(0.4, 0.3, 3, MATS.flood, -14.6, 6.9, 0)); return g; }
+function tower() { const g = new THREE.Group(); g.add(tbox(20, 8, 16, MATS.wall, 0, 0, 0, 8), box(21, 0.6, 17, MATS.roof, 0, 8), cyl(4.2, 24, MATS.concrete, 0, 8, 0, 10, 3.4), cyl(6.2, 1, MATS.concrete, 0, 31.5, 0, 10, 7.4), cyl(6.4, 4.2, MATS.glass, 0, 32.5, 0, 10, 7.8), cyl(8.4, 0.7, MATS.roof, 0, 36.7, 0, 10), cyl(2.2, 1.6, MATS.steel, 0, 37.4, 0, 8), cyl(0.12, 9, MATS.steel, 1, 39, 0, 5), cyl(0.1, 6, MATS.steel, -1.2, 39, 0.8, 5), box(0.6, 0.6, 0.6, MATS.beacon, 0, 39, 0));
+  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; g.add(cyl(0.07, 1.2, MATS.steel, Math.cos(a) * 7.3, 32.5, Math.sin(a) * 7.3, 4)); }
+  const rail = new THREE.Mesh(new THREE.TorusGeometry(7.3, 0.07, 4, 20), MATS.steel); rail.rotation.x = Math.PI / 2; rail.position.y = 33.7; g.add(rail);
+  for (let y = 12; y < 30; y += 5) g.add(box(1.4, 1.8, 0.3, MATS.glass, 0, y, 3.75 - (y - 8) * 0.033)); return g; }
+function radome() { const g = new THREE.Group(); g.add(tbox(12, 5, 12, MATS.wall, 0, 0, 0, 9)); for (const [x, z] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) g.add(cyl(0.25, 14, MATS.steel, x, 5, z, 5)); for (let y = 8; y < 19; y += 4) g.add(box(8.4, 0.2, 0.2, MATS.steel, 0, y, -4), box(8.4, 0.2, 0.2, MATS.steel, 0, y, 4), box(0.2, 0.2, 8.4, MATS.steel, -4, y, 0), box(0.2, 0.2, 8.4, MATS.steel, 4, y, 0));
+  g.add(box(11, 0.5, 11, MATS.steel, 0, 19)); const d = new THREE.Mesh(new THREE.IcosahedronGeometry(6.5, 1), M(0xe4e4de, { flatShading: true, roughness: 0.6 })); d.position.y = 24.5; d.castShadow = true; g.add(d, box(0.5, 0.5, 0.5, MATS.beacon, 0, 31, 0)); return g; }
+function tank() { const g = new THREE.Group(); g.add(cyl(8, 10, MATS.white, 0, 0, 0, 20), cyl(8.15, 0.5, MATS.red, 0, 7.5, 0, 20), cyl(8, 1.3, MATS.white, 0, 10, 0, 20, 2), box(0.9, 10.6, 0.2, MATS.steel, 0, 0, 8.2), box(1.2, 0.2, 2, MATS.steel, 0, 10.5, 7.4), cyl(0.3, 12, MATS.steel, 8.6, 0.6, 0, 6)); g.children[5].rotation.x = Math.PI / 2; return g; }
+function mast(h = 22) { const g = new THREE.Group(); g.add(cyl(0.28, h, MATS.steel, 0, 0, 0, 6, 0.14), box(4.4, 0.25, 0.4, MATS.steel, 0, h)); for (const x of [-1.6, -0.55, 0.55, 1.6]) g.add(box(0.8, 0.6, 0.3, MATS.flood, x, h - 0.75, -0.25)); return g; }
+const wheels = (g, w, zs, r = 0.5) => { for (const z of zs) for (const x of [-w / 2, w / 2]) { const t = cyl(r, 0.4, MATS.tyre, 0, 0, 0, 10); t.rotation.z = Math.PI / 2; t.position.set(x, r, z); g.add(t); } return g; };
+function bowser() { const g = new THREE.Group(), t = cyl(1.25, 7, MATS.white, 0, 0, 0, 12); t.rotation.x = Math.PI / 2; t.position.set(0, 2.2, 1.2); g.add(t, box(2.5, 0.5, 9.6, MATS.dark, 0, 0.7), box(2.5, 2.1, 2.2, MATS.yellow, 0, 1.2, -3.7), box(2.3, 0.9, 0.2, MATS.glass, 0, 2.2, -4.82), box(2.52, 0.4, 7, MATS.red, 0, 2, 1.2)); return wheels(g, 2.4, [-3.6, 1.6, 3.2]); }
+function tug() { const g = new THREE.Group(); g.add(box(1.9, 0.8, 3.4, MATS.yellow, 0, 0.45), box(1.7, 0.9, 1.2, MATS.yellow, 0, 1.25, 0.6), box(1.5, 0.5, 0.1, MATS.glass, 0, 1.6, -0.02), box(0.15, 0.15, 3.2, MATS.steel, 0, 0.5, -3.2)); return wheels(g, 1.9, [-1.1, 1.1], 0.42); }
+function jeep(m = MATS.olive) { const g = new THREE.Group(); g.add(box(1.9, 0.8, 4.2, m, 0, 0.55), box(1.8, 0.85, 2.1, m, 0, 1.35, 0.5), box(1.7, 0.6, 0.1, MATS.glass, 0, 1.5, -0.58)); return wheels(g, 1.9, [-1.3, 1.3], 0.45); }
+function crates(n = 5) { const g = new THREE.Group(), C = [MATS.rust, MATS.navy, MATS.olive, MATS.red, MATS.sandc]; for (let i = 0; i < n; i++) g.add(tbox(2.5, 2.6, 6.1, C[i % 5], (i % 3) * 2.8, i >= 3 ? 2.6 : 0, (i % 2) * 0.4, 3)); return g; }
+function windsock() { const g = new THREE.Group(), s = cyl(0.45, 3.2, MATS.orange, 0, 0, 0, 8, 0.2); s.rotation.z = Math.PI / 2 + 0.25; s.position.set(1.7, 6.6, 0); g.add(cyl(0.08, 7, MATS.steel, 0, 0, 0, 5), s); return g; }
+// Every mesh that shares a material becomes one mesh: a base is a few hundred boxes, and a slow graphics chip pays per mesh, not per triangle.
+function fuse(g) { g.updateMatrixWorld(true); const by = new Map(); g.traverse(o => { if (!o.isMesh) return; const k = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); k.applyMatrix4(o.matrixWorld); for (const n of Object.keys(k.attributes)) if (!['position', 'normal', 'uv'].includes(n)) k.deleteAttribute(n); (by.get(o.material) || by.set(o.material, []).get(o.material)).push(k); });
+  const out = new THREE.Group(); for (const [m, list] of by) { const mesh = new THREE.Mesh(mergeGeometries(list), m); mesh.castShadow = mesh.receiveShadow = true; out.add(mesh); } return out; }
 function buildBase(B) {
-  const g = new THREE.Group(); g.position.set(B.x, B.elev, B.z);
-  for (let i = -2; i <= 2; i++) { // hangars with arched roofs
-    const h = new THREE.Group(); h.position.set(385, 0, i * 110);
-    h.add(box(60, 13, 70, MATS.concrete), box(44, 11, 1, MATS.dark, -8, 0, 35.2));
-    const roof = new THREE.Mesh(new THREE.CylinderGeometry(31, 31, 70, 20, 1, false, 0, Math.PI), MATS.roof); roof.rotation.set(Math.PI / 2, Math.PI / 2, 0); roof.scale.set(1, 1, 0.45); roof.position.y = 13; roof.castShadow = true; h.add(roof);
-    g.add(h);
-  }
-  const tower = new THREE.Group(); tower.position.set(300, 0, -330);
-  tower.add(box(9, 26, 9, MATS.concrete), cyl(8, 5, MATS.glass, 0, 26, 0, 8, 9.5), cyl(9, 1.2, MATS.roof, 0, 31, 0, 8), cyl(0.3, 9, MATS.steel, 0, 32, 0, 6)); g.add(tower);
-  for (let i = 0; i < 4; i++) g.add(cyl(11, 12, MATS.white, 330 + (i % 2) * 28, 0, 470 + (i >> 1) * 28, 20));
-  g.add(box(70, 8, 22, MATS.concrete, 330, 0, -500), box(30, 5, 16, MATS.sandc, 250, 0, -520));
+  const g = new THREE.Group(), put = (o, x, z, ry = 0) => { const w = new THREE.Group(); w.add(o); g.add(at(w, x, 0, z, ry)); };
+  for (let i = 0; i < 5; i++) put(hangar(), 345, -430 + i * 150);                                          // the hangar line along the back of the apron
+  for (let i = 0; i < 4; i++) put(shelter(), 190, 395 + i * 46);                                           // hardened shelters by the south taxiway, where a sortie starts
+  put(tower(), 215, 250); put(radome(), 395, 655); put(tbox(64, 9, 18, MATS.wall, 0, 0, 0, 9), 385, 330); put(tbox(40, 6, 14, MATS.wall, 0, 0, 0, 9), 385, 420); put(tbox(26, 5, 12, MATS.wall, 0, 0, 0, 9), 300, 330, Math.PI / 2);
+  g.add(box(65, 0.5, 19, MATS.roof, 385, 9, 330), box(41, 0.5, 15, MATS.roof, 385, 6, 420), box(3, 1.6, 3, MATS.steel, 370, 9.5, 330), box(3, 1.6, 3, MATS.steel, 398, 9.5, 332));
+  for (let i = 0; i < 6; i++) put(tank(), 350 + (i % 3) * 22, -600 - (i / 3 | 0) * 22); g.add(box(74, 1.2, 0.6, MATS.concrete, 372, 0, -586), box(74, 1.2, 0.6, MATS.concrete, 372, 0, -636), box(0.6, 1.2, 50, MATS.concrete, 335, 0, -611), box(0.6, 1.2, 50, MATS.concrete, 409, 0, -611));
+  for (let z = -650; z <= 650; z += 130) put(mast(), 262, z, Math.PI / 2);                                 // floodlights over the flight line
+  put(bowser(), 150, 330, 0.3); put(bowser(), 300, -150, 1.6); put(tug(), 128, 372, -0.4); put(tug(), 240, 60, 2); put(jeep(), 196, 268, 1.2); put(jeep(MATS.sandc), 206, 274, 1.3); put(jeep(), 330, 300, 0); put(jeep(), 140, -200, 0.2);
+  put(crates(6), 300, 480, 0.2); put(crates(5), 310, 505, 1.4); put(crates(4), 250, -480, 0.5); put(windsock(), 46, 560); put(windsock(), 46, -560);
+  for (const z of [372, 418, 464, 510, 556]) g.add(box(0.5, 3.2, 18, MATS.sheetG, 150, 0, z));                                  // blast fences in front of the shelters would block them: these stand between the spots, end on to the runway
+  for (const z of [640, 380, 0, -380, -640]) for (const x of [52, 110]) g.add(box(1.6, 0.9, 0.25, MATS.yellow, x, 0.3, z));       // taxiway signs
   const lights = [], lamp = new THREE.SphereGeometry(0.22, 6, 4); // runway edge lights
   for (let z = -B.halfLen; z <= B.halfLen; z += 60) for (const x of [-29, 29]) lights.push(lamp.clone().translate(x, 0.5, z));
   g.add(new THREE.Mesh(mergeGeometries(lights), MATS.lamp));
-  return g;
+  const out = fuse(g); out.position.set(B.x, B.elev, B.z); return out;
 }
 function buildCarrier() {
   const g = new THREE.Group(), C = CARRIER; g.position.set(C.x, 0, C.z);
