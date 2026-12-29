@@ -137,10 +137,15 @@ void main() {
   gl_FragColor = vec4(scene.rgb * T + acc, 1.0);
 }`;
 const LENS_FRAG = `
-uniform sampler2D tDiffuse; uniform float uT, uDistort, uCA, uGrain, uVig, uBlur, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uRain, uBolt; uniform vec2 uSunUv; varying vec2 vUv;
+uniform sampler2D tDiffuse; uniform float uT, uDistort, uCA, uGrain, uVig, uBlur, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uRain, uBolt, uHeat, uHeatR; uniform vec2 uSunUv, uHeatA, uHeatB; varying vec2 vUv;
 vec2 bend(vec2 uv, float k) { vec2 c = uv - 0.5; return 0.5 + c * (1.0 + k * dot(c, c)) / (1.0 + k * 0.5); } // barrel distortion, corners stay put
 void main() {
   vec2 c = vUv - 0.5; float r2 = dot(c, c); vec3 col = vec3(0.0);
+  if (uHeat > 0.0) { // hot air behind your own engine bends what is seen through it: the picture shimmers along the line from the nozzle (A) to the end of the wake (B)
+    // shortcut: done on the finished picture, so it also wobbles anything in front of the wake; give it the depth buffer if that ever shows
+    vec2 pa = (vUv - uHeatA) * vec2(uAspect, 1.0), ba = (uHeatB - uHeatA) * vec2(uAspect, 1.0); float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+    float w = uHeat * (1.0 - smoothstep(0.0, uHeatR * (0.7 + h), length(pa - ba * h))) * (1.0 - 0.55 * h);
+    c += w * 0.0042 * vec2(sin(vUv.y * 210.0 + uT * 37.0) + sin(vUv.y * 83.0 - uT * 23.0), cos(vUv.x * 170.0 - uT * 29.0)); }
   for (int i = 0; i < 5; i++) { // motion blur: the picture streaks outward from the centre, more at the edges and at speed
     float s = 1.0 - uBlur * r2 * float(i) * 0.035;
     col.r += texture2D(tDiffuse, bend(0.5 + c * s, uDistort * (1.0 + uCA))).r;
@@ -219,12 +224,12 @@ export function createStage(canvas) {
   composer.addPass(clouds);
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.22, 0.6, 1.0); composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  const lensU = { tDiffuse: { value: null }, uT: { value: 0 }, uDistort: { value: 0.16 }, uCA: { value: 0.035 }, uGrain: { value: 0.024 }, uVig: { value: 0.34 }, uBlur: { value: 0 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uRain: { value: 0 }, uBolt: { value: 0 }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
+  const lensU = { tDiffuse: { value: null }, uT: { value: 0 }, uDistort: { value: 0.16 }, uCA: { value: 0.035 }, uGrain: { value: 0.024 }, uVig: { value: 0.34 }, uBlur: { value: 0 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uRain: { value: 0 }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   composer.addPass(new QuadPass(LENS_FRAG, lensU));
 
-  let quality = 2, slow = 0; const sunScreen = new THREE.Vector3();
+  let quality = 2, slow = 0, scale = 1; const sunScreen = new THREE.Vector3();
   function resize() {
-    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, ratio = [0.6, 0.8, Math.min(devicePixelRatio || 1, 1.25), Math.min(Math.max(devicePixelRatio || 1, 1.5), 2)][quality];   // Ultra draws more pixels than the screen shows and lets the browser average them
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, ratio = [0.6, 0.8, Math.min(devicePixelRatio || 1, 1.25), Math.min(Math.max(devicePixelRatio || 1, 1.5), 2)][quality] * scale;   // Ultra draws more pixels than the screen shows and lets the browser average them
     renderer.setPixelRatio(ratio); composer.setPixelRatio(ratio); renderer.setSize(w, h, false); composer.setSize(w, h);
     camera.aspect = w / h; camera.updateProjectionMatrix();
     cloudU.uSteps.value = [14, 20, 28, 40][quality]; bloom.enabled = quality > 0; sun.castShadow = quality > 0;
@@ -278,9 +283,9 @@ export function createStage(canvas) {
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300);
     reflect(); composer.render();
     if (dt > 0.021) slow += dt; else slow = Math.max(0, slow - dt * 0.5);   // Auto quality steps down while frames run under about 48 a second: a flight at 30 feels heavy whatever the physics does
-    if (slow > 3 && quality > 0 && !stage.lockQuality) { quality--; slow = 0; resize(); }
+    if (slow > 3 && !stage.lockQuality && (scale > 0.6 || quality > 0)) { if (scale > 0.6) scale -= 0.15; else quality--; slow = 0; resize(); }   // a slow computer first gets a softer picture with every effect still on (the same look everywhere), and only then fewer effects
   }
-  const stage = { renderer, scene, camera, sun, lens, cloudU, pit, render, setTime, resize, get time() { return time; }, get quality() { return quality; }, set quality(q) { quality = q; resize(); }, lockQuality: false };
+  const stage = { renderer, scene, camera, sun, lens, cloudU, pit, render, setTime, resize, get time() { return time; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, lockQuality: false };
   setTime('golden');
   return stage;
 }

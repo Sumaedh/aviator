@@ -120,17 +120,41 @@ function relief(body) { // height picture for the skin: grey is flush, dark is a
   else for (const y0 of [0, h / 2]) { for (let i = 1; i < 9; i++) line(i / 9 * w, y0, i / 9 * w, y0 + h / 2); for (const cf of [0.12, 0.38, 0.72]) line(0, y0 + (0.02 + 0.46 * cf) * h, w, y0 + (0.02 + 0.46 * cf) * h); }
   const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return reliefs[+body] = t;
 }
-// The afterburner: a tube of flame seen through its own thickness, brightest down the middle, with shock diamonds standing in it.
-const FLAME = { vertexShader: 'varying vec2 vUv; varying vec3 vN, vV; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
-  fragmentShader: `uniform float uTime, uPow, uCore; varying vec2 vUv; varying vec3 vN, vV;
-    void main(){ float s = vUv.y, face = abs(dot(normalize(vN), normalize(vV)));          // s: 0 at the nozzle, 1 at the tip. face: 1 looking through the middle of the flame, 0 at its edge
-      float left = max(1.0 - s, 0.0), body = pow(face, mix(1.6, 0.9, uCore)) * pow(left, mix(1.5, 0.8, uCore));
-      float knots = pow(0.5 + 0.5 * cos(s * 34.0 - 0.8), 5.0) * left * pow(face, 2.5);                      // shock diamonds: bright knots standing in the jet, fading downstream
-      float flick = 0.9 + 0.1 * sin(uTime * 61.0 + s * 17.0) * sin(uTime * 37.0 - s * 9.0);
-      vec3 col = mix(mix(vec3(0.25, 0.22, 0.95), vec3(1.0, 0.42, 0.1), smoothstep(0.0, 0.5, face)), vec3(1.0, 0.86, 0.62), clamp(uCore * left + knots, 0.0, 1.0));
-      gl_FragColor = vec4(col * (body * mix(0.45, 1.5, uCore) + knots * 2.6) * flick * uPow, 1.0); }` };
-const flame = core => new THREE.ShaderMaterial({ uniforms: { uTime: AIR.uTime, uPow: { value: 0 }, uCore: { value: core } }, ...FLAME, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
-const cache = new Map();
+// The afterburner is a volume, not a surface: one box behind each nozzle, and for every pixel of it the shader walks the line of sight through the box
+// adding up the light of an axisymmetric jet: a hot core that narrows, shock diamonds standing in it, a torn shear layer where the jet meets the air, a blue ring at the lip.
+// The box runs from z -0.5 (the nozzle) to +0.5 (the tip); R0 is the nozzle's radius as a share of the box's half-width.
+const PLUME = { vertexShader: 'varying vec3 vO, vC; void main(){ vO = position; vC = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D uNoise; uniform float uTime, uPow, uKick; uniform vec3 uSize; varying vec3 vO, vC;
+    const float R0 = 0.56;
+    vec3 jet(vec3 p) { float s = p.z + 0.5, r = length(p.xy) * 2.0, left = max(1.0 - s, 0.0), fade = left * sqrt(left), ang = atan(p.y, p.x) * 0.159;
+      float n = texture2D(uNoise, vec2(ang * 2.0, s * 1.3 - uTime * 2.6)).r, n2 = texture2D(uNoise, vec2(ang + 0.37, s * 4.1 - uTime * 6.5)).r;
+      float wave = cos(s * mix(46.0, 31.0, uPow) - 0.7), rc = R0 * (1.0 - 0.6 * s) * (1.0 + 0.17 * wave * exp(-2.4 * s));          // the core breathes in and out with the shock cells, which stand further apart as the pressure rises
+      float q = r / rc, core = exp(-q * q * 2.3) * fade, k = r / (rc * 0.5), knot = pow(0.5 + 0.5 * wave, 6.0) * exp(-3.4 * s) * exp(-k * k * 1.6);
+      float e = (r - R0 * (0.82 + 0.4 * s)) / (0.13 + 0.34 * s), shear = exp(-e * e) * fade * (0.25 + 3.0 * n * n2);                   // where the jet tears at the still air: ragged and cooler
+      float l = (r - R0 * 0.9) / 0.12, lip = exp(-s * 15.0) * exp(-l * l);                                                             // fuel still burning blue at the flame's root
+      return (vec3(1.0, 0.3, 0.07) * shear * 0.5 + mix(vec3(1.0, 0.36, 0.11), vec3(1.0, 0.6, 0.46), core) * core * 1.5 + vec3(1.0, 0.8, 0.58) * knot * 4.5 + vec3(0.28, 0.4, 1.0) * lip * 3.0) * (0.72 + 0.56 * n); }
+    void main(){ vec3 rd = vO - vC, inv = 1.0 / rd, a = (-0.5 - vC) * inv, b = (0.5 - vC) * inv, lo = min(a, b), hi = max(a, b);
+      float t0 = max(max(lo.x, lo.y), max(lo.z, 0.0)), t1 = min(hi.x, min(hi.y, hi.z)); if (t1 <= t0) discard;
+      float dt = (t1 - t0) / float(STEPS), t = t0 + dt * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + uTime) * 43758.5453); vec3 sum = vec3(0.0);   // each pixel starts its walk at a different depth, so the steps never show as bands
+      for (int i = 0; i < STEPS; i++) { sum += jet(vC + rd * t); t += dt; }
+      float flick = 0.92 + 0.08 * sin(uTime * 61.0) * sin(uTime * 37.0);
+      sum *= dt * length(rd * uSize) / uSize.x * 11.0 * flick * uPow * (1.0 + 2.5 * uKick);                                   // the scene is lit in daylight units, so a flame has to be bright to show against the sky at all
+      gl_FragColor = vec4(18.0 * (1.0 - exp(-sum / 18.0)), 1.0); }                                                                    // looking up the jet the light of its whole length piles up: let it run to white-hot, not to infinity` };
+const plume = steps => new THREE.ShaderMaterial({ uniforms: { uTime: AIR.uTime, uNoise: AIR.uNoise, uPow: { value: 0 }, uKick: { value: 0 }, uSize: { value: new THREE.Vector3(1, 1, 1) } }, defines: { STEPS: steps }, ...PLUME, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide, fog: false });
+// Looking up the jet pipe: a flat disc drawn as if it were a hole. Each pixel's line of sight is followed down a bore to the liner, the flame-holder rings and the turbine, so they slide against each other as the view moves.
+const BORE = { vertexShader: 'varying vec2 vP; varying vec3 vV; void main(){ vP = position.xy; vV = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz - position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform float uTime, uThr, uAb; varying vec2 vP; varying vec3 vV;
+    void main(){ vec3 v = normalize(vV); vec2 d = -v.xy / max(v.z, 0.06);                                                             // how far the line of sight drifts sideways for each nozzle radius it goes in
+      float a = dot(d, d), b = dot(vP, d), c = dot(vP, vP) - 1.0, wall = a < 1e-6 ? 1e6 : (-b + sqrt(max(b * b - a * c, 0.0))) / a;     // depth at which it meets the pipe wall
+      vec3 hot = vec3(1.0, 0.3, 0.07) * (0.05 + 0.75 * uThr * uThr) + vec3(1.0, 0.5, 0.28) * uAb * 1.6, col;                           // dull red at cruise, orange at full power, white in reheat
+      if (wall > 2.6) { vec2 q = vP + d * 2.6; float r = length(q), blade = abs(fract((atan(q.y, q.x) + uTime * (2.0 + 26.0 * uThr)) * 3.5) - 0.5) * 2.0;   // the turbine, turning
+        col = hot * (0.5 + 0.5 * smoothstep(0.25, 0.75, blade)) * smoothstep(0.26, 0.34, r) * 0.8 + hot * smoothstep(0.3, 0.0, r) * 0.25; }
+      else col = hot * (0.12 + 0.55 * wall / 2.6) * (0.75 + 0.25 * step(0.5, fract(wall * 2.5)));                                      // the liner, in rings, hotter further in
+      if (wall > 1.3) { vec2 q = vP + d * 1.3; float r = length(q), g = max(smoothstep(0.05, 0.02, abs(r - 0.42)), smoothstep(0.05, 0.02, abs(r - 0.76))); g = max(g, smoothstep(0.1, 0.04, abs(fract(atan(q.y, q.x) * 1.2732) - 0.5)) * step(0.14, r));   // flame holders: two gutter rings on eight struts
+        col = mix(col, vec3(1.0, 0.7, 0.5) * uAb * 2.6 + vec3(0.012), g); }                                                           // black against the glow until the reheat lights on them
+      gl_FragColor = vec4(col, 1.0); }` };
+const bore = () => new THREE.ShaderMaterial({ uniforms: { uTime: AIR.uTime, uThr: { value: 0 }, uAb: { value: 0 } }, ...BORE, fog: false });
+const BOX = new THREE.BoxGeometry(1, 1, 1), cache = new Map();
 function materials(key, team, scheme = 'standard') {
   const id = key + team + scheme; if (cache.has(id)) return cache.get(id);
   const jet = key === 'peregrine' || key === 'condor', p = scheme !== 'standard' && SCHEMES[scheme] ? SCHEMES[scheme] : PAINT[(jet ? 'jet' : 'prop') + team], std = o => air(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o }));
@@ -257,8 +281,9 @@ const store = (kind, jet) => { const o = mesh(weaponGeo(STORE_SHAPE(kind, jet)),
 // airframe once they have loaded. Each file holds the mesh twice: 'hi' for the aircraft you fly and 'lo', a fifth of the triangles, for everyone else.
 // Still built from code: the wheels (they stand where the flight model's wheels are), the spinning propeller, the afterburner, and the cockpit you sit in.
 const SKIN = { // y: lift that puts the model's thrust line on the flight model's. nozzles: [x, y, z, radius] of each jet pipe. prop: z of the propeller disc. tip: a wingtip
-  peregrine: { name: [0.36, -3.3, 1.5, 0.19], y: 0.99, nozzles: [[0, 0.06, 7.4, 0.45]], tip: [4.35, 0.1, 2.0], st: { aam: [[4.3, -0.92, 2.0], [3.0, -0.85, 1.9]], bomb: [[1.9, -0.81, 1.6]], rocket: [[2.45, -0.83, 1.7]] } },   // st: [x, underside of the wing, z] of each store station, in the model's own coordinates
-  condor: { name: [0.21, -4.3, 1.7, 0.21], y: 0.95, nozzles: [[0.8, 0, 9.5, 0.55], [-0.8, 0, 9.5, 0.55]], tip: [6.48, -0.3, 6.1], st: { aam: [[6.2, -1.22, 4.9], [4.9, -1.3, 4.3], [3.6, -1.39, 3.5]], bomb: [[2.4, -1.46, 2.6], [1.3, -1.5, 2.2]], rocket: [[4.25, -1.31, 3.9]] } },
+  peregrine: { name: [0.36, -3.3, 1.5, 0.19], y: 0.99, nozzles: [[0, 0.04, 7.5, 0.42]], bore: -0.04, throat: 0.68, tip: [4.35, 0.1, 2.0], st: { aam: [[4.3, -0.92, 2.0], [3.0, -0.85, 1.9]], bomb: [[1.9, -0.81, 1.6]], rocket: [[2.45, -0.83, 1.7]] } },   // st: [x, underside of the wing, z] of each store station, in the model's own coordinates
+  condor: { name: [0.21, -4.3, 1.7, 0.21], y: 0.95, nozzles: [[1.2, -0.38, 9.6, 0.52], [-1.2, -0.38, 9.6, 0.52]], bore: -0.45, throat: 0.92,   // bore: how far the view up the pipe sits from the nozzle's end (this model's pipes are hollow), throat: its radius as a share of the nozzle's
+  tip: [6.48, -0.3, 6.1], st: { aam: [[6.2, -1.22, 4.9], [4.9, -1.3, 4.3], [3.6, -1.39, 3.5]], bomb: [[2.4, -1.46, 2.6], [1.3, -1.5, 2.2]], rocket: [[4.25, -1.31, 3.9]] } },
   swift: { name: [0.42, 0.2, 1.2, 0.15], y: 0.42, prop: -3.98, tip: [5.6, 0.19, -1.37], open: true, st: { aam: [], bomb: [[0, -1.08, -1.2]], rocket: [[2.6, -0.75, -1.3], [3.3, -0.65, -1.3], [4.0, -0.54, -1.3]] } },    // open: holes were left where the blades and wheels were cut away, so both faces are drawn
   marlin: { name: [0.08, -1.5, 1.3, 0.16], y: -0.09, prop: -4.81, tip: [6.2, -0.15, -2.2], open: true, st: { aam: [], bomb: [[1.9, -0.85, -2.2]], rocket: [[2.9, -0.7, -2.3], [3.5, -0.59, -2.3], [4.1, -0.48, -2.3], [4.7, -0.37, -2.3], [5.2, -0.29, -2.3]] } } };
 const skins = {}, paints = new Map();
@@ -278,7 +303,7 @@ function paint(key, team, scheme) { // one material per look: the model's own pa
 function applySkin(g) { const P = g.userData, S = SKIN[P.key], K = skins[P.key]; if (!S || !K || P.skin) return;
   const m = (P.own ? K.hi : K.lo).clone(); m.material = paint(P.key, P.team, P.scheme); m.position.y += S.y; m.castShadow = m.receiveShadow = true; m.layers.mask = g.layers.mask; g.add(m);
   P.skin = m; letter(g); m.visible = !P.inPit; P.frame.visible = !!P.inPit; if (P.spinner) P.spinner.visible = false; if (P.hub && S.prop) P.hub.position.z = S.prop;
-  P.burners.forEach((b, i) => { const [x, y, z, r] = S.nozzles[i >> 1]; b.position.x = x; b.position.y = y; b.userData.z = z; b.scale.x = b.scale.z = r / DESIGN[P.key].nozzles[i >> 1][3]; });
+  P.burners.forEach((b, i) => { const [x, y, z, r] = S.nozzles[i]; b.position.x = x; b.position.y = y; b.userData.z = z; b.userData.len = r * 13; b.userData.wide = r * 3.6; const gl = P.glows[i]; g.add(gl); gl.position.set(x, y, z + (S.bore ?? 0.02)); gl.scale.setScalar(r * (S.throat ?? 0.8)); gl.layers.mask = g.layers.mask; });   // the flame and the view up the pipe move to the model's own nozzles
   P.tips[0].set(-S.tip[0], S.tip[1], S.tip[2]); P.tips[1].set(S.tip[0], S.tip[1], S.tip[2]);
   for (const kind of ['aam', 'bomb', 'rocket']) { let k = 0; for (const [x, y, z] of S.st[kind]) for (const side of x === 0 ? [1] : [1, -1]) { const w = P.stores[kind][k++]; if (!w) break; // weapons move to the model's own wing, each on its pylon, rail or stubs
     const tip = kind === 'aam' && x === S.st.aam[0][0] && x > S.tip[0] - 0.4, h = hardware(w.userData.shape, tip); h.position.set(x * side, y + S.y, z); h.layers.mask = g.layers.mask; g.add(h); w.position.set(x * side, y + S.y - HANG[w.userData.shape], z); } }
@@ -323,8 +348,8 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
   for (const f of D.fins) { const fin = mesh(wing({ ...f, at: [0, 0, 0], side: 1 }), M.fin); fin.rotation.z = Math.PI / 2 - f.cant; fin.position.set(f.at[0], f.at[1], f.at[2]); g.add(fin); }
   for (const [x, y, z, r] of D.nozzles) { // jet pipes: dark petals, a hot core, and an afterburner plume
     for (const [a, b2, len, m, dz] of [[0.8, 1.02, 1.1, M.hot, 0.45], [0.76, 0.9, 1.0, M.dark, 0.42]]) { const pipe = mesh(new THREE.CylinderGeometry(r * a, r * b2, len, 24, 1, true), m, m === M.hot); pipe.rotation.x = Math.PI / 2; pipe.position.set(x, y, z + dz); g.add(pipe); parts.pipes.push(pipe); }
-    const glow = new THREE.Mesh(new THREE.CircleGeometry(r * 0.74, 20), new THREE.MeshBasicMaterial({ color: 0xff7a30, fog: false })); glow.position.set(x, y, z + 0.05); g.add(glow); parts.glows.push(glow);
-    for (const [core, a, b2, len] of [[0, 0.36, 0.72, r * 10.5], [1, 0.12, 0.48, r * 6.5]]) { const f = new THREE.Mesh(new THREE.CylinderGeometry(r * a, r * b2, 1, 20, 12, true), flame(core)); f.rotation.x = Math.PI / 2; f.position.set(x, y, z); f.userData = { z: z + 0.75, len }; g.add(f); parts.burners.push(f); }
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(1, 28), bore()); glow.scale.setScalar(r * 0.74); glow.position.set(x, y, z + 0.05); g.add(glow); parts.glows.push(glow);
+    const f = new THREE.Mesh(BOX, plume(pit ? 18 : 9)); f.position.set(x, y, z); f.userData = { z: z + 0.75, len: r * 13, wide: r * 3.6 }; f.frustumCulled = false; g.add(f); parts.burners.push(f);   // the player's own flame is walked in finer steps than anyone else's
   }
   if (D.prop) { // propeller: blades that blur into a disc at speed
     const hub = new THREE.Group(); hub.position.z = D.prop.z;
@@ -350,7 +375,8 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
   parts.vapor = [1, -1].map(side => { const w = D.wings[0], v = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: puffTex, transparent: true, opacity: 0, depthWrite: false, fog: false, side: THREE.DoubleSide })); // cloud that forms over the wings in a hard pull
     v.rotation.x = -Math.PI / 2; v.position.set(side * (w.at[0] + w.span * 0.42), w.at[1] + 0.3, w.at[2] + w.sections[0].chord * 0.55); v.scale.set(w.span * 0.95, w.sections[0].chord * 0.85, 1); g.add(v); return v; });
   g.add(gear); parts.gear = gear;
-  const frame = new THREE.Group(), stay = new Set([gear, parts.hub, ...parts.burners, ...parts.vapor, ...parts.stores.aam, ...parts.stores.bomb, ...parts.stores.rocket]); for (const c of [...g.children]) if (!stay.has(c)) frame.add(c); g.add(frame); // everything a modelled airframe replaces
+  if (pit && D.nozzles.length) { const n = D.nozzles[0], lamp = new THREE.PointLight(0xffa066, 0, 40, 2); lamp.position.set(0, n[1], n[2] + 3); g.add(lamp); parts.lamp = lamp; }   // the flame lights the tail of your own aircraft
+  const frame = new THREE.Group(), stay = new Set([gear, parts.hub, parts.lamp, ...parts.burners, ...parts.vapor, ...parts.stores.aam, ...parts.stores.bomb, ...parts.stores.rocket]); for (const c of [...g.children]) if (!stay.has(c)) frame.add(c); g.add(frame); // everything a modelled airframe replaces
   Object.assign(parts, { frame, key, team, scheme, own: pit, tag });
   g.scale.setScalar(scale); g.userData = parts; applySkin(g);
   return g;
@@ -361,8 +387,10 @@ export function animateAircraft(g, ac, dt) {
   p.gear.visible = ac.gear > 0.02; p.gear.scale.y = Math.max(0.05, ac.gear);
   const vap = ac.alive ? Math.min(0.55, Math.max(0, (ac.g - 4.5) / 4) * Math.min(1, Math.max(0, 1.7 - ac.pos.y / 2500)) + (Math.abs(ac.mach - 0.97) < 0.035 && ac.pos.y < 3000 ? 0.4 : 0)) : 0; for (const v of p.vapor) v.material.opacity += (vap - v.material.opacity) * Math.min(1, dt * 6);
   const ab = ac.alive ? ac.ab : 0, thr = ac.alive ? ac.thr : 0, open = 0.88 - 0.12 * thr + 0.2 * ab;
-  for (const b of p.burners) { const u = b.userData; b.visible = ab > 0.02; b.material.uniforms.uPow.value = ab; b.scale.y = u.len * (0.5 + 0.5 * ab) * (0.97 + 0.06 * Math.random()); b.position.z = u.z + b.scale.y / 2; }
-  for (const gl of p.glows) gl.material.color.setRGB(0.22 * thr + 2.4 * ab, 0.06 * thr + 1.0 * ab, 0.02 * thr + 0.4 * ab);
+  p.kick = Math.max(0, (p.kick || 0) - dt * 3.5); if (ab > 0.04 && !(p.abWas > 0.04)) p.kick = 1; p.abWas = ab;                 // the reheat lights with a thump: a flash that dies away in a third of a second
+  for (const b of p.burners) { const u = b.userData, U = b.material.uniforms, L = u.len * (0.45 + 0.55 * ab); b.visible = ab > 0.02; U.uPow.value = ab; U.uKick.value = p.kick; b.scale.set(u.wide, u.wide, L); U.uSize.value.copy(b.scale); b.position.z = u.z + L / 2; }
+  for (const gl of p.glows) { gl.material.uniforms.uThr.value = thr; gl.material.uniforms.uAb.value = ab; }
+  if (p.lamp) p.lamp.intensity = ab * (260 + 500 * p.kick);
   for (const n of p.pipes) n.scale.set(open, 1, open);                                                                       // the nozzle closes down as power comes up and opens wide in afterburner
   for (const t of p.tails) t.rotation.x = -(ac.de || 0) * (p.hub ? 0.4 : 1) - t.userData.side * (ac.da || 0) * (p.hub ? 0 : 0.5);
   if (p.stick) { p.stick.rotation.set(ac.stick.pitch * 0.2, 0, -ac.stick.roll * 0.2); p.lever.position.z = p.lever.userData.z - 0.1 * ac.thr;

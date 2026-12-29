@@ -278,7 +278,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 11, NEWS = ['Story: Operation Northlight, eleven chapters with openings, radio calls and an ending. It is the first page of the menu', 'A fly-by camera: press C for cockpit, C again to watch your aircraft pass a camera on a long lens', 'Photo mode on the pause card: stop the flight, move the camera, save the picture', 'Ultra graphics in Settings, for a strong graphics card', 'Frame rate follows your display (120, 144, 240), and Settings has an Unlimited mode with a counter', 'The kill camera plays between cinema bars', 'Realistic mode starts with a full tank again', 'Missile smoke no longer fills the picture when it passes the camera'];
+const RELEASE = 12, NEWS = ['A new afterburner: the flame is a real volume with shock diamonds, a blue root and a kick as reheat lights', 'You can look up the jet pipe: flame holders, liner rings and a turbine that glows with the throttle', 'Heat haze behind your engine, and the flame lights your own aircraft', 'Auto graphics keeps every effect on and only softens the picture on a slow computer, so the game looks the same everywhere'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -331,6 +331,11 @@ function updateCamera(dt, alpha) {
   const fly = mode === 'fly' && p.alive;
   lens.uBlur.value += ((fly ? clamp((speed - 70) / 330, 0, 1) * (0.1 + 0.3 * clamp(1 - p.agl / 500, 0, 1)) : 0.05) - lens.uBlur.value) * ease(dt, 2);
   gLoc = clamp(gLoc + (fly ? (p.g > 8 ? (p.g - 8) * 0.14 : -0.6) : -1) * dt, 0, 1); lens.uG.value = gLoc;
+  let heat = 0; const B = P?.burners;                                                                                          // heat haze behind your own jet pipe, seen from outside
+  if (fly && !inPit && B?.length) { dA.set(0, 0, 0); for (const k of B) dA.add(k.position); dA.multiplyScalar(1 / B.length).setZ(B[0].userData.z); dB.copy(dA).setZ(dA.z + B[0].userData.len * 1.2); entry.group.localToWorld(dA); entry.group.localToWorld(dB);
+    const far = camera.position.distanceTo(dA); camera.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert(); dA.project(camera); dB.project(camera);
+    if (dA.z < 1 && dB.z < 1) { heat = clamp(0.3 * p.thr + p.ab, 0, 1); lens.uHeatA.value.set(dA.x * 0.5 + 0.5, dA.y * 0.5 + 0.5); lens.uHeatB.value.set(dB.x * 0.5 + 0.5, dB.y * 0.5 + 0.5); lens.uHeatR.value = B[0].userData.wide * 0.6 / (far * 2 * Math.tan(camera.fov * Math.PI / 360)); } }
+  lens.uHeat.value = heat;
   lens.uRed.value += ((fly && p.g < -1.6 ? clamp((-p.g - 1.6) / 2, 0, 1) : 0) - lens.uRed.value) * ease(dt, 3); lens.uFlash.value = Math.max(0, lens.uFlash.value - dt * 2.5);
 }
 
@@ -417,7 +422,7 @@ function prefs(page, sub, redraw, flying) {
     if (pad) { const live = el('div', 'axes'); live.id = 'axes'; page.append(live); } }
   } else if (sub === 'display') {
     chips('Graphics', () => save.quality, v => { save.quality = v; }, [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]);
-    note(`Drawing now at <b>${QUAL[stage.quality]}</b>. Auto steps down by itself when the picture stops being smooth. Ultra draws more pixels than the screen has and is for a strong graphics card. The game sets no frame-rate limit: it draws as fast as your display refreshes, 60, 144 or 240 times a second.`);
+    note(`Drawing now at <b>${QUAL[stage.quality]}</b>. Auto keeps every effect on and first makes the picture softer when it stops being smooth, so the game looks the same on every computer; only a very slow one loses effects. Ultra draws more pixels than the screen has and is for a strong graphics card. The game sets no frame-rate limit: it draws as fast as your display refreshes, 60, 144 or 240 times a second.`);
     chips('Frame rate', () => save.rate || 'display', v => { save.rate = v; }, [['display', 'Match the display'], ['max', 'Unlimited']]);
     note('Unlimited draws every frame the device can make, past what the screen can show. It lowers the delay between your hand and the picture on a fast machine, and uses more power. Turn on the counter to see the figure.');
     chips('Frame rate counter', () => !!save.fps, v => { save.fps = v; }, [[false, 'Hidden'], [true, 'Shown']]);
@@ -512,7 +517,7 @@ function drawMenu() {
     drawMap(SANDBOX.free); title = 'Settings'; brief = 'Saved in this browser. Medals, coins and paint are kept here too, so they stay on this device.';
   }
   $('briefTitle').textContent = title; $('brief').textContent = brief; $('pars').innerHTML = parText; $('kick').textContent = kick; $('side').classList.remove('peek');
-  const pad = getPad(), sch = scheme(); $('foot').innerHTML = `<span>Input <b>${pad ? (isStick(pad) ? 'Flight stick' : 'Gamepad') : { mouse: 'Mouse and keyboard', pointer: 'Pointer', touch: 'Touch', keys: 'Keyboard' }[sch] || sch}</b></span><span>Flight model <b>${MODELS[save.model] || 'Assisted'}</b></span><span>Graphics <b>${['Low', 'Medium', 'High'][stage.quality]}</b></span><span>Release <b>${RELEASE}</b></span><span>© 2026 Sumaedh · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a></span>`;
+  const pad = getPad(), sch = scheme(); $('foot').innerHTML = `<span>Input <b>${pad ? (isStick(pad) ? 'Flight stick' : 'Gamepad') : { mouse: 'Mouse and keyboard', pointer: 'Pointer', touch: 'Touch', keys: 'Keyboard' }[sch] || sch}</b></span><span>Flight model <b>${MODELS[save.model] || 'Assisted'}</b></span><span>Graphics <b>${QUAL[stage.quality]}</b></span><span>Release <b>${RELEASE}</b></span><span>© 2026 Sumaedh · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a></span>`;
   if (welcome && save.name && $('enlist').hidden && $('panel').hidden) { welcome = false; card('Welcome aboard', `${SCHEMES[GIFT].name} paint is yours, free. It is waiting in the hangar.`, '', [['To the hangar', () => { $('panel').hidden = true; go('hangar'); }, true], ['Later', () => { $('panel').hidden = true; }]]); }
   if (save.name && save.rel !== RELEASE && $('panel').hidden && $('enlist').hidden && !TEST) { card('What is new', `Release ${RELEASE}`, NEWS.join('\n'), [['Carry on', () => { $('panel').hidden = true; }, true]]); } if (save.name && save.rel !== RELEASE) { save.rel = RELEASE; keep(); }
 }
