@@ -21,7 +21,7 @@ const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.fl
 
 // What is kept between visits: medals, best times, coins, paint, settings. Stored in this browser only.
 const SAVE = 'aviator.save.v2', PRIZE = [0, 100, 200, 350], MEDAL = ['', 'Bronze', 'Silver', 'Gold'];
-const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false, stats: { sorties: 0, kills: 0, ground: 0, secs: 0 }, stick: { kind: 'auto', twist: 'auto', lever: 'auto', flip: false } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 const keep = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
 function applySettings() { if (params.has('quality')) { stage.quality = +params.get('quality'); stage.lockQuality = true; } else if (save.quality === 'auto') stage.lockQuality = false; else { stage.quality = { low: 0, medium: 1, high: 2 }[save.quality]; stage.lockQuality = true; } audio.volume(save.volume / 12); }
@@ -160,8 +160,8 @@ function wingGuard(p) { // Assisted, close to the ground: no more bank than keep
 // A flight stick (a Logitech Extreme 3D Pro or any other stick the browser does not lay out as a standard gamepad): stick, twist rudder, throttle lever, trigger.
 // Axis numbers differ between browsers, so the twist and the throttle are looked for where each browser puts them.
 const getPad = () => [...(navigator.getGamepads?.() ?? [])].find(g => g) || null;
-const isStick = pad => !!pad && (pad.mapping !== 'standard' || /stick|extreme 3d|hotas|flight|t\.16000|x5[26]/i.test(pad.id));
-const stickAxes = pad => ({ twist: pad.axes.length > 5 ? 5 : 2, lever: pad.axes.length > 6 ? 6 : 3 });
+const isStick = pad => !!pad && (save.stick.kind === 'stick' || (save.stick.kind === 'auto' && (pad.mapping !== 'standard' || /stick|extreme 3d|hotas|flight|t\.16000|x5[26]/i.test(pad.id))));
+const stickAxes = pad => ({ twist: save.stick.twist === 'auto' ? (pad.axes.length > 5 ? 5 : 2) : save.stick.twist, lever: save.stick.lever === 'auto' ? (pad.axes.length > 6 ? 6 : 3) : save.stick.lever });   // Settings can name the axes when a browser numbers them differently
 const curve = v => { const a = Math.abs(v); return a < 0.04 ? 0 : Math.sign(v) * (a - 0.04) / 0.96 * (0.4 + 0.6 * a * a); };   // fine near the middle, full travel at the stops
 const BTN = { pad: { gun: [0], fire: [1, 2], flare: [4], weapon: 5, target: 3, gear: 13, flaps: 12, brake: 10, pause: 9 }, stick: { gun: [0], fire: [1], flare: [2], weapon: 3, target: 4, view: 5, gear: 6, flaps: 7, brake: 8, pause: 11 } };
 function control(dt) { // the player's hands on the aircraft, once per rules step
@@ -183,7 +183,7 @@ function control(dt) { // the player's hands on the aircraft, once per rules ste
   else { p.input.pitch = clamp(pitchK, -1, 1); p.input.roll = clamp(rollK, -1, 1); p.input.yaw = 0; p.forward(aimDir); aim.yaw = Math.atan2(aimDir.x, -aimDir.z); aim.pitch = Math.asin(clamp(aimDir.y, -1, 1)); }
   p.input.yaw = clamp(p.input.yaw + yawK, -1, 1);
   p.input.throttle = clamp(p.input.throttle + (down('ShiftLeft', 'ShiftRight') - down('KeyZ') + (pad && !stick ? (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0) : 0)) * 0.7 * dt + mouse.wheel, 0, 1); mouse.wheel = 0; if (thumb.thr != null) p.input.throttle = thumb.thr;
-  if (stick) { const lv = (1 - (pad.axes[SA.lever] ?? 1)) / 2; if (stickLever == null || Math.abs(lv - stickLever) > 0.015) { if (stickLever != null) p.input.throttle = lv; stickLever = lv; } }   // the lever sets the throttle outright, once it has been moved
+  if (stick) { const lv = (1 - (save.stick.flip ? -1 : 1) * (pad.axes[SA.lever] ?? 1)) / 2; if (stickLever == null || Math.abs(lv - stickLever) > 0.015) { if (stickLever != null) p.input.throttle = lv; stickLever = lv; } }   // the lever sets the throttle outright, once it has been moved
   p.input.brake = down('KeyB') || btn(B.brake) ? 1 : 0;
   p.aimHelp = p.assist ? (sch === 'touch' ? 0.04 : mouseAim ? 0.014 : 0.03) : 0;                                   // Assisted: the guns are laid on the firing solution once the nose is nearly on it. More help where the controls are coarser
   p.trigger.gun = !!(down('Space') || (mouse.l && (mouseAim || sch === 'pointer')) || btn(B.gun)); p.trigger.fire = !!(down('Enter') || (mouse.r && (mouseAim || sch === 'pointer')) || btn(B.fire)); p.trigger.flare = !!(down('KeyX') || btn(B.flare));
@@ -238,11 +238,18 @@ function sync(alpha, dt) {
   for (const [g, m] of groundMeshes) { if (g.kind === 'truck' && g.alive) { m.position.copy(g.pos); m.position.y -= 2; m.rotation.y = -g.heading; } if (g.kind === 'aaa' && g.aim && g.alive) m.lookAt(g.aim.pos.x, m.position.y, g.aim.pos.z), m.rotateY(Math.PI); if (g.kind === 'radar' && g.alive) m.getObjectByName('dish').rotation.z += dt; }
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
+const lean = { x: 0, y: 0, tx: 0, ty: 0 }; let heroAt = 0, heroKey = '', lastTitle = '';
+const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
+const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
+addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
 function updateCamera(dt, alpha) {
   const p = player, entry = crafts.find(x => x.ac === p), len = (entry?.group.userData.len ?? 12) * (p.spec.scale || 1), speed = p.vel.length();
   rp.copy(p.pos).addScaledVector(p.vel, p.alive ? alpha : 0); p.forward(a);
   let fov = 58;
-  if (mode === 'menu') { const ang = clock * 0.11 + 2.4; b.set(Math.sin(ang) * len * 1.75, len * (0.3 + 0.12 * Math.sin(clock * 0.07)), Math.cos(ang) * len * 1.75); camera.position.copy(rp).add(b.applyQuaternion(p.quat)); camera.up.copy(UP); camera.lookAt(rp); fov = 42; }
+  const wide = mode === 'menu' && innerWidth > 900, vw = innerWidth, vh = innerHeight;                                       // in the menu the aircraft is framed to the right of the panel
+  if (wide) { if (!camera.view?.enabled || camera.view.fullWidth !== vw || camera.view.fullHeight !== vh) camera.setViewOffset(vw, vh, -240, 0.03 * vh, vw, vh); } else if (camera.view?.enabled) camera.clearViewOffset();   // -240: half the 480-wide panel
+  if (mode === 'menu') { lean.x += (lean.tx - lean.x) * Math.min(1, dt * 3); lean.y += (lean.ty - lean.y) * Math.min(1, dt * 3); const hero = Math.max(0, 1 - (performance.now() - heroAt) / 1300);
+    const ang = clock * 0.11 + 2.4 + lean.x * 0.22, far = 1.75 * (1 + 0.45 * hero * hero); b.set(Math.sin(ang) * len * far, len * (0.3 + 0.12 * Math.sin(clock * 0.07) + lean.y * 0.16), Math.cos(ang) * len * far); camera.position.copy(rp).add(b.applyQuaternion(p.quat)); camera.up.copy(UP); camera.lookAt(rp); fov = 42; }
   else if (!p.alive) { camera.up.copy(UP); if (camera.position.distanceTo(rp) < 60) camera.position.addScaledVector(b.copy(camera.position).sub(rp).setY(0.4).normalize(), 20 * dt); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 6); camera.lookAt(rp); }
   else if (viewMode === 'cockpit') { // the pilot's head: it looks where the aircraft is being flown, leads the turn, sinks under g, and can lock onto the target
     const eye = entry.group.userData.eye, watch = keys.has('KeyV') && p.target && p.target.alive, k = watch ? 1 : mouseAim ? 0.6 : 0;
@@ -278,16 +285,17 @@ function updateCamera(dt, alpha) {
 function pause(on) { paused = on && !net; if (on) { document.exitPointerLock?.(); card(net ? 'Room ' + ui.room : 'Paused', net ? 'The fight goes on while this is open.' : mission.def.brief, '', [['Resume', () => { pause(false); lockPointer(); }, true], ...(net ? [] : [['Restart', () => { fly(); lockPointer(); }]]), [net ? 'Leave room' : 'Menu', toMenu]]); } else $('panel').hidden = true; }
 function card(title, text, stats, buttons, bad, medal = 0) {
   $('cardTitle').textContent = title; $('cardTitle').className = bad ? 'bad' : ''; $('cardText').textContent = text; $('cardStats').textContent = stats;
-  $('cardMedal').textContent = medal ? MEDAL[medal] + ' medal' : ''; $('cardMedal').style.color = ['', '#d8935a', '#e6edf3', '#f2c230'][medal];
+  $('cardMedal').textContent = medal ? MEDAL[medal] + ' medal' : ''; $('cardMedal').style.color = ['', '#c98a58', '#e4e8ea', '#e6c88c'][medal];
   const row = $('cardRow'); row.textContent = ''; for (const [label, fn, main] of buttons) { const bt = document.createElement('button'); bt.className = 'btn' + (main ? ' main' : ''); bt.textContent = label; bt.onclick = () => { audio.wake(); fn(); }; row.append(bt); }
   $('panel').hidden = false; row.firstElementChild?.focus();
 }
 function finish() {
   mode = 'result'; showPad(); document.exitPointerLock?.(); $('top').hidden = true; const won = mission.status === 'won', p = player, L = mission.landing, campaign = ui.tab === 'campaign', t = mission.doneAt || mission.time;
-  let medal = 0, prize = p.kills * 15 + (p.groundKills || 0) * 8, note = '';
+  let medal = 0, prize = p.kills * 15 + (p.groundKills || 0) * 8, note = ''; const was = rank().name, S = save.stats; S.sorties++; S.kills += p.kills; S.ground += p.groundKills || 0; S.secs += mission.time;
   if (campaign && won) { const id = mission.def.id, before = save.medals[id] || 0, k = id + mission.era; medal = medalFor(mission.par, t); prize += Math.max(0, PRIZE[medal] - PRIZE[before]); save.medals[id] = Math.max(before, medal);
     if (!save.best[k] || t < save.best[k]) { if (save.best[k]) note = 'New best time. '; save.best[k] = t; }
     if (mission.par && medal < 3) note += `${MEDAL[medal + 1]} needs ${clockText(mission.par[medal === 1 ? 0 : 1])}.`; }
+  if (rank().name !== was) note = `Promoted to ${rank().name}. ` + note;
   save.coins += prize; keep();
   const stats = [`Time ${clockText(t)}${mission.par ? `   Silver ${clockText(mission.par[0])}   Gold ${clockText(mission.par[1])}` : ''}`, `Air kills ${p.kills}   Ground kills ${p.groundKills || 0}`,
     L ? `Touchdown ${(L.sink * FT * 60).toFixed(0)} ft/min at ${(L.speed * KT).toFixed(0)} kts: ${L.sink < 1.5 ? 'greased it' : L.sink < 3 ? 'good' : 'firm'}` : '', prize ? `+${prize} coins` : ''].filter(Boolean).join('\n');
@@ -316,47 +324,54 @@ function drawMap(def) { // the level from above: north is up, sea dark, land by 
 function drawMenu() {
   const page = $('page'); page.textContent = ''; document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === ui.tab));
   $('fly').hidden = ui.tab !== 'campaign' && ui.tab !== 'free'; $('side').hidden = ui.tab === 'help' || ui.tab === 'settings'; $('wallet').textContent = `◆ ${save.coins} coins`;
-  const again = () => { attract(); drawMenu(); };
+  const TAB = { campaign: ['i', 'Campaign'], free: ['ii', 'Free flight'], online: ['iii', 'Online'], hangar: ['iv', 'Hangar'], help: ['v', 'How to play'], settings: ['vi', 'Settings'] }, ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+  $('chap').innerHTML = `<i>${TAB[ui.tab][0]}.</i><span>${TAB[ui.tab][1]}</span><span>${rank().name} · ${medals()} of 105 medals</span>`;
+  $('fly').textContent = ui.tab === 'campaign' ? 'Fly ' + level().title : 'Fly';
+  if (heroKey !== ui.tab + save.aircraft) { heroKey = ui.tab + save.aircraft; heroAt = performance.now(); }                              // a new page or aircraft: the camera starts wide and pushes in
+  const heading = (a, b = '') => { const key = ui.tab + a + b, h = el('h2', key !== lastTitle ? 'ttl play' : 'ttl', `<span class="l"><span>${a}</span></span>${b ? `<span class="l" style="--i:1"><span><em>${b}</em></span></span>` : ''}`); lastTitle = key; page.append(h); }, split = name => { const w = name.split(' '); return w.length > 1 ? [w.slice(0, -1).join(' '), w.at(-1)] : [name]; };
+  const reads = rows => `<dl class="read">${rows.map(([k, v, u = '']) => `<dt>${k}</dt><dd>${v}${u ? `<small>${u}</small>` : ''}</dd>`).join('')}</dl>`, flown = key => reads([['Top speed', FLOWN[key][0].toLocaleString('en'), 'kt'], ['Turn', FLOWN[key][1].toFixed(1), '°/s'], ['Roll', FLOWN[key][2], '°/s']]);
+  const again = () => { attract(); drawMenu(); }, parHtml = s => s.par ? reads([['Bronze', 'Finish'], ['Silver', clockText(s.par[0])], ['Gold', clockText(s.par[1])]]) : '';
   const chips = (label, get, set, vals) => { const row = el('div', 'opts'); row.append(el('span', 'label', label)); for (const [val, text] of vals) { const bt = el('button', 'chip', text); bt.setAttribute('aria-pressed', get() === val); bt.onclick = () => { set(val); keep(); applySettings(); again(); }; row.append(bt); } page.append(row); };
   const stepper = (label, get, set, lo, hi, by = 1, show = v => v) => { const s = el('span', 'step', `<span class="label">${label}</span><button aria-label="less ${label}">−</button><b>${show(get())}</b><button aria-label="more ${label}">+</button>`); const [m, pl] = s.querySelectorAll('button'); m.onclick = () => { set(Math.max(lo, +(get() - by).toFixed(2))); keep(); applySettings(); drawMenu(); }; pl.onclick = () => { set(Math.min(hi, +(get() + by).toFixed(2))); keep(); applySettings(); drawMenu(); }; page.append(s); };
   const field = (label, value, set, max, hint) => { const f = el('label', 'field', `<span class="label">${label}</span>`), i = el('input'); i.value = value; i.maxLength = max; i.placeholder = hint; i.spellcheck = false; i.oninput = () => { set(i.value); keep(); }; f.append(i); page.append(f); return i; };
   const planes = big => { const pl = el('div', big ? 'planes' : 'planes small'); for (const key of ['peregrine', 'condor', 'swift', 'marlin']) { const s = SPECS[key], bt = el('button', 'plane'); bt.setAttribute('aria-pressed', key === save.aircraft);
-    bt.innerHTML = `<strong>${s.name}</strong><span>${s.role}</span><div class="bars">Speed${bar(s.power ? 0.3 + s.power / 6e6 : 0.55 + s.tAb / s.mass / 30)}Turn${bar(s.pMax / 6 + (s.power ? 0.35 : 0.1))}Armour${bar(s.hp / 150)}Guns${bar(s.gun.rate * s.gun.dmg / 450)}</div>`;
-    bt.onclick = () => { save.aircraft = key; keep(); again(); }; pl.append(bt); } const w = el('div'); w.append(el('div', 'label', 'Aircraft'), pl); page.append(w); };
-  let title = '', brief = '', parText = '';
+    bt.innerHTML = `<strong>${s.name}</strong><span>${s.role}</span>${flown(key)}<div class="bars">Speed${bar(s.power ? 0.3 + s.power / 6e6 : 0.55 + s.tAb / s.mass / 30)}Turn${bar(s.pMax / 6 + (s.power ? 0.35 : 0.1))}Armour${bar(s.hp / 150)}Guns${bar(s.gun.rate * s.gun.dmg / 450)}</div>`;
+    bt.onclick = () => { save.aircraft = key; keep(); again(); }; pl.append(bt); } const w = el('div'); w.append(el('div', 'label', big ? 'Measured in flight' : 'Aircraft'), pl); page.append(w); };
+  let title = '', brief = '', parText = '', kick = 'Briefing';
   if (ui.tab === 'campaign') {
-    const row = el('div', 'opts'); EVENTS.forEach((ev, i) => { const got = ev.levels.reduce((n, l) => n + (save.medals[l.id] || 0), 0), bt = el('button', 'chip', `<span class="jersey" style="--j:${JERSEY[ev.id]}"></span>${ev.name} <small>${got}/${ev.levels.length * 3}</small>`); bt.setAttribute('aria-pressed', i === ui.event); bt.onclick = () => { ui.event = i; ui.level = 0; again(); }; row.append(bt); }); page.append(row);
+    heading(...split(EVENTS[ui.event].name)); const row = el('div', 'opts'); EVENTS.forEach((ev, i) => { const got = ev.levels.reduce((n, l) => n + (save.medals[l.id] || 0), 0), bt = el('button', 'chip', `<span class="jersey" style="--j:${JERSEY[ev.id]}"></span>${ev.name} <small>${got}/${ev.levels.length * 3}</small>`); bt.setAttribute('aria-pressed', i === ui.event); bt.onclick = () => { ui.event = i; ui.level = 0; again(); }; row.append(bt); }); page.append(row);
     const ev = EVENTS[ui.event], era = SPECS[save.aircraft].era, list = el('div', 'list'); page.append(el('p', 'note', ev.blurb));
     ev.levels.forEach((l, i) => { const bt = el('button', 'item'), best = save.best[l.id + era]; bt.setAttribute('aria-pressed', i === ui.level);
-      bt.innerHTML = `<b>${String(i + 1).padStart(2, '0')}</b><span>${l.title}</span><i>${best ? clockText(best) : ''}</i><span class="medal m${save.medals[l.id] || 0}" title="${MEDAL[save.medals[l.id] || 0] || 'no medal yet'}"></span>`; bt.onclick = () => { ui.level = i; again(); }; list.append(bt); });
-    page.append(list); planes(); const def = level(), s = drawMap(def); title = def.title; brief = def.brief; parText = s.par ? `Bronze: finish\nSilver ${clockText(s.par[0])}   Gold ${clockText(s.par[1])}` : '';
+      bt.innerHTML = `<b>${ROMAN[i]}.</b><span>${l.title}</span><i>${best ? clockText(best) : ''}</i><span class="medal m${save.medals[l.id] || 0}" title="${MEDAL[save.medals[l.id] || 0] || 'no medal yet'}"></span>`; bt.onclick = () => { ui.level = i; again(); };
+      bt.onmouseenter = bt.onfocus = () => { if (i !== ui.level) peek(l); }; bt.onmouseleave = bt.onblur = () => peek(level()); list.append(bt); });   // pointing at a sortie shows its briefing and map before you choose it
+    page.append(list); planes(); const def = level(), s = drawMap(def); title = def.title; brief = def.brief; parText = parHtml(s);
   } else if (ui.tab === 'free') {
-    chips('Mode', () => ui.sub, v => { ui.sub = v; }, [['free', 'Free flight'], ['instant', 'Dogfight']]);
+    heading('Free', 'flight'); chips('Mode', () => ui.sub, v => { ui.sub = v; }, [['free', 'Free flight'], ['instant', 'Dogfight']]);
     if (ui.sub === 'instant') { stepper('Enemies', () => ui.enemies, v => { ui.enemies = v; }, 1, 8); stepper('Wingmen', () => ui.wingmen, v => { ui.wingmen = v; }, 0, 7); chips('Skill', () => ui.skill, v => { ui.skill = v; }, [['rookie', 'Rookie'], ['veteran', 'Veteran'], ['ace', 'Ace']]); }
     else chips('Start', () => ui.start, v => { ui.start = v; }, [['runway', 'Runway'], ['carrier', 'Carrier'], ['air', 'In the air']]);
     chips('Sky', () => ui.time, v => { ui.time = v; }, [['golden', 'Golden hour'], ['day', 'Midday'], ['dusk', 'Dusk'], ['storm', 'Storm']]); planes(); const def = level(); drawMap(def); title = def.title; brief = def.brief;
   } else if (ui.tab === 'online') {
-    const here = location.hostname === SITE.split('/')[0] || params.get('net') === 'local';
+    heading('Online', 'dogfight'); const here = location.hostname === SITE.split('/')[0] || params.get('net') === 'local';
     page.append(el('p', 'note', `Fly against friends. One of you opens a room and shares its code; the others join with it. Up to about eight players. ${here ? '' : `<b>Online play only works on the website: <a href="https://${SITE}/" target="_blank" rel="noopener">${SITE}</a></b>`}`));
     field('Your callsign', save.name, v => { save.name = v.slice(0, 16); }, 16, 'Pilot'); field('Room code', ui.room, v => { ui.room = v.toUpperCase(); }, 8, 'leave empty to get a new one');
     const row = el('div', 'opts'), h = el('button', 'go', 'Open a room'), j = el('button', 'go alt', 'Join'); h.onclick = () => { audio.wake(); goOnline(true); }; j.onclick = () => { audio.wake(); goOnline(false); }; row.append(h, j); page.append(row);
     if (ui.status) page.append(el('p', 'note', `<b>${esc(ui.status)}</b>`)); planes(); drawMap(SANDBOX.arena); title = 'Online Dogfight'; brief = 'Everyone for themselves over the bay. Shot down? You are back in a few seconds. The scoreboard shows kills and losses.';
   } else if (ui.tab === 'hangar') {
-    planes(true); page.append(el('div', 'label', 'Paint')); const list = el('div', 'list');
+    heading(...split(SPECS[save.aircraft].name)); planes(true); page.append(el('div', 'label', 'Paint')); const list = el('div', 'list');
     for (const [key, sc] of Object.entries(SCHEMES)) { const own = save.owned.includes(key), bt = el('button', 'item'); bt.setAttribute('aria-pressed', key === save.scheme);
       bt.innerHTML = `<b>${own ? '✓' : '◆'}</b><span>${sc.name}</span><i>${key === save.scheme ? 'On your aircraft' : own ? 'Owned' : sc.price + ' coins'}</i><span></span>`;
       bt.onclick = () => { if (!own) { if (save.coins < sc.price) { ui.status = `${sc.name} costs ${sc.price} coins. You have ${save.coins}: medals and kills earn more.`; return drawMenu(); } save.coins -= sc.price; save.owned.push(key); } ui.status = ''; save.scheme = key; keep(); again(); }; list.append(bt); }
     page.append(list); if (ui.status) page.append(el('p', 'note', `<b>${esc(ui.status)}</b>`)); const s = SPECS[save.aircraft]; drawMap(SANDBOX.free); title = s.name;
-    brief = `${s.role}. Stalls at ${(s.vStall * KT).toFixed(0)} knots, pulls ${s.gMax} g, ${s.power ? (s.power / 745.7).toFixed(0) + ' horsepower' : (s.tAb / 1000).toFixed(0) + ' kN of thrust with afterburner'}, ${(s.mass / 1000).toFixed(1)} tonnes.`;
+    brief = `${s.role}. Stalls at ${(s.vStall * KT).toFixed(0)} knots, pulls ${s.gMax} g, ${s.power ? (s.power / 745.7).toFixed(0) + ' horsepower' : (s.tAb / 1000).toFixed(0) + ' kN of thrust with afterburner'}, ${(s.mass / 1000).toFixed(1)} tonnes.`; parText = flown(save.aircraft); kick = 'In the hangar';
   } else if (ui.tab === 'help') {
-    const dev = ui.dev || (touchOn ? 'touch' : 'kbm'), how = el('div', 'how'), k = s => `<kbd>${s}</kbd>`;
+    heading('How to', 'fly'); const dev = ui.dev || (isStick(getPad()) ? 'stick' : touchOn ? 'touch' : 'kbm'), how = el('div', 'how'), k = s => `<kbd>${s}</kbd>`;
     chips('I play with', () => dev, v => { ui.dev = v; }, [['kbm', 'Mouse and keyboard'], ['pad', 'Touchpad or mouse only'], ['touch', 'Touchscreen'], ['keys', 'Keyboard only'], ['gamepad', 'Gamepad'], ['stick', 'Flight stick']]);
     const rest = [['Next weapon, next target', `${k('R')} and ${k('T')}`], ['Flares', `${k('X')} when the missile warning sounds`], ['Gear, flaps, brakes', `${k('G')}, ${k('F')}, hold ${k('B')}`], ['Cockpit view, watch target', `${k('C')}, hold ${k('V')}`], ['Pause, sound', `${k('P')}, ${k('M')}`]];
     const sets = { kbm: [['Steer', 'Click the view once, then move the mouse. The aircraft flies to where you point.'], ['Throttle', `${k('Shift')} more, ${k('Z')} less, or the mouse wheel`], ['Guns', `Left click or ${k('Space')}`], ['Missile, rocket, bomb', `Right click or ${k('Enter')}`], ['Rudder', `${k('Q')} and ${k('E')}`], ...rest],
       pad: [['Set it up', 'Settings, then Controls: <b>Point to fly</b>'], ['Steer', 'Move the pointer away from the middle of the screen. The further out, the harder the turn. No clicking, no holding.'], ['Throttle', 'Drag the yellow bar at the left edge, or scroll with two fingers'], ['Guns', `Click the view, tap ${k('Space')}, or hold the Guns button`], ['Everything else', 'Fire, Flares, Gear, Flaps, Brake, Weapon, Target, View and Pause are buttons on the screen. The keyboard keys still work if you have them.']],
       touch: [['Steer', 'Left thumb on the round stick. Push it toward where you want to go: sideways turns, up climbs.'], ['Throttle', 'Slide the yellow bar at the left edge. The orange part at the top is the afterburner.'], ['Shoot', 'Right thumb: hold Guns, tap Fire for a missile, rocket or bomb'], ['Everything else', 'Flares, Gear, Flaps, Brake, Weapon, Target, View and Pause are buttons on the screen'], ['Tip', 'Hold the device sideways and tap ⛶ at the top right for full screen']],
       keys: [['Set it up', 'Settings, then Controls: <b>Keyboard</b>'], ['Steer', `${k('W')} ${k('A')} ${k('S')} ${k('D')} or the arrow keys. ${k('S')} pulls the nose up.`], ['Throttle', `${k('Shift')} more, ${k('Z')} less`], ['Guns', k('Space')], ['Missile, rocket, bomb', k('Enter')], ['Rudder', `${k('Q')} and ${k('E')}`], ...rest],
-      stick: [['Steer', 'The stick flies the aircraft directly: back to climb, sideways to roll. Twist it for the rudder.'], ['Throttle', 'The lever on the base'], ['Guns', 'Trigger'], ['Missile, rocket, bomb', 'Thumb button (2)'], ['Flares', 'Button 3'], ['Next weapon, next target', 'Buttons 4 and 5'], ['View, gear, flaps, brakes', 'Buttons 6, 7, 8 and 9'], ['Pause', 'Button 12'], ['If an axis is wrong', 'Browsers number a stick’s axes differently. Chrome or Edge on Windows match a Logitech Extreme 3D Pro; tell me what is off and I will remap it.']],
+      stick: [['Steer', 'The stick flies the aircraft directly: back to climb, sideways to roll. Twist it for the rudder.'], ['Throttle', 'The lever on the base'], ['Guns', 'Trigger'], ['Missile, rocket, bomb', 'Thumb button (2)'], ['Flares', 'Button 3'], ['Next weapon, next target', 'Buttons 4 and 5'], ['View, gear, flaps, brakes', 'Buttons 6, 7, 8 and 9'], ['Pause', 'Button 12'], ['If an axis is wrong', 'Browsers number a stick’s axes differently. Settings shows every axis moving live and lets you pick which one is the twist and which the throttle.']],
       gamepad: [['Steer', 'Left stick. Right stick left and right is the rudder.'], ['Throttle', 'Right trigger more, left trigger less'], ['Guns', 'A'], ['Missile, rocket, bomb', 'B or X'], ['Flares', 'Left bumper'], ['Next weapon, next target', 'Right bumper, Y'], ['Gear, flaps, brakes', 'D-pad down, D-pad up, press the left stick'], ['Pause', 'Start']] };
     how.append(el('dl', 'kv', sets[dev].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')));
     how.append(el('h3', '', 'Your first five minutes'), el('ol', '', ['<b>Take off.</b> Full throttle. When the speed on the left passes the number in the hint, ease the nose up, then raise the gear.', '<b>Fly.</b> Point where you want to go. Let go and the aircraft levels itself. Speed is life: do not climb until you are fast.',
@@ -365,7 +380,7 @@ function drawMenu() {
     how.append(el('h3', '', 'Two ways to fly'), el('p', 'note', 'Assisted is on to begin with: a flight computer keeps the wing from stalling and levels you off when you let go. Realistic, in Settings, takes it away on the propeller aircraft and burns fuel.'));
     const start = el('button', 'go', 'Start flight school'); start.onclick = () => { audio.wake(); ui.tab = 'campaign'; ui.event = 0; ui.level = 0; fly(); if (scheme() === 'mouse') lockPointer(); }; how.append(start); page.append(how);
   } else {
-    chips('Controls', () => save.controls, v => { save.controls = v; }, [['auto', 'Auto'], ['mouse', 'Mouse aim'], ['pointer', 'Point to fly'], ['keys', 'Keyboard'], ['touch', 'Touch']]);
+    heading('Settings'); chips('Controls', () => save.controls, v => { save.controls = v; }, [['auto', 'Auto'], ['mouse', 'Mouse aim'], ['pointer', 'Point to fly'], ['keys', 'Keyboard'], ['touch', 'Touch']]);
     page.append(el('p', 'note', { auto: 'Auto: mouse aim, switching to the on-screen stick the moment you touch the screen.', mouse: 'Mouse aim: click the view to lock the pointer, then point where you want to fly.', pointer: 'Point to fly: for touchpads, or a mouse with no keyboard. The pointer stays free; how far it sits from the middle of the screen is how hard you turn.', keys: 'Keyboard: W A S D or the arrows, nothing else needed.', touch: 'Touch: a stick under your left thumb, buttons under your right.' }[save.controls]));
     chips('Buttons', () => save.buttons, v => { save.buttons = v; }, [['auto', 'When needed'], ['on', 'Always on screen'], ['off', 'Never']]);
     chips('Flight model', () => save.model, v => { save.model = v; }, [['assisted', 'Assisted'], ['realistic', 'Realistic']]);
@@ -373,11 +388,30 @@ function drawMenu() {
     chips('Graphics', () => save.quality, v => { save.quality = v; }, [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]);
     stepper('Mouse', () => save.sens, v => { save.sens = v; }, 0.4, 2.5, 0.1, v => v.toFixed(1) + '×'); stepper('Volume', () => save.volume, v => { save.volume = v; }, 0, 12);
     chips('Pushing up', () => save.invert, v => { save.invert = v; }, [[false, 'Nose up'], [true, 'Nose down, like a real stick']]); field('Callsign', save.name, v => { save.name = v.slice(0, 16); }, 16, 'Pilot');
+    { const pad = getPad(); page.append(el('div', 'label', 'Flight stick or gamepad'));                                    // which device, which axis does what, and every axis moving live
+      page.append(el('p', 'note', pad ? `<b>${esc(pad.id.replace(/\s*\(.*$/, '').slice(0, 48))}</b> is connected and is being read as a ${isStick(pad) ? 'flight stick: it moves the controls directly' : 'gamepad'}.` : 'None found yet. Plug it in and press any button on it: a browser only shows a controller once a button has been pressed.'));
+      chips('Read it as', () => save.stick.kind, v => { save.stick.kind = v; }, [['auto', 'Auto'], ['stick', 'Flight stick'], ['pad', 'Gamepad']]);
+      if (pad && isStick(pad)) { const ax = [['auto', 'Auto'], ...Array.from({ length: Math.max(0, pad.axes.length - 2) }, (_, i) => [i + 2, 'Axis ' + (i + 3)])];
+        chips('Twist for the rudder', () => save.stick.twist, v => { save.stick.twist = v; }, ax); chips('Throttle lever', () => save.stick.lever, v => { save.stick.lever = v; }, ax);
+        chips('Lever pushed forward', () => save.stick.flip, v => { save.stick.flip = v; }, [[false, 'More power'], [true, 'Less power']]); }
+      if (pad) { const live = el('div', 'axes'); live.id = 'axes'; page.append(live); } }
     page.append(el('p', 'note', `${esc(BUILD)} Fighter models: generated with PicoBerry (Tripo), CC BY 4.0. Ground photographs: ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
     drawMap(SANDBOX.free); title = 'Settings'; brief = 'Saved in this browser. Medals, coins and paint are kept here too, so they stay on this device.';
   }
-  $('briefTitle').textContent = title; $('brief').textContent = brief; $('pars').textContent = parText;
+  $('briefTitle').textContent = title; $('brief').textContent = brief; $('pars').innerHTML = parText; $('kick').textContent = kick; $('side').classList.remove('peek');
+  const pad = getPad(), sch = scheme(); $('foot').innerHTML = `<span>Input <b>${pad ? (isStick(pad) ? 'Flight stick' : 'Gamepad') : { mouse: 'Mouse and keyboard', pointer: 'Pointer', touch: 'Touch', keys: 'Keyboard' }[sch] || sch}</b></span><span>Flight model <b>${save.model === 'assisted' ? 'Assisted' : 'Realistic'}</b></span><span>Graphics <b>${['Low', 'Medium', 'High'][stage.quality]}</b></span>${BUILD ? `<span>${esc(BUILD)}</span>` : ''}`;
 }
+function peek(def) { const s = drawMap(def), on = def !== level(); $('briefTitle').textContent = def.title; $('brief').textContent = def.brief; $('pars').innerHTML = s.par ? `<dl class="read"><dt>Bronze</dt><dd>Finish</dd><dt>Silver</dt><dd>${clockText(s.par[0])}</dd><dt>Gold</dt><dd>${clockText(s.par[1])}</dd></dl>` : ''; $('kick').textContent = on ? 'Preview' : 'Briefing'; $('side').classList.toggle('peek', on); }
+const FLOWN = { peregrine: [1076, 19.0, 270], condor: [1070, 21.2, 211], swift: [330, 23.8, 110], marlin: [371, 18.8, 130] };   // top speed (knots, at height), sustained turn and roll rate (degrees a second), as measured by tests/flight.mjs
+const odo = v => `<span aria-hidden="true">${String(v).replace(/\d/g, d => `<span class="od"><i style="--d:${d}">0<br>1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9</i></span>`)}</span>`;   // digits that roll up to their value when the page opens
+function record() { const S = save.stats, r = rank(), n = medals(), row = (k, v) => `<div><dt>${k}</dt><dd aria-label="${v}">${odo(v)}</dd></div>`;
+  $('record').innerHTML = `<span class="label">Service record</span><h3>${save.name ? esc(save.name) + ', ' : ''}${r.name}</h3><p>${r.next ? `${r.next[0] - n} more medal${r.next[0] - n === 1 ? '' : 's'} to ${r.next[1]}.` : 'Every medal won.'}</p><dl>${row('Sorties', S.sorties)}${row('Air kills', S.kills)}${row('Ground kills', S.ground)}${row('Flight time', `${Math.floor(S.secs / 3600)}:${String(Math.floor(S.secs / 60) % 60).padStart(2, '0')}`)}${row('Medals', n)}${row('Coins', save.coins)}</dl>`; }
+{ const nav2 = $('nav2'), logo = $('logo'), openNav = on => { if (on) record(); nav2.classList.toggle('open', on); nav2.setAttribute('aria-hidden', !on); logo.setAttribute('aria-expanded', on); };   // the logo opens every section at once
+  logo.onclick = () => openNav(!nav2.classList.contains('open')); addEventListener('keydown', e => { if (e.code === 'Escape' && nav2.classList.contains('open')) { openNav(false); logo.focus(); } });
+  nav2.querySelectorAll('button').forEach(b => b.onclick = () => { openNav(false); ui.tab = b.dataset.tab; ui.status = ''; attract(); drawMenu(); }); }
+addEventListener('gamepadconnected', () => { if (mode === 'menu') drawMenu(); }); addEventListener('gamepaddisconnected', () => { stickLever = null; if (mode === 'menu') drawMenu(); });
+setInterval(() => { const box = $('axes'), pad = box && !$('menu').hidden && getPad(); if (!pad) return;                    // Settings: each axis as a bar that follows the stick, and the buttons held down
+  box.innerHTML = [...pad.axes].map((v, i) => `<span>Axis ${i + 1}</span><u style="--l:${(50 + Math.min(0, v) * 50).toFixed(1)}%;--w:${(Math.abs(v) * 50).toFixed(1)}%"></u><b>${v.toFixed(2)}</b>`).join('') + `<span>Buttons</span><b style="grid-column:2 / -1">${pad.buttons.map((b, i) => b.pressed ? i + 1 : 0).filter(Boolean).join(' ') || 'none held'}</b>`; }, 100);
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => { ui.tab = t.dataset.tab; ui.status = ''; attract(); drawMenu(); });
 $('fly').onclick = () => { audio.wake(); fly(); if (scheme() === 'mouse') lockPointer(); };
 $('full').onclick = () => { const d = document; (d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen?.())?.catch?.(() => {}); screen.orientation?.lock?.('landscape')?.catch?.(() => {}); };

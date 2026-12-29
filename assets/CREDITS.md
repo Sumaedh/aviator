@@ -9,5 +9,6 @@
 Everything else in the game (land shape, sea, sky, clouds, effects, sound, buildings, trees) is drawn or synthesised by the code.
 
 | `fonts/archivo.woff2` | Archivo variable (menus) | Omnibus-Type, from the `@fontsource-variable/archivo` package | SIL Open Font License 1.1 |
+| `fonts/bodoni*.woff2` | Bodoni Moda variable, upright and italic (titles) | Indestructible Type, from the `@fontsource-variable/bodoni-moda` package | SIL Open Font License 1.1 |
 | `fonts/b612mono-*.woff2` | B612 Mono (clock, key caps, head-up display) | Airbus / Intactile / PolarSys, from `@fontsource/b612-mono` | SIL Open Font License 1.1 |
 | `relief.png`, `relief_n.webp` | Erosion bake of the game's own terrain | Made with `tools/terrain.py` | Own work |
