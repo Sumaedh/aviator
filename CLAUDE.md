@@ -37,6 +37,8 @@ Browser test hook: `index.html?test=1` stops the draw loop and exposes `__fly({t
 - Aircraft clean-up: `tools/models.mjs` calls `tools/paint.py` and `tools/bake.c`: Taubin smoothing, ray-traced occlusion per vertex, then every texel repainted from its place on the aircraft (scheme, markings, panel joints, glass canopy, burnt nozzles). The generated colour and normal textures are no longer used. Build arguments: `peregrine 90 15 0`, `condor 180 19.3 2`, `swift 180 11.2 0`, `marlin 90 12.4 2`.
 - Round 5 additions in the flight code: `aimAt()` (mouse-aim instructor, `tests/handling.mjs`), `STORE` weight and drag, `battle.wind()`, proportional-navigation missiles, `gunLine()` aim help. `PLAN.md` and `docs/RESEARCH.md` hold what is still to do and why.
 
+- `portfolio/` is the owner's portfolio site (one page with its own images, icons and `site.webmanifest`), served at /aviator/portfolio/. `404.html` is the error page for every missing address under /aviator/. Neither is part of the game: releases must leave both in place.
+
 ## Rules of the codebase
 
 - World: metres, +x east, +y up, -z north, heading 0 = north. Aircraft body: nose -z, up +y, right wing +x. Positive `omega.x` pitches up, positive `omega.y` yaws left, positive `omega.z` rolls left.
