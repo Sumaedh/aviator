@@ -162,6 +162,7 @@ export function pars(def, era, gates = []) {
 }
 export const medalFor = (par, time) => !par ? 1 : time <= par[1] ? 3 : time <= par[0] ? 2 : 1;
 
+const SOLO = ['instant', 'duel', 'survival', 'arena'];   // the odds are the player's choice, or being alone is the point
 export function startMission(def, battle, playerKey, options = {}) {
   battle.reset();
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
@@ -172,17 +173,19 @@ export function startMission(def, battle, playerKey, options = {}) {
   else if (start === 'approach') { const z = HOME.z + HOME.halfLen + 7000; player.place(HOME.x, Math.max(HOME.elev + 420, terrainHeight(HOME.x, z) + 300), z, 0, sp.vStall * 1.7); player.input.throttle = 0.5; }
   else if (options.spawn) { const p = options.spawn; player.place(p.x, p.y, p.z, p.heading, F.speed); player.input.throttle = 0.85; }
   else { player.place(HOME.x, 1500, HOME.z - 5000, 0, F.speed); player.input.throttle = 0.85; }
-  let names = 0;
+  let names = 0, wing = false;
   const api = {
     enemy(kind, x, y, z, heading, o = {}) { const ac = battle.addAircraft(F[kind], 1, { skill: o.skill || 'veteran', mode: o.mode || 'fighter', name: kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = o.tag; ac.place(x, y, z, heading, SPECS[F[kind]].bomber ? F.speed * 0.8 : F.speed); ac.ai.patrol = { x, y, z }; return ac; },
-    wingmen(n) { for (let i = 1; i <= n; i++) { const ac = battle.addAircraft(i % 3 === 0 ? F.heavy : playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }); const side = i % 2 ? 1 : -1, row = Math.ceil(i / 2); ac.place(player.pos.x + side * 40 * row, player.pos.y - 5 * row, player.pos.z + 50 * row, 0, F.speed); ac.ai.leader = player; ac.ai.slot = i; } },
+    wingmen(n) { wing = true; const up = start === 'runway' || start === 'carrier' ? 500 : 0;   // the leader is still on the ground: the wingman waits overhead
+      for (let i = 1; i <= n; i++) { const ac = battle.addAircraft(i % 3 === 0 ? F.heavy : playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }); const side = i % 2 ? 1 : -1, row = Math.ceil(i / 2); ac.place(player.pos.x + side * 40 * row, player.pos.y - 5 * row + up, player.pos.z + 50 * row + up * 3, 0, F.speed); ac.ai.leader = player; ac.ai.slot = i; } },
     ground(kind, x, z, tag, o = {}) { if (kind === 'sam' && era === 'prop') kind = 'aaa'; const g = battle.addGround(kind, 1, x, z, o); g.tag = tag; return g; },
     course(list) { s.gates = list.map(([x, z, agl, r]) => ({ x, y: Math.max(0, terrainHeight(x, z)) + agl, z, r: r || 260 })); }, // heights are above whatever is underneath
     gunsOnly() { player.stores.aam = player.stores.rocket = player.stores.bomb = 0; },
     then(type, text, arg, optional) { s.objectives.push({ type, text, arg, optional: !!optional, done: false }); return api; },
     failIf(fn, why) { s.fails.push({ fn, why }); }
   };
-  def.setup(api, options); s.par = pars(def, era, s.gates);
+  def.setup(api, options); if (!wing && !options.spawn && !SOLO.includes(def.id)) api.wingmen(1);   // nobody flies alone: a level that names no wingmen still gets one
+  s.par = pars(def, era, s.gates);
   return s;
 }
 

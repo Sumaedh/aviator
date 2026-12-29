@@ -35,7 +35,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 40; pointer-event
 <!-- Each of the game's own files is asked for with a version on the end, changed at every release, so a browser never mixes old and new files. -->
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.181.0/examples/jsm/",
-  "./terrain.js": "./terrain.js?v=1798579525", "./sim.js": "./sim.js?v=1798579525", "./battle.js": "./battle.js?v=1798579525", "./missions.js": "./missions.js?v=1798579525", "./gfx.js": "./gfx.js?v=1798579525", "./world.js": "./world.js?v=1798579525", "./models.js": "./models.js?v=1798579525", "./fx.js": "./fx.js?v=1798579525", "./weapons.js": "./weapons.js?v=1798579525", "./account.js": "./account.js?v=1798579525", "./pilot.js": "./pilot.js?v=1798579525", "./hud.js": "./hud.js?v=1798579525", "./audio.js": "./audio.js?v=1798579525", "./net.js": "./net.js?v=1798579525" } }
+  "./terrain.js": "./terrain.js?v=1798580414", "./sim.js": "./sim.js?v=1798580414", "./battle.js": "./battle.js?v=1798580414", "./missions.js": "./missions.js?v=1798580414", "./gfx.js": "./gfx.js?v=1798580414", "./world.js": "./world.js?v=1798580414", "./models.js": "./models.js?v=1798580414", "./fx.js": "./fx.js?v=1798580414", "./weapons.js": "./weapons.js?v=1798580414", "./account.js": "./account.js?v=1798580414", "./pilot.js": "./pilot.js?v=1798580414", "./hud.js": "./hud.js?v=1798580414", "./audio.js": "./audio.js?v=1798580414", "./net.js": "./net.js?v=1798580414" } }
 </script>
 </head>
 <body>
@@ -78,6 +78,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 40; pointer-event
 #cineText p, #cineText .go { opacity: 0; animation: cineIn .9s ease forwards; } #cineText .go { margin-top: 12px; } #cineText small { margin-left: 14px; font: 400 11px/1 var(--mono); color: var(--dim); } @keyframes cineIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 #photo { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30; padding: 8px 14px; border-radius: 999px; background: rgba(10, 12, 17, .6); font: 400 11.5px/1.2 var(--mono); color: var(--dim); pointer-events: none; }
 #cap { position: fixed; left: 50%; bottom: calc(9vh + 14px); transform: translateX(-50%); z-index: 31; width: min(760px, calc(100vw - 32px)); padding: 12px 18px 12px; background: rgba(8, 10, 14, .72); border-left: 2px solid var(--go); border-radius: 2px; cursor: pointer; --cs: 17px; transition: opacity .35s; }
+#cap.radio { bottom: 2.5vh; width: min(540px, calc(100vw - 520px)); min-width: 260px; padding: 9px 14px; pointer-events: none; } @media (pointer: coarse) { #cap.radio { bottom: auto; top: 24vh; width: min(540px, calc(100vw - 32px)); } } #cap.radio #capGo { display: none; } #cap.radio #capText { font-size: calc(var(--cs) * .88); }
 #cap[data-size="s"] { --cs: 14px; } #cap[data-size="l"] { --cs: 21px; } #cap[data-size="xl"] { --cs: 26px; } #cap.bare { background: none; border-left-color: transparent; text-shadow: 0 1px 3px #000, 0 0 14px #000; } #cap.in { opacity: 0; }
 #capWho { display: block; font: 600 calc(var(--cs) * .62)/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--go); margin-bottom: 7px; } #capText { margin: 0; font: 400 var(--cs)/1.45 var(--sans); color: var(--text); } #capText em { display: block; margin-top: 8px; font-style: normal; font-size: .82em; color: var(--dim); } #capText kbd { font-size: .85em; }
 #capGo { display: block; min-height: 1em; margin-top: 8px; font: 400 calc(var(--cs) * .62)/1 var(--mono); color: var(--go); text-align: right; }
@@ -206,6 +207,6 @@ body.flying { touch-action: none; user-select: none; -webkit-user-select: none; 
   addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') oops('The game could not load one of its files. Check your connection, then reload.'); else if (!window.__up) oops('The game could not start in this browser. It needs WebGL 2: try an up-to-date Chrome, Edge, Firefox or Safari.'); }, true);
   addEventListener('unhandledrejection', function () { if (!window.__up) oops('The game could not start. Check your connection, then reload.'); }); })();
 </script>
-<script type="module" src="main.js?v=1798579525"></script>
+<script type="module" src="main.js?v=1798580414"></script>
 </body>
 </html>

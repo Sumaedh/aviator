@@ -95,7 +95,7 @@ function fly(o = {}) {
   const sky = ui.tab === 'free' ? ui.time : def.time; stage.setTime(sky); world.climate(land()); Object.assign(battle.air, AIRS[sky] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
-  duel = null; lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); else cine = null;
+  duel = null; capOff(); lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); else cine = null;
   hud.say(def.title.toUpperCase(), '#ffb238', 6); if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
 }
 // Story: a chapter opens on a slow turn round the aircraft with the world held still, the tale read over it between two black bars. Any key, click or tap begins.
@@ -116,7 +116,7 @@ const WALK = [ // cam: [yaw (0 = from behind, pi/2 = from the right), pitch, dis
   { cam: [0.5, 0.11, 0.85], at: [3.9, 8.4], say: 'The engine. Speed is life, and this is where it comes from. Open the throttle all the way now and watch what the nozzle does.', prop: 'The engine. Speed is life, and this is where it comes from. Open the throttle all the way now and feel her pull against the brakes.', how: 'Throttle', need: 'full' },
   { cam: [0.5, 0.11, 0.85], at: [3.9, 8.4], say: 'That is the afterburner. It wins fights and it drinks the tank dry. Bring her back to idle.', prop: 'That is every horse she has. Use them to climb, and never waste height you paid for. Bring her back to idle.', how: 'Throttle', need: 'idle' },
   { cam: [1.2, 0.16, 1.0], at: [5.0, 4.6], say: 'When the missile warning sounds, drop flares and turn hard across it. Wheels up after take-off; wheels and flaps down to land.', how: 'Flares' },
-  { cam: [2.6, 0.2, 1.25], at: [2.6, -3.4], say: 'That is all of her. Your wingman is already strapped in and waiting. Climb aboard, {you}, and take her off the ground before breakfast.' }];
+  { cam: [2.6, 0.2, 1.25], at: [2.6, -3.4], say: 'That is all of her. Your wingman is already overhead, waiting on you. Climb aboard, {you}, and take her off the ground before breakfast.' }];
 let hale = null; const wq = new THREE.Quaternion(), wq2 = new THREE.Quaternion(), wv = new THREE.Vector3(), wv2 = new THREE.Vector3(), wAt = new THREE.Vector3();
 const device = () => { const pad = getPad(), s = scheme(); return pad ? (isStick(pad) ? 'stick' : 'gamepad') : { mouse: 'kbm', pointer: 'pad', touch: 'touch', keys: 'keys' }[s] || 'kbm'; };
 function walkround(replay) { cine = { t: 0, walk: { i: -1, t: 0, replay }, shot: { yaw: 2.3, pitch: 0.1, far: 1.7, at: wAt.copy(player.pos) } }; $('hud').hidden = true; $('top').hidden = true; $('cine').hidden = true; document.body.classList.add('walk'); showPad();
@@ -135,8 +135,11 @@ function walkStep(dt) { const W = cine.walk, S = WALK[W.i], p = player, k = (cra
 function walkEnd(quiet) { if (hale) { cast(null); hale = null; } document.body.classList.remove('walk'); $('cap').hidden = true; if (!cine?.walk) return; const p = player; p.input.throttle = 0; p.thr = p.ab = 0; p.trigger.gun = p.trigger.flare = false;
   cine.walk = null; cine.t = 1; if (!quiet) { if (!save.walked) { save.walked = true; keep(); } begin(); } }   // left for the menu half way: it starts again next time
 $('cap').onclick = () => walkNext();
+let capT = 0;   // radio in flight goes on the caption strip, high on the screen where no instrument is, and clears itself
+function caption(who, text, secs) { const c = $('cap'); $('capWho').textContent = who; $('capText').textContent = text; c.classList.add('radio', 'in'); c.hidden = false; void c.offsetWidth; c.classList.remove('in'); capT = secs; }
+const capOff = () => { capT = 0; $('cap').hidden = true; $('cap').classList.remove('radio'); };
 function script(dt, done) { // the chapter's radio: lines due by the clock, and lines waiting on an objective (done: the index of one just completed)
-  lineT -= dt; for (let i = 0; i < lines.length; i++) { const [when, who, text] = lines[i]; if (typeof when === 'number' ? mission.time >= when && lineT <= 0 : when === 'o' + done) { lines.splice(i, 1); lineT = 4; hud.say(`${who}: ${tell(text)}`, '#9fd4ff', 8); audio.click?.(); break; } } }
+  lineT -= dt; for (let i = 0; i < lines.length; i++) { const [when, who, text] = lines[i]; if (typeof when === 'number' ? mission.time >= when && lineT <= 0 : when === 'o' + done) { lines.splice(i, 1); lineT = 4; caption(who, tell(text), 3.5 + text.length * 0.055); audio.click?.(); break; } } }
 // Photo mode, from the pause card: the flight stays frozen, the camera goes where you drag it, and S saves the picture.
 function shoot(on) { photo = on ? { yaw: 2.4, pitch: 0.18, far: 1.9 } : null; $('panel').hidden = on; $('hud').hidden = on; $('top').hidden = on; $('photo').hidden = !on; if (!on) pause(true); }
 addEventListener('pointermove', e => { if (photo && e.buttons) { photo.yaw -= e.movementX * 0.006; photo.pitch = clamp(photo.pitch + e.movementY * 0.005, -1.2, 1.3); } });
@@ -150,8 +153,8 @@ let intro = null;
 function prologue(again) { intro = { i: -1, t: 99, again }; document.body.classList.add('intro', 'walk'); $('capGo').textContent = ''; }
 function introStep(dt) { const I = intro; if ((I.t += dt) < 5.2) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
   $('capWho').textContent = INTRO[I.i][0]; $('capText').textContent = INTRO[I.i][1]; $('cap').hidden = false; $('cap').classList.add('in'); void $('cap').offsetWidth; $('cap').classList.remove('in'); }
-function introEnd() { intro = null; document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (!save.seen) { save.seen = true; keep(); } }
-function toMenu() { if (cine?.walk) walkEnd(true); cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
+function introEnd() { intro = null; document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (!save.opened) { save.opened = true; keep(); } }
+function toMenu() { if (cine?.walk) walkEnd(true); capOff(); cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
 
 // ---------------------------------------------------------------- online: everyone flies their own aircraft and decides what their own weapons hit
 let net = null, netT = 0, meT = 0, deaths = 0, respawnT = 0, spawnN = 0, netThreat = 0;
@@ -321,7 +324,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 15, NEWS = ['An opening scene the first time you start the game: the duel over the bay, between black bars, while the story is set (watch it again from Settings, Game)', 'Your first flight starts with a walk-round: Wing Commander Hale meets you at the aircraft and takes you round her, nose to nozzle, before you fly', 'Captions for everything that is said, in four sizes, with or without a backing (Settings, Display)', 'Replay the walk-round any time from Settings, Game', 'Online rooms stay open to new pilots when the link to matchmaking drops'];
+const RELEASE = 16, NEWS = ['Nobody flies alone: every sortie has a wingman, waiting overhead when you start on the ground', 'Radio calls in the story are captions now, in the size you chose, clear of the instruments', 'An opening scene the first time you start the game: the duel over the bay, between black bars, while the story is set (watch it again from Settings, Game)', 'Your first flight starts with a walk-round: Wing Commander Hale meets you at the aircraft and takes you round her, nose to nozzle, before you fly', 'Captions for everything that is said, in four sizes, with or without a backing (Settings, Display)', 'Replay the walk-round any time from Settings, Game', 'Online rooms stay open to new pilots when the link to matchmaking drops'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -630,7 +633,7 @@ $('full').onclick = () => { const d = document; (d.fullscreenElement ? d.exitFul
 let topText = '', bars = false;
 function advance(dt) {
   clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= 0.3; } // the kill camera runs the world at a third speed
-  if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (intro) introStep(dt); if (mode === 'fly' && !paused && !cine) switches();
+  if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (intro) introStep(dt); if (capT > 0 && !paused && (capT -= dt) <= 0) capOff(); if (mode === 'fly' && !paused && !cine) switches();
   const running = (mode === 'fly' && !paused && !cine) || mode === 'menu' || mode === 'result';
   if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else updateMission(mission, STEP); } acc -= STEP; } }
   if (net && mode === 'fly') netStep(dt);
@@ -678,6 +681,6 @@ if (TEST) { // test hook: no draw loop. __fly starts a level, __adv steps it (au
     __online: (host, room) => { ui.room = room; return goOnline(host).then(() => ui.status || 'ok'); }, __net: () => ({ id: net?.id, me: { kills: player.kills, deaths, alive: player.alive, hp: player.hp }, peers: [...peers.values()].map(p => ({ n: p.name, k: p.kills, d: p.deaths, ac: !!p.ac, alive: p.ac?.alive, pos: p.ac?.pos.toArray().map(Math.round) })) }),
     __pad: thumb, __cur: cur, __scheme: scheme, __player: () => player, __mission: () => mission, __jpg: () => { advance(0); return view.toDataURL('image/jpeg', 0.9); }, __face: face, __pilot: () => pilotOK, __tick: dt => { advance(dt); const c = crafts.find(k => k.ac === player); return [...c.group.quaternion.toArray(), ...player.quat.toArray()]; }, __cloud: () => window.__doc, __signin: (u, doc) => { if (doc !== undefined) window.__doc = doc; acct = { load: async () => window.__doc ?? null, put: async j => { window.__doc = j; }, out: async () => onUser(null), check: async () => onUser({ ...user, verified: true }), resend: async () => {}, reset: async () => {}, remove: async () => onUser(null), signIn: async () => { throw { code: 'auth/invalid-credential' }; } }; onUser(u); }, __gate: () => $('enlistF').dataset.state, __ready: true });
 } else requestAnimationFrame(frame);
-if (!save.seen && (!TEST || params.has('intro'))) prologue();
+if (!save.opened && (!TEST || params.has('intro'))) prologue();
 window.__up = true;   // the menu is up: from here an error is a fault to log, not a page that failed to start
 view.addEventListener('webglcontextlost', e => { e.preventDefault(); window.__oops?.('The graphics driver reset. Reload to carry on: your progress is saved.'); });
