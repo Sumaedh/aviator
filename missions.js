@@ -104,6 +104,36 @@ export const EVENTS = [
   { id: 'intercept', name: 'Intercept', blurb: 'Bombers are coming. They must not arrive.', levels: intercept },
   { id: 'race', name: 'Air Race', blurb: 'Gates, a stopwatch and nothing else.', levels: race }
 ];
+// Story: eleven chapters told over the levels above. A chapter takes a level's set-up and gives it a place in the tale: an opening read over a slow turn round your
+// aircraft, radio lines as it unfolds (after a number of seconds, or 'o0' when the first objective is done), and a closing line. {you} is the player's callsign.
+// Every name in it is invented.
+const lv = id => EVENTS.flatMap(e => e.levels).find(l => l.id === id);
+const ch = (id, from, title, place, land, intro, radio, outro) => ({ ...lv(from), id, title, par: null, story: { place, land, intro, radio, outro } });   // no par: a chapter is told, not raced
+export const STORY = [
+  ch('n1', 'd1', 'First Light', 'Kestrel Field, Calder Islands. 06:40', 'temperate', ['You came in on the night ferry with a kit bag and a logbook. Seven Squadron has four aircraft that fly, and one of them is yours.', 'Wing Commander Hale wants to see you take it off the ground before breakfast.'],
+    [[1.5, 'Tower', '{you}, Kestrel Tower. The runway is yours. Full power when you are ready.'], ['o0', 'Tower', 'Wheels up. Two gates over the bay, then you have earned your tea.']], 'Hale signs your logbook without looking up. "You will do. Briefing at noon."'),
+  ch('n2', 'd4', 'Target Tugs', 'Over Calder Bay. 17:20', 'temperate', ['Gunnery. Three radio-controlled tugs are crossing the bay, and Rook, who has been here longest, is flying your wing to watch.', 'Out past the north cape there are ships that were not there yesterday. Nobody says so.'],
+    [[2, 'Rook', 'Lead them, {you}. Shoot at where they will be, not where they are.'], [40, 'Rook', 'Closer than you think. Fill the windscreen, then fire.']], 'Rook buys the first round. The ships off the north cape have gone by morning.'),
+  ch('n3', 'i1', 'Scramble', 'Kestrel Field. 11:02', 'temperate', ['The siren goes at two minutes past eleven. Radar has a formation coming down from the north: no flight plan, no answer on any channel.', 'You are strapped in before the second ring.'],
+    [[1.5, 'Lighthouse', 'All Kestrels, scramble. Bombers inbound for the field. Get up and get among them.'], ['o0', 'Lighthouse', 'Vector north, {you}. They must not reach the runway.']], 'The Ostrand ambassador calls it an exercise that lost its way. Nobody at Kestrel Field believes him.'),
+  ch('n4', 'a3', 'Two Bandits', 'North of the islands. 14:10', 'temperate', ['Their fighters come next, a pair at a time, feeling for the edge of the defence.', 'Hale sends one aircraft to meet them. He does not say why it is the new pilot.'],
+    [[2, 'Lighthouse', 'Two contacts, high, coming south. You are cleared to engage.'], [30, 'Rook', 'I am ten minutes out, {you}. Until then they are both yours.']], 'Two columns of smoke on the water. In the mess that night somebody has chalked a second tick beside your name.'),
+  ch('n5', 'i3', 'Fleet Defence', 'Carrier Resolute, east of the islands. 18:05', 'temperate', ['The convoy that feeds the islands sails behind one carrier, and the bombers know it.', 'You are on the catapult with the shuttle taking the strain, and the deck officer is looking at you.'],
+    [[1.5, 'Resolute', 'Deck is clear. Full power, {you}. The catapult will do the rest.'], ['o0', 'Resolute', 'Raid bearing north, low. Keep them off the ship.']], 'Resolute signals by lamp as you pass down her side: THANK YOU. The convoy docks at dawn.'),
+  ch('n6', 's1', 'The Coast Road', 'Sarn Islands, far to the south. 09:30', 'desert', ['Ostrand troops came ashore on the Sarn Islands in the night. Seven Squadron is sent south, to a strip of sand with a windsock.', 'Their supplies are moving up the coast road in daylight. They do not expect you.'],
+    [[2, 'Lighthouse', 'Trucks on the coast road, {you}. Rockets or bombs, your choice. Watch for flak.']], 'The road is closed. On the map in the operations tent somebody moves a pin one inch back.'),
+  ch('n7', 's3', 'Blind Eye', 'Sarn Islands. 19:15', 'desert', ['Their radar on the ridge sees every take-off you make. Tonight it stops seeing.', 'Go in low, with the sun behind you.'],
+    [[2, 'Rook', 'Keep below the ridge line until the last moment. It cannot shoot what it cannot see.'], ['o0', 'Lighthouse', 'Their screens have gone dark. Come home, {you}.']], 'For the first time in a week the squadron takes off without being counted.'),
+  ch('n8', 'i5', 'Storm Front', 'The northern approaches. 15:40', 'winter', ['North, into the weather. They are coming under the storm because they think nobody will fly in it.', 'Lighthouse cannot see them, and neither can you. Yet.'],
+    [[2, 'Lighthouse', 'I have nothing on the scope, {you}. They are in there somewhere. Good hunting.'], [45, 'Rook', 'Lightning is not flak. Lightning is not flak. I keep telling myself.']], 'You land with ice on the leading edges. Hale is waiting on the apron in the sleet, and he is nearly smiling.'),
+  ch('n9', 's6', 'The Circle on the Map', 'Ostrand forward airfield. 17:50', 'winter', ['Every raid has come from one airfield. Hale draws a circle round it and puts the pencil down.', '"No more defending," he says. "We go and close it."'],
+    [[2, 'Lighthouse', 'Aircraft in the open, fuel beside the runway. Make every pass count, {you}.']], 'Their bombers do not come the next day, or the day after.'),
+  ch('n10', 'a7', 'The Magpie', 'Over Calder Bay. 20:10', 'temperate', ['One of theirs has eleven kills and flies alone at dusk. Their radio calls him the Magpie.', 'This evening he asked the tower, on your own frequency, for you by name.'],
+    [[2, 'Magpie', '{you}. I have read about you. Let us find out how much of it is true.'], [50, 'Rook', 'He turns better than you climb. Do not fight his fight.']], 'He does not get out. You fly one slow circle over the place, and go home.'),
+  ch('n11', 'd3', 'Homecoming', 'Kestrel Field. 17:10', 'temperate', ['The cease-fire came over the radio at ten past five.', 'There is one thing left to do, and it is the thing you learned first.'],
+    [[2, 'Tower', 'Kestrel Tower. Welcome home, {you}. The runway lights are on for you.'], [35, 'Rook', 'Gear down. Nobody will forgive you if you forget it today.']], 'Hale meets you on the apron with your logbook. This time he looks up.')
+];
+
 export const SANDBOX = {
   free: { id: 'free', title: 'Free Flight', time: 'golden', start: 'runway', brief: 'No enemies. Fly where you like.', setup() {} },
   instant: { id: 'instant', title: 'Instant Dogfight', time: 'golden', start: 'air', brief: 'Pick the odds and fight.',

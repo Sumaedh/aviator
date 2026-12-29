@@ -224,10 +224,10 @@ export function createStage(canvas) {
 
   let quality = 2, slow = 0; const sunScreen = new THREE.Vector3();
   function resize() {
-    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, ratio = [0.6, 0.8, Math.min(devicePixelRatio || 1, 1.25)][quality];
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, ratio = [0.6, 0.8, Math.min(devicePixelRatio || 1, 1.25), Math.min(Math.max(devicePixelRatio || 1, 1.5), 2)][quality];   // Ultra draws more pixels than the screen shows and lets the browser average them
     renderer.setPixelRatio(ratio); composer.setPixelRatio(ratio); renderer.setSize(w, h, false); composer.setSize(w, h);
     camera.aspect = w / h; camera.updateProjectionMatrix();
-    cloudU.uSteps.value = [14, 20, 28][quality]; bloom.enabled = quality > 0; sun.castShadow = quality > 0;
+    cloudU.uSteps.value = [14, 20, 28, 40][quality]; bloom.enabled = quality > 0; sun.castShadow = quality > 0;
   }
   new ResizeObserver(resize).observe(canvas); resize();
 
@@ -258,7 +258,7 @@ export function createStage(canvas) {
   const mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), vcam = new THREE.PerspectiveCamera(), cut = [new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.4)], mv = new THREE.Vector3(), mu = new THREE.Vector3(), ms = new THREE.Vector2(); let seaMesh;
   AIR.uReflect.value = mirror.texture;
   function reflect() {
-    const on = quality === 2 && camera.position.y > 3 && camera.position.y < 1500; AIR.uReflectOn.value = on ? 1 : 0; if (!on) return;
+    const on = quality >= 2 && camera.position.y > 3 && camera.position.y < 1500; AIR.uReflectOn.value = on ? 1 : 0; if (!on) return;
     seaMesh ??= scene.getObjectByName('sea'); renderer.getDrawingBufferSize(ms); mirror.setSize(Math.max(4, ms.x / 3 | 0), Math.max(4, ms.y / 3 | 0));
     vcam.copy(camera); vcam.position.y *= -1; camera.getWorldDirection(mv).add(camera.position); mv.y *= -1; mu.set(0, 1, 0).applyQuaternion(camera.quaternion); mu.y *= -1; vcam.up.copy(mu); vcam.lookAt(mv); vcam.updateMatrixWorld();
     AIR.uReflectM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(vcam.projectionMatrix).multiply(vcam.matrixWorldInverse);

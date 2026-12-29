@@ -65,14 +65,15 @@ export class Trails {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('aTan', new THREE.BufferAttribute(this.tan, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('aInfo', new THREE.BufferAttribute(this.info, 4).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx);
     this.u = { uTime: { value: 0 }, uWind: { value: new THREE.Vector3() }, uSun: { value: new THREE.Color(1, 1, 1) } };
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
-      vertexShader: `attribute vec3 aTan; attribute vec4 aInfo; uniform float uTime; uniform vec3 uWind; varying float vSide, vAge, vK, vSeed;
+      vertexShader: `attribute vec3 aTan; attribute vec4 aInfo; uniform float uTime; uniform vec3 uWind; varying float vSide, vAge, vK, vSeed, vNear;
         void main() { float age = uTime - aInfo.x, life = aInfo.w; vAge = age / life; vSide = aInfo.y; vK = aInfo.z; vSeed = aInfo.x;
           vec3 p = position + uWind * age + vec3(sin(aInfo.x * 3.1), cos(aInfo.x * 2.3), sin(aInfo.x * 1.7 + 1.0)) * min(age, 8.0) * 0.35;   // drifts with the wind and wanders a little
           vec3 side = normalize(cross(normalize(cameraPosition - p), aTan) + 1e-5); float w = (0.45 + age * 1.1) * (0.6 + 0.4 * aInfo.z);
+          vNear = smoothstep(5.0, 45.0, distance(cameraPosition, p));   // smoke that passes right by the lens thins out instead of filling the frame with a flat white band
           gl_Position = projectionMatrix * viewMatrix * vec4(p + side * aInfo.y * w, 1.0); if (age < 0.0 || age > life) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
-      fragmentShader: `uniform vec3 uSun; varying float vSide, vAge, vK, vSeed;
+      fragmentShader: `uniform vec3 uSun; varying float vSide, vAge, vK, vSeed, vNear;
         void main() { float edge = clamp(1.0 - vSide * vSide, 0.0, 1.0), lump = 0.75 + 0.25 * sin(vSeed * 37.0 + vSide * 2.0) * sin(vSeed * 11.0);
-          float a = edge * sqrt(edge) * lump * vK * smoothstep(0.0, 0.015, vAge) * pow(clamp(1.0 - vAge, 0.0, 1.0), 1.6) * 0.6;
+          float a = edge * sqrt(edge) * lump * vK * smoothstep(0.0, 0.015, vAge) * pow(clamp(1.0 - vAge, 0.0, 1.0), 1.6) * 0.6 * vNear;
           gl_FragColor = vec4(uSun * (0.62 + 0.3 * edge), a); }` }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; scene.add(this.mesh);
   }
