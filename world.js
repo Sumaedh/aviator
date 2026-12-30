@@ -57,7 +57,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         if (kF > 0.01) { const mat2 R = mat2(0.8, -0.6, 0.6, 0.8); c = mix(c, textureGrad(uGround, vec3(R * p / 2600.0, L), R * dx / 2600.0, R * dy / 2600.0).rgb, kF); }
         c *= 4.0; if (kC > 0.01) { const mat2 R = mat2(0.6, -0.8, 0.8, 0.6); c *= mix(vec3(1.0), textureGrad(uGround, vec3(R * p / 7.3, L), R * dx / 7.3, R * dy / 7.3).rgb * 4.0, kC * 0.75); }
         return c; }
-      vec3 mown(vec3 land, vec3 dx, vec3 dy, float kN, float kF) { vec2 p = vWp.xz * 3.0; return mix(vec3(0.088, 0.135, 0.046) * gnd(p, dx.xz * 3.0, dy.xz * 3.0, 0.0, kN, kF), land, clamp(uClimate.x + uClimate.y + uTropic, 0.0, 0.9)); }   // kept grass: gardens and the airfield
+      vec3 mown(vec3 land, vec3 photo) { return mix(vec3(0.088, 0.135, 0.046) * photo, land, clamp(uClimate.x + uClimate.y + uTropic, 0.0, 0.9)); }   // kept grass: gardens and the airfield
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vWp.x - uHole.x) < uHole.z && abs(vWp.z - uHole.y) < uHole.z) discard;         // a finer grid draws this part
@@ -87,7 +87,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         vec3 sand = mix(mix(vec3(0.55, 0.49, 0.36), vec3(0.6, 0.43, 0.25), uClimate.y), vec3(0.86, 0.8, 0.66), uTropic) * (0.85 + 0.3 * nFine);
         float trees = smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y);
         float lush = smoothstep(0.36, 0.6, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
-        if (trees < 0.99) { if (lush > 0.01) turf = gnd(vWp.xz, dpx.xz, dpy.xz, 0.0, kN, kF); if (lush < 0.99) turf = mix(gnd(vWp.xz, dpx.xz, dpy.xz, 1.0, kN, kF), turf, lush); if (uClimate.y > 0.5) turf = gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF); grass *= turf; }
+        if (trees < 0.99) { turf = gnd(vWp.xz, dpx.xz, dpy.xz, uClimate.y > 0.5 ? 3.0 : lush > 0.5 ? 0.0 : 1.0, kN, kF); if (uClimate.y < 0.5 && abs(lush - 0.5) < 0.49) turf = mix(turf, gnd(vWp.xz, dpx.xz, dpy.xz, lush > 0.5 ? 1.0 : 0.0, kN, kF), min(lush, 1.0 - lush)); grass *= turf; }
         if (trees > 0.01) forest *= gnd(vWp.xz, dpx.xz, dpy.xz, 6.0, kN, kF);                                                             // tree crowns from above
         if (h < 12.0 + 12.0 * uTropic) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
         vec3 col = mix(grass, forest, trees);
@@ -116,43 +116,48 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
         float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
-        if (h > 2.5 && tq.x > -6.0 && tq.x < ${TOWN.nx * TOWN.px + 6}.0 && tq.y > -6.0 && tq.y < ${TOWN.nz * TOWN.pz + 6}.0) { vec2 gs = abs(fract(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0) + 0.5) - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0);
+        vec4 B = BASES[abs(vWp.x - BASES[0].x) + abs(vWp.z - BASES[0].y) < abs(vWp.x - BASES[1].x) + abs(vWp.z - BASES[1].y) ? 0 : 1]; vec2 q = vWp.xz - B.xy; float L = B.z;                                         // the nearer airfield
+        bool town = h > 2.5 && tq.x > -6.0 && tq.x < ${TOWN.nx * TOWN.px + 6}.0 && tq.y > -6.0 && tq.y < ${TOWN.nz * TOWN.pz + 6}.0, strip = abs(q.x) < 30.0 && abs(q.y) < L, field = !strip && q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0;
+        float px = 1.0, ay = abs(q.y), lane = 9.0; bool slabs = false; vec2 gs = vec2(9.0); vec3 photo = vec3(1.0);
+        if (town || strip || field) { px = max(abs(dpx.x) + abs(dpy.x), abs(dpx.z) + abs(dpy.z));
+          if (town) gs = abs(fract(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0) + 0.5) - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0);
+          if (field) { bool island = q.x > 66.0 && q.x < 108.0 && ay < 690.0 && min(min(abs(ay - 560.0), abs(ay - 280.0)), ay) > 18.0;       // grass between the taxiway and the apron, cut by five links
+            slabs = q.x > 30.0 && q.x < 420.0 && ay < 700.0 && !island;
+            lane = min(max(abs(q.x - 431.0) - 3.5, ay - 640.0), q.x > 434.0 && q.x < 535.0 && q.y > 318.0 && q.y < 485.0 ? abs(fract((q.y - 364.0) / 38.0 + 0.5) - 0.5) * 38.0 - 1.6 : 9.0); if (B.x == BASES[0].x && q.x > 420.0) lane = min(lane, abs(tq.y) - 4.2); }
+          float S = strip ? 2.0 : 3.0;                                                                                                     // one read for all of it: every further call of gnd() is copied into the shader whole, and a slow chip pays for its length everywhere
+          photo = gnd(vWp.xz * S, dpx.xz * S, dpy.xz * S, strip || slabs || lane < 0.0 || (town && min(gs.x, gs.y) < 4.2) ? 5.0 : 0.0, kN, kF); }
+        if (town) {
           vec2 bl = floor(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0)), mid = tq - (bl + 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0); float road = min(gs.x, gs.y), grain = 0.75 + 0.5 * nFine, kind = bl.x == 4.0 && bl.y == 9.0 ? 4.0 : (bl.x == 6.0 && bl.y == 10.0) || (bl.x == 8.0 && bl.y == 4.0) || (bl.x == 3.0 && bl.y == 15.0) ? 3.0 : bl.x < 2.0 ? 2.0 : dot((bl - vec2(5.0, 9.5)) / vec2(3.4, 4.6), (bl - vec2(5.0, 9.5)) / vec2(3.4, 4.6)) < 1.0 ? 0.0 : 1.0;   // the same list as district() in terrain.js
-          float px = max(fwidth(vWp.x), fwidth(vWp.z)), fine = 1.0 - smoothstep(0.15, 0.6, px), slab = 1.0 - 0.3 * fine * (1.0 - smoothstep(0.03, 0.03 + px, min(abs(fract(vWp.x / 0.9 + 0.5) - 0.5), abs(fract(vWp.z / 0.9 + 0.5) - 0.5)) * 0.9));
-          vec3 lawn = mown(col, dpx, dpy, kN, kF), stone = vec3(0.26, 0.25, 0.235) * grain * slab, yard = kind < 0.5 ? stone * 0.85 : kind == 2.0 ? vec3(0.2, 0.195, 0.185) * grain : lawn;
+          float fine = 1.0 - smoothstep(0.15, 0.6, px), slab = 1.0 - 0.3 * fine * (1.0 - smoothstep(0.03, 0.03 + px, min(abs(fract(vWp.x / 0.9 + 0.5) - 0.5), abs(fract(vWp.z / 0.9 + 0.5) - 0.5)) * 0.9));
+          vec3 lawn = mown(col, photo), stone = vec3(0.26, 0.25, 0.235) * grain * slab, yard = kind < 0.5 ? stone * 0.85 : kind == 2.0 ? vec3(0.2, 0.195, 0.185) * grain : lawn;
           if (kind == 1.0 && abs(mid.x) > 14.0) { float lot = fract(mid.y / 14.6) - 0.5, hedge = 1.0 - smoothstep(0.02, 0.05, abs(abs(lot) - 0.5)); yard = mix(mix(yard, stone, 1.0 - smoothstep(0.05, 0.06, abs(lot + 0.02))), vec3(0.03, 0.05, 0.018) * grain, hedge * 0.8); }   // paths to the doors, hedges between the plots
           if (kind > 2.5) yard = mix(yard, vec3(0.34, 0.29, 0.21) * grain, 1.0 - smoothstep(1.2, 1.6, min(abs(length(mid) - 14.0), min(abs(mid.x - mid.y), abs(mid.x + mid.y)) * 0.707)));                                                                             // gravel walks
-          vec3 tarmac = vec3(0.088, 0.087, 0.086) * grain * gnd(vWp.xz * 3.0, dpx.xz * 3.0, dpy.xz * 3.0, 5.0, kN, kF); float along = gs.x < gs.y ? vWp.z : vWp.x, cross_ = max(gs.x, gs.y), line = 0.0;
+          vec3 tarmac = vec3(0.088, 0.087, 0.086) * grain * photo; float along = gs.x < gs.y ? vWp.z : vWp.x, cross_ = max(gs.x, gs.y), line = 0.0;
           line = (1.0 - smoothstep(0.07, 0.07 + px, road)) * step(fract(along / 6.0), 0.5) * step(9.0, cross_); line = max(line, step(5.2, cross_) * step(cross_, 8.0) * step(road, 3.6) * step(fract(road / 1.1 + 0.25), 0.5));   // the middle of the road, and crossings at every corner
           tarmac = mix(tarmac, vec3(0.5), line * 0.75 * (1.0 - smoothstep(0.4, 1.6, px)));
           paved = 1.0 - smoothstep(4.0, 4.0 + max(px, 0.05), road); col = mix(mix(yard, stone, 1.0 - smoothstep(6.3, 6.4 + px, road)), tarmac, paved); col = mix(col, vec3(0.4), (1.0 - smoothstep(0.1, 0.12 + px, abs(road - 4.1))) * 0.6 * fine); col = mix(col, vec3(0.8, 0.83, 0.88), uClimate.x * 0.45 * (1.0 - paved) * nFine); trees = 0.0; }
         if (abs(tq.y) < 4.2 && tq.x < 0.0 && tq.x > -${TOWN.x - HOME.x - 420}.0) { paved = 1.0; col = vec3(0.075, 0.074, 0.073) * (0.8 + 0.4 * nFine); }  // the road to the airfield
         // Airfields: asphalt runway with painted markings, concrete apron with joints.
-        for (int b = 0; b < 2; b++) {
-          vec2 q = vWp.xz - BASES[b].xy; float L = BASES[b].z;
-          if (abs(q.x) < 30.0 && abs(q.y) < L) {
+        {
+          if (strip) {
             float ax = abs(q.x), end = L - abs(q.y);
-            vec3 tar = gnd(vWp.xz * 2.0, dpx.xz * 2.0, dpy.xz * 2.0, 5.0, kN, kF);                              // worn asphalt
-            col = vec3(0.082, 0.08, 0.077) * tar + vec3(0.025) * sNoise(vWp.xz * vec2(1.5, 0.02));
+            col = vec3(0.082, 0.08, 0.077) * photo + vec3(0.025) * sNoise(vWp.xz * vec2(1.5, 0.02));
             float paint = step(ax, 0.45) * step(fract(q.y / 60.0), 0.5) * step(90.0, end) + step(abs(ax - 27.5), 0.45)
               + step(6.0, end) * step(end, 36.0) * step(3.0, ax) * step(ax, 24.0) * step(fract(ax / 3.6), 0.5)
               + step(150.0, end) * step(end, 172.0) * step(8.0, ax) * step(ax, 14.0) + step(300.0, end) * step(end, 345.0) * step(7.0, ax) * step(ax, 15.0);
             col = mix(col, vec3(0.62), clamp(paint, 0.0, 1.0) * (0.55 + 0.45 * nFine));
             col *= 1.0 - 0.45 * smoothstep(12.0, 0.0, ax) * smoothstep(60.0, 320.0, end) * (1.0 - smoothstep(320.0, 700.0, end)) * sNoise(vWp.xz * vec2(0.9, 0.03)); // tyre rubber
             rough = 0.8; trees = 0.0; paved = 1.0;
-          } else if (q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0) { trees = 0.0;
-            float px = max(fwidth(vWp.x), fwidth(vWp.z)), ay = abs(q.y), hz = abs(fract((q.y + 430.0) / 150.0 + 0.5) - 0.5) * 150.0, sz = abs(fract((q.y - 395.0) / 46.0 + 0.5) - 0.5) * 46.0;
-            col = mix(mown(col, dpx, dpy, kN, kF) * (1.0 + 0.09 * sin(q.x * 0.35) * (1.0 - smoothstep(1.0, 6.0, px))), col, max(smoothstep(L + 60.0, L + 160.0, ay), max(smoothstep(-200.0, -260.0, q.x), smoothstep(605.0, 640.0, q.x))));   // mown grass, in strips
-            bool island = q.x > 66.0 && q.x < 108.0 && ay < 690.0 && min(min(abs(ay - 560.0), abs(ay - 280.0)), ay) > 18.0;       // grass between the taxiway and the apron, cut by five links
-            float lane = min(max(abs(q.x - 431.0) - 3.5, ay - 640.0), q.x > 434.0 && q.x < 535.0 && q.y > 318.0 && q.y < 485.0 ? abs(fract((q.y - 364.0) / 38.0 + 0.5) - 0.5) * 38.0 - 1.6 : 9.0); if (b == 0 && q.x > 420.0) lane = min(lane, abs(tq.y) - 4.2);
-            if (q.x > 30.0 && q.x < 420.0 && ay < 700.0 && !island) {
+          } else if (field) { trees = 0.0;
+            float hz = abs(fract((q.y + 430.0) / 150.0 + 0.5) - 0.5) * 150.0, sz = abs(fract((q.y - 395.0) / 46.0 + 0.5) - 0.5) * 46.0;
+            col = mix(mown(col, photo) * (1.0 + 0.09 * sin(q.x * 0.35) * (1.0 - smoothstep(1.0, 6.0, px))), col, max(smoothstep(L + 60.0, L + 160.0, ay), max(smoothstep(-200.0, -260.0, q.x), smoothstep(605.0, 640.0, q.x))));   // mown grass, in strips
+            if (slabs) {
               vec2 j = abs(fract(q / 7.5) - 0.5), id = floor(q / 7.5); float own = fract(sin(dot(id, vec2(12.99, 78.23))) * 43758.55), near_ = 1.0 - smoothstep(1.0, 5.0, px);                                                                                     // concrete, slab by slab
-              vec3 tex = textureGrad(uGround, vec3(q / 11.0, 5.0), dpx.xz / 11.0, dpy.xz / 11.0).rgb * 4.0;
-              col = vec3(0.225, 0.22, 0.208) * mix(vec3(1.0), tex, 0.45) * (0.9 + 0.2 * own * near_) * (0.86 + 0.28 * nMid) * (1.0 - 0.4 * near_ * smoothstep(0.483, 0.492, max(j.x, j.y)));
+              col = vec3(0.225, 0.22, 0.208) * mix(vec3(1.0), photo, 0.6) * (0.9 + 0.2 * own * near_) * (0.86 + 0.28 * nMid) * (1.0 - 0.4 * near_ * smoothstep(0.483, 0.492, max(j.x, j.y)));
               col *= 1.0 - 0.22 * smoothstep(0.74, 0.95, sNoise(q / 6.0)) * near_;                                                    // oil and tyre marks
               float mark = step(abs(q.x - 44.0), 0.3) + step(abs(ay - 560.0), 0.3) * step(58.0, q.x) * step(q.x, 262.0) + step(q.y, 245.0) * step(-505.0, q.y) * step(hz, 0.25) * step(108.0, q.x) * step(q.x, 306.0) + step(372.0, q.y) * step(q.y, 556.0) * step(sz, 0.25) * step(108.0, q.x) * step(q.x, 172.0) + step(abs(q.x - 125.0), 0.3) * step(ay, 650.0);
               col = mix(col, vec3(0.6, 0.45, 0.05), min(mark, 1.0) * 0.85); paved = 1.0; }
-            else if (lane < 0.0) { col = vec3(0.088, 0.087, 0.086) * gnd(vWp.xz * 3.0, dpx.xz * 3.0, dpy.xz * 3.0, 5.0, kN, kF); paved = 1.0; }
+            else if (lane < 0.0) { col = vec3(0.088, 0.087, 0.086) * photo; paved = 1.0; }
             if (paved > 0.5) rough = 0.85;
           }
         }
