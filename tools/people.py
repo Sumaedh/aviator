@@ -3,7 +3,7 @@
 import bpy, sys, os, re, json, math
 from mathutils import Matrix
 RB, OUT, only = sys.argv[1], sys.argv[2], sys.argv[3:]
-WHO = {'pilot': 'Adults/Male_Adult_20', 'nell': 'Adults/Female_Adult_14', 'rook': 'Adults/Male_Adult_12', 'hale': 'Adults/Male_Adult_03', 'sabre': 'Adults/Female_Adult_04', 'pike': 'Adults/Male_Adult_16', 'ines': 'Adults/Female_Adult_15', 'tully': 'Professions/Wood_Male_01', 'corrie': 'Professions/Gardener_Male_01', 'irena': 'Professions/Business_Female_02', 'father': 'Adults/Male_Adult_05'}
+WHO = {'pilot': 'Adults/Male_Adult_20', 'nell': 'Adults/Female_Adult_14', 'rook': 'Adults/Male_Adult_12', 'hale': 'Adults/Male_Adult_03', 'sabre': 'Adults/Female_Adult_04', 'pike': 'Adults/Male_Adult_16', 'ines': 'Adults/Female_Adult_15', 'tully': 'Professions/Wood_Male_01', 'corrie': 'Professions/Gardener_Male_01', 'irena': 'Professions/Business_Female_02', 'father': 'Adults/Male_Adult_05', 'boy': 'Children/Male_Child_01', 'girl': 'Children/Female_Child_01'}
 # name: (file, folder, from, to) in seconds; None is the whole clip
 S, XY, XYZ = 'static', 'xy', 'xyz'
 CLIPS = {'sit': ('sit_table_idle_neutral_01', S, 0, 26), 'sit_look': ('sit_table_idle_look_around', S, 0, None), 'sit_think': ('sit_table_gestic_thoughtful', S, 0, None), 'sit_shrug': ('sit_table_gestic_shrug_01', S, 0, None), 'sit_shrug2': ('sit_table_gestic_shrug_02', S, 0, None),
@@ -16,6 +16,9 @@ for name, fig in WHO.items():
     if only and name not in only: continue
     fresh(); bpy.ops.import_scene.fbx(filepath=f'{RB}/Avatars/{fig}/Export/{os.path.basename(fig)}.fbx')
     for m in bpy.data.materials: print('MAT', name, m.name)
+    for o in bpy.data.objects:   # the children's skeletons only have another number
+        if o.type == 'ARMATURE': [setattr(b, 'name', b.name.replace('Bip02', 'Bip01')) for b in o.data.bones]
+        o.name = o.name.replace('Bip02', 'Bip01')
     save(name, export_animations=False, export_skins=True, export_morph=False, export_tangents=False)
 C = Matrix.Rotation(-math.pi / 2, 4, 'X').to_quaternion()   # Blender's z up to the file's y up
 for g in 'mf':

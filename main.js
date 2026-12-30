@@ -696,7 +696,7 @@ function advance(dt) {
   if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
   pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();
   const alpha = running ? acc : 0, p = player;
-  lead(alpha, true); events(); sync(alpha, dt); updateCamera(dt, alpha); world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock, stage.lite, stage.quality); fx.update(running ? dt : 0, battle, crafts); stage.weather.nav(crafts, p);
+  lead(alpha, true); events(); sync(alpha, dt); updateCamera(dt, alpha); Object.assign(world.skerry, { indoors: !!stage.room, lit: act && ACTS.includes(act.A) ? ACTS.indexOf(act.A) > 7 : mode === 'fly' && ui.tab === 'story' ? ui.chapter > 6 : save.owner || (save.story || 0) > 7 }); /* the light on Skerry Point burns from the eighth chapter on */ world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock, stage.lite, stage.quality); fx.update(running ? dt : 0, battle, crafts); stage.weather.nav(crafts, p);
   if (mode === 'fly' || mode === 'result') {
     const pullUp = p.alive && !p.onGround && !p.gearDown && p.pos.y + p.vel.y * 4 < Math.max(0, terrainHeight(p.pos.x + p.vel.x * 4, p.pos.z + p.vel.z * 4)) + 25;
     const stall = p.alive && !p.onGround && (p.ias < p.spec.vStall * 1.08 || p.alpha > p.spec.alphaStall * 0.93);

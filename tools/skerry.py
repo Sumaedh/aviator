@@ -11,7 +11,7 @@ def mat(name, tex=None, tint=(1, 1, 1), rough=.8, metal=0, emit=0):
         n = nt.nodes.new('ShaderNodeTexImage'); n.image = bpy.data.images.load(f'{PH}/tex/{tex}_nor_gl.jpg'); n.image.colorspace_settings.name = 'Non-Color'; q = nt.nodes.new('ShaderNodeNormalMap'); nt.links.new(n.outputs[0], q.inputs['Color']); nt.links.new(q.outputs[0], b.inputs['Normal'])
     return m
 white, stone, slate = mat('limewash', 'painted_plaster_wall'), mat('stone', 'rustic_stone_wall'), mat('slate', 'roof_slates_02')
-trim, iron, glass, dark, red = mat('trim', tint=(.72, .72, .68), rough=.5), mat('iron', tint=(.025, .03, .032), rough=.45, metal=.3), mat('pane', tint=(.02, .028, .034), rough=.06), mat('door', tint=(.03, .09, .1), rough=.5), mat('band', tint=(.42, .035, .025), rough=.5)
+trim, iron, glass, dark, red = mat('trim', tint=(.72, .72, .68), rough=.5), mat('iron', tint=(.025, .03, .032), rough=.45, metal=.3), mat('pane', tint=(.02, .028, .034), rough=.06), mat('door', tint=(.03, .09, .1), rough=.5), mat('band', tint=(.27, .03, .022), rough=.5)
 def add(bm, m, size=2.0, cut=.9, uv='box', smooth=False, mesh='hi'):   # cut: longest edge, so the shade has points to sit on
     bm.normal_update()
     for _ in range(6):
@@ -39,13 +39,20 @@ def ring(p, prof, m, seg=36, caps=False, **k):   # a turned shape: prof = [(radi
     return add(bm, m, uv='round', smooth=seg > 12, **k)
 uv0 = Vector((0, 0)); X0, X1, Y0, Y1, EAVE, PITCH = -8.4, 3.7, -3.1, 3.1, 2.75, math.radians(41); RIDGE = EAVE + (Y1 + .3) * math.tan(PITCH)
 # --- walls with real holes for the windows and the door: [u0, u1, z0, z1]
-def front(y0, y1, holes, axis='y', u0=X0, u1=X1, top=EAVE):
-    us = sorted({u0, u1, *[h[0] for h in holes], *[h[1] for h in holes]})
-    for a, b in zip(us, us[1:]):
-        hs = sorted([(h[2], h[3]) for h in holes if h[0] <= a and h[1] >= b]); z = -2.5
-        for lo, hi in hs + [(top, None)]:
-            if lo > z: box(*((a, b, y0, y1) if axis == 'y' else (y0, y1, a, b)), z, lo, white, size=2.2)
-            z = hi if hi is not None else lo
+def front(y0, y1, holes, axis='y', u0=X0, u1=X1, top=EAVE):   # one skin: no faces where two pieces of wall meet, or the shade shows a seam there
+    us = sorted({u0, u1, *[h[0] for h in holes], *[h[1] for h in holes]}); zs = sorted({-.1, top, *[max(-.1, h[2]) for h in holes], *[h[3] for h in holes]}); bm = bmesh.new(); V = {}
+    solid = lambda i, j: 0 <= i < len(us) - 1 and 0 <= j < len(zs) - 1 and not any(h[0] <= us[i] and h[1] >= us[i + 1] and h[2] <= zs[j] and h[3] >= zs[j + 1] for h in holes)
+    P = lambda u, d, z: V.setdefault((u, d, z), None) or V.__setitem__((u, d, z), bm.verts.new((u, d, z) if axis == 'y' else (d, u, z))) or V[(u, d, z)]
+    for i in range(len(us) - 1):
+        for j in range(len(zs) - 1):
+            if not solid(i, j): continue
+            a, b, c, e = us[i], us[i + 1], zs[j], zs[j + 1]; F = [((a, y0, c), (b, y0, c), (b, y0, e), (a, y0, e)), ((b, y1, c), (a, y1, c), (a, y1, e), (b, y1, e))]
+            if not solid(i - 1, j): F.append(((a, y1, c), (a, y0, c), (a, y0, e), (a, y1, e)))
+            if not solid(i + 1, j): F.append(((b, y0, c), (b, y1, c), (b, y1, e), (b, y0, e)))
+            if not solid(i, j - 1): F.append(((a, y1, c), (b, y1, c), (b, y0, c), (a, y0, c)))
+            if not solid(i, j + 1): F.append(((a, y0, e), (b, y0, e), (b, y1, e), (a, y1, e)))
+            for f in F: f = [P(*p) for p in f]; bm.faces.new(f if axis == 'y' else f[::-1])
+    add(bm, white, size=2.2)
 def window(axis, a0, a1, z0, z1, at, out, nx, nz):   # out: which way is outdoors
     P = lambda u0, u1, v0, v1, d0, d1, m: box(*((u0, u1, at + min(d0 * out, d1 * out), at + max(d0 * out, d1 * out)) if axis == 'y' else (at + min(d0 * out, d1 * out), at + max(d0 * out, d1 * out), u0, u1)), v0, v1, m, cut=2)
     for u in (a0 + .03, a1 - .03): P(u - .035, u + .035, z0, z1, -.03, .05, trim)
@@ -58,8 +65,9 @@ front(2.6, Y1, [big, [-7.2, -6.1, .95, 2.05], [-4.9, -3.9, .95, 2.05]]); front(Y
 front(3.2, X1, [small], 'x', -2.6, 2.6); front(X0, X0 + .5, [], 'x', -2.6, 2.6)
 window('y', *big, 2.72, 1, 3, 2); window('y', -7.2, -6.1, .95, 2.05, 2.75, 1, 2, 2); window('y', -4.9, -3.9, .95, 2.05, 2.75, 1, 2, 2); window('x', *small, 3.36, 1, 2, 2); window('y', -6.8, -5.9, 1.05, 2.0, -2.75, -1, 2, 2); window('y', -2.1, -1.2, 1.1, 1.95, -2.75, -1, 2, 2)
 box(1.15, 2.05, -2.86, -2.8, 0, 2.0, dark, cut=3); [box(u - .012, u + .012, -2.87, -2.85, .03, 1.97, iron, cut=3) for u in (1.375, 1.6, 1.825)]; box(1.0, 2.2, -4.0, -2.9, -2.4, -.04, stone, cut=1.2)
-for x0, s in ((X0, 1), (X1, -1)):   # gables
-    for z0 in np.arange(EAVE, RIDGE - .12, .42): z1 = min(RIDGE - .1, z0 + .42); half = (RIDGE - .1 - (z0 + z1) / 2) / math.tan(PITCH); box(min(x0, x0 + .5 * s), max(x0, x0 + .5 * s), -min(half, Y1), min(half, Y1), z0, z1, white, size=2.2)
+for x0, x1 in ((X0, X0 + .5), (X1 - .5, X1)):   # gables
+    bm = bmesh.new(); A, B = [[bm.verts.new((x, y, z)) for y, z in ((-Y1, EAVE), (Y1, EAVE), (Y1, EAVE + .1), (0, RIDGE - .12), (-Y1, EAVE + .1))] for x in (x0, x1)]; bm.faces.new(A[::-1]); bm.faces.new(B); [bm.faces.new((A[i], A[(i + 1) % 5], B[(i + 1) % 5], B[i])) for i in range(1, 5)]
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); add(bm, white, size=2.2)
 for s in (1, -1):   # slates, the ridge, gutters, bargeboards
     R = Matrix.Translation((0, 0, RIDGE)) @ Matrix.Rotation(-s * PITCH, 4, 'X'); w = (Y1 + .42) / math.cos(PITCH); box(X0 - .22, X1 + .22, *((0, w) if s > 0 else (-w, 0)), -.09, .02, slate, R, uv='roof', size=2.4, cut=.8)
     for x in (X0 - .25, X1 + .2): box(x, x + .05, *((0, w) if s > 0 else (-w, 0)), -.24, .03, trim, R, cut=1.5)
@@ -67,6 +75,7 @@ for s in (1, -1):   # slates, the ridge, gutters, bargeboards
 box(X0 - .22, X1 + .22, -.12, .12, RIDGE - .06, RIDGE + .07, stone, cut=1.2)
 for x in (-3.2, X0 + .5):   # chimneys: the near one over the hearth indoors
     box(x - .5, x + .4, -.75, .05, RIDGE - 1.1, RIDGE + 1.25, white, size=1.8, cut=.5); box(x - .57, x + .47, -.82, .12, RIDGE + 1.2, RIDGE + 1.36, stone, cut=.6); [ring((x - .25 + k * .42, -.35), [(.13, RIDGE + 1.36), (.11, RIDGE + 1.75), (.14, RIDGE + 1.78), (.14, RIDGE + 1.84), (.06, RIDGE + 1.84)], mat('pot', tint=(.34, .13, .07), rough=.85), 12) for k in (0, 1)]
+box(X0 - .07, X1 + .07, Y0 - .07, Y1 + .07, -2.6, -.12, stone, size=1.8)   # the footing, seen where the ground falls away
 # --- the tower, joined to the cottage's far end by a passage
 C = (-13.2, 0.4); box(-11.4, X0 + .1, -1.1, 1.3, -2.5, 2.3, white, size=2.2); box(-11.6, X0, -1.35, 1.55, 2.3, 2.42, stone, cut=1.2)
 TH = 16.5; r = lambda z: 2.75 - .95 * (max(0, z) / TH) ** .8; ring(C, [(3.05, -3), (3.0, .5), (2.85, .62)], stone, 40); ring(C, [(r(z), z) for z in np.linspace(.6, TH - 4.6, 14)], white, 40, size=2.4); ring(C, [(r(z) + .004, z) for z in np.linspace(TH - 4.6, TH - 2.2, 5)], red, 40); ring(C, [(r(z), z) for z in np.linspace(TH - 2.2, TH - .5, 4)], white, 40, size=2.4)
@@ -82,17 +91,20 @@ for k, z in enumerate((3.6, 7.2, 10.6)):   # stair windows, turning with the sta
     a = -1.9 + k * 1.25; T = Matrix.Translation((C[0], C[1], z)) @ Matrix.Rotation(a, 4, 'Z'); q = r(z); box(q - .12, q + .03, -.3, .3, -.5, .5, trim, T, cut=2); box(q - .1, q + .045, -.22, .22, -.42, .42, glass, T, cut=2)
 T = Matrix.Translation((C[0], C[1], 0)) @ Matrix.Rotation(1.9, 4, 'Z'); box(2.6, 2.86, -.62, .62, -.1, 2.2, stone, T, cut=1); box(2.6, 2.9, -.45, .45, 0, 2.05, dark, T, cut=2)
 # --- a low wall of field stone round the garden, broken for the gate, and slabs from the gate to the door
+ground = lambda x, y: -.55 + .0667 * (x - y)   # how the headland lies here; the floor stands half a metre over its middle (SITE.y in skerry.js)
 def wall(p, q):
-    d = Vector(q) - Vector(p); n = max(1, int(d.length / .8)); a = math.atan2(d.y, d.x)
-    for i in range(n): c = Vector(p) + d * (i + .5) / n; h = .85 + random.uniform(-.09, .09); T = Matrix.Translation((c.x, c.y, 0)) @ Matrix.Rotation(a + random.uniform(-.03, .03), 4, 'Z'); box(-d.length / n / 2 - .06, d.length / n / 2 + .06, -.24, .24, -3.4, h, stone, T, size=1.5, cut=1.6)
+    d = Vector(q) - Vector(p); n = max(1, int(d.length / .45)); s = Vector((-d.y, d.x)).normalized(); bm = bmesh.new(); R = []
+    for i in range(n + 1): c = Vector(p) + d * i / n; g = ground(c.x, c.y); h = g + .85 + random.uniform(-.05, .05); w = random.uniform(.2, .26); R.append([bm.verts.new((*(c + s * k), z)) for k, z in ((w + .06, g - 1.2), (w, h - .06), (w * .6, h), (-w * .6, h), (-w, h - .06), (-w - .06, g - 1.2))])
+    for a, b in zip(R, R[1:]): [bm.faces.new((a[k], b[k], b[k + 1], a[k + 1])) for k in range(5)]
+    bm.faces.new(R[0]); bm.faces.new(R[-1][::-1]); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); add(bm, stone, size=1.5, cut=1.4)
 for p, q in (((8.5, -9), (8.5, 8)), ((8.5, 8), (-17, 8)), ((-17, 8), (-17, -9)), ((-17, -9), (.6, -9)), ((2.6, -9), (8.5, -9))): wall(p, q)
-for i in range(7): x = 1.6 + random.uniform(-.1, .1); y = -8.6 + i * .72; box(x - .5, x + .5, y - .3, y + .3, -.6, -.06 + random.uniform(-.02, .02), stone, Matrix(), size=1.1, cut=1.5)
-box(3.75, 4.35, -1.6, .2, .4, .46, mat('bench', tint=(.2, .15, .1)), cut=3); [box(3.8, 4.3, y, y + .08, -.8, .4, mat('bench'), cut=3) for y in (-1.5, .02)]
+for i in range(7): x = 1.6 + random.uniform(-.1, .1); y = -8.6 + i * .72; box(x - .5, x + .5, y - .3, y + .3, ground(x, y) - .5, ground(x, y) + .05 + random.uniform(-.02, .02), stone, Matrix(), size=1.1, cut=1.5)
+box(3.85, 4.4, -1.6, .2, .3, .36, mat('bench', tint=(.2, .15, .1)), cut=3); [box(3.9, 4.35, y, y + .08, -.9, .3, mat('bench'), cut=3) for y in (-1.5, .02)]
 # --- shade: how much sky each point sees
 bpy.ops.object.select_all(action='DESELECT'); out = []
 for m, L in [(m, [o for o in parts if o['mesh'] == m]) for m in ('hi', 'lamp')]:
     bpy.ops.object.select_all(action='DESELECT'); [o.select_set(True) for o in L]; bpy.context.view_layer.objects.active = L[0]; bpy.ops.object.join(); L[0].name = m; out.append(L[0])
-bpy.ops.mesh.primitive_plane_add(size=80, location=(0, 0, -.25)); g = bpy.context.object
+bpy.ops.mesh.primitive_plane_add(size=80, location=(0, 0, -.55), rotation=(-.0667, -.0667, 0)); g = bpy.context.object
 sc.render.engine = 'CYCLES'; sc.cycles.samples = 48; w = sc.world = bpy.data.worlds.new('w'); w.light_settings.distance = 6
 o = out[0]; o.data.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER'); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o; bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
 bpy.data.objects.remove(g); print('TRIS', [len(o.data.polygons) for o in out]); bpy.ops.export_scene.gltf(filepath=f'{OUT}/skerry_raw.glb', export_format='GLB', export_yup=True, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_apply=True)

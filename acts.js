@@ -1,33 +1,33 @@
 // What happens at home: one scene before each chapter of the story and one after the last. Data only (home.js plays it, tools/voices.py reads the lines aloud from it): no imports, so Node can read it too.
 // A scene: id, the chapter it comes before, title and place for the black card, `sky` [land, hour, weather, sun straight in at the window], `light` (what each kind of light looks like on the screen),
 // `lay` (what lies about: see home.js), `cast` { name: [x, z, turn, clip] } and `beats`. A beat is [who, words, more]; `who` null is a silence of `secs`.
-// more: cam (a name in CAMS or [from, at, lens]), to (where the camera drifts), act { name: clip | [x, z, turn, clip] to walk there | { once: clip } }, look { name: whom or [x, y, z] }, fx { flash, shake, light, lay, sound }, secs, off (heard, not seen).
+// more: cam (a name in CAMS or [from, at, lens]), to (where the camera drifts), act { name: clip | [x, z, turn, clip] to walk there | { once: clip } | { at: [x, z, turn, clip] } to be there | { gone: true } }, look { name: whom or [x, y, z] }, fx { flash, shake, light, lay, sound }, secs, off (heard, not seen).
 // Metres indoors: +x right, +z away from the big window. The pilot speaks as 'pilot' and is shown under the player's own callsign: no line may need his name.
 export const CAMS = {
   wide: [[2.6, 1.6, 2.2], [-0.8, 0.95, -1.2], 60], kitchen: [[-2.35, 1.5, 0.7], [1, 0.85, -1.5], 50], hearth: [[0.7, 1.3, 1.5], [-2.6, 0.85, 0.2], 46], table: [[0.3, 1.5, 1.2], [0.3, 0.95, -2.4], 46],
   a: [[0.72, 1.28, -1.86], [-0.86, 1.13, -1.4], 27], b: [[-0.22, 1.3, -1.9], [1.46, 1.14, -1.4], 27], c: [[-0.5, 1.3, -2.12], [0.3, 1.13, -0.72], 30],                 // close on each chair at the table: a on the left, b on the right, c with its back to the room
   overA: [[1.15, 1.5, 0.05], [-0.8, 1.05, -1.45], 36], overB: [[-0.75, 1.5, 0.1], [1.4, 1.05, -1.45], 36],
-  mantel: [[-1.75, 1.46, 0.15], [-2.66, 1.38, 0.2], 34], door: [[-0.7, 1.45, 0.5], [1.6, 1.2, 2.4], 40], glass: [[0.9, 1.45, -0.6], [-0.1, 1.42, -2.9], 40], armchair: [[-0.35, 1.2, 0.25], [-1.62, 0.95, 1.36], 34], rocker: [[-0.5, 1.15, 0.5], [-1.75, 0.95, -0.72], 36] };
-const DAWN = { sky: [0.16, 0.2, 0.3], lamp: [1.19, 0.95, 0.68], fire: [0.5, 0.2, 0.06] }, DAY = { sky: [0.95, 1.0, 1.08], fire: [0.35, 0.14, 0.04] }, EVE = { sky: [0.5, 0.4, 0.42], lamp: [0.90, 0.72, 0.51], fire: [0.8, 0.34, 0.11] },
-  NIGHT = { sky: [0.02, 0.03, 0.06], lamp: [1.19, 0.95, 0.68], fire: [0.8, 0.34, 0.11] }, LOW = { sky: [0.42, 0.42, 0.5], sun: [2.1, 1.25, 0.6], fire: [0.35, 0.14, 0.04] };
+  mantel: [[-1.75, 1.46, 0.15], [-2.66, 1.38, 0.2], 34], door: [[-0.7, 1.45, 0.5], [1.6, 1.2, 2.4], 40], glass: [[0.9, 1.45, -0.6], [-0.1, 1.42, -2.9], 40], armchair: [[-0.35, 1.25, 0.25], [-1.62, 1.08, 1.36], 34], rocker: [[-0.35, 1.2, -0.1], [-1.75, 1.07, -0.72], 40] };
+const DAWN = { sky: [0.16, 0.2, 0.3], lamp: [1.5, 1.32, 1.06], fire: [0.5, 0.2, 0.06] }, DAY = { sky: [1.25, 1.28, 1.32], fire: [0.16, 0.065, 0.02] }, EVE = { sky: [0.5, 0.4, 0.42], lamp: [1.25, 1.1, 0.9], fire: [0.8, 0.34, 0.11] },
+  NIGHT = { sky: [0.02, 0.03, 0.06], lamp: [1.5, 1.32, 1.06], fire: [0.8, 0.34, 0.11] }, LOW = { sky: [0.72, 0.74, 0.84], sun: [2.1, 1.4, 0.8], fire: [0.2, 0.08, 0.025] };
 const tea = [['cup', -0.3, 0.745, -1.3, 20], ['cup', 0.3, 0.745, -1.08, 200], ['pot', 0.42, 0.745, -1.5, 40]], letter = ['letter', -2.62, 1.3, 0.42, 82, 1, 0];
 const boards = [0, 1, 2, 3, 4].map(i => ['plank', 0.3 + (i % 2 ? 0.04 : -0.05), 0.98 + i * 0.25, -2.66, i % 2 ? 1.5 : -1, 1, (i % 2 ? 1.6 : -1.2)]);
 export const ACTS = [
   { id: 'h1', before: 'n1', title: 'The Night Ferry', place: 'Skerry Point. 04:50', sky: ['spring', 'dusk', 'clear'], light: DAWN, lay: [...tea, letter, ['case', 1.15, 0, 2.2, 15]],
-    cast: { nell: [-0.86, -1.42, 90, 'sit'], corrie: [1.05, 1.9, -150, 'stand'], pilot: [1.65, 2.05, -165, 'stand'] }, beats: [
+    cast: { nell: [-0.86, -1.42, 90, 'sit'], corrie: [1.05, 1.9, -150, 'stand'], pilot: [1.8, 1.42, -150, 'stand'] }, beats: [
       [null, '', { cam: [[-3.0, 1.5, 2.2], [0.6, 1.05, 0.4], 48], to: [[-2.75, 1.5, 1.9], [0.6, 1.05, 0.4], 46], secs: 4 }],
       ['corrie', 'One passenger, Nell. No charge. I would have rowed this one over myself.', { cam: 'door' }],
       ['nell', 'Ten years. And you come in by the night ferry, like a parcel.', { cam: 'a' }],
-      ['pilot', 'I wrote.', { cam: [[0.2, 1.5, 0.9], [1.65, 1.5, 2.05], 28] }],
+      ['pilot', 'I wrote.', { cam: [[0.3, 1.5, 0.3], [1.8, 1.5, 1.42], 28] }],
       ['nell', 'You wrote to him. He read every one out loud, and then he said nothing.', { cam: 'a' }],
       ['corrie', 'I will see to my boat. There is tea in that pot, and neither of you has to say anything clever over it.', { cam: 'door', act: { corrie: 'nod', pilot: [0.75, 0.3, 200, 'stand'] } }],
-      ['pilot', 'I should have been here in February.', { cam: [[-0.5, 1.45, -1.9], [0.75, 1.42, 0.3], 32] }],
+      ['pilot', 'I should have been here in February.', { cam: [[-0.5, 1.45, -1.9], [0.75, 1.42, 0.3], 32], act: { corrie: { gone: true } } }],
       ['nell', 'Yes. You should.', { cam: 'overA' }],
       [null, '', { cam: 'mantel', to: [[-2.0, 1.42, 0.3], [-2.66, 1.38, 0.4], 26], secs: 3.4 }],
       ['nell', 'That one is for you. He wrote it at Christmas and would not let me post it. It has been on the mantel ever since.', { cam: 'mantel', to: [[-2.0, 1.42, 0.3], [-2.66, 1.38, 0.4], 24], off: true }],
       ['pilot', 'And the lamp? I looked for it from the boat. There was nothing there.', { cam: [[-0.5, 1.45, -1.9], [0.75, 1.42, 0.3], 30] }],
       ['nell', 'It went out with him. I am selling, when somebody wants it. How long are you home for?', { cam: 'a' }],
-      ['pilot', 'As long as they need me at the field.', { cam: 'overB' }],
+      ['pilot', 'As long as they need me at the field.', { cam: [[-0.5, 1.45, -1.9], [0.75, 1.42, 0.3], 28] }],
       ['nell', 'Then you will be able to watch me sell it.', { cam: 'a', to: [[0.5, 1.26, -1.8], [-0.86, 1.14, -1.4], 26] }]] },
   { id: 'h2', before: 'n2', title: 'They All Do', place: 'Skerry Point. The same evening', sky: ['spring', 'golden', 'clear'], light: EVE, lay: [...tea, letter, ['plate', 0.75, 0.745, -1.42, 0]],
     cast: { nell: [-0.86, -1.42, 90, 'sit'], pilot: [0.3, -0.7, 180, 'sit'] }, beats: [
@@ -62,7 +62,7 @@ export const ACTS = [
       ['nell', 'Seven went up. I stood out by the wall and I counted seven down.', { cam: 'a' }],
       ['pilot', 'You do not have to do that.', { cam: [[-0.6, 1.5, -1.95], [0.9, 1.45, 0.2], 30] }],
       ['nell', 'It is what he did, every night, with the boats. He never went to bed on a wrong number.', { cam: 'a', to: [[0.45, 1.26, -1.8], [-0.86, 1.14, -1.4], 25] }],
-      ['pilot', 'I used to think he was working.', { cam: 'overB' }],
+      ['pilot', 'I used to think he was working.', { cam: [[-0.6, 1.5, -1.95], [0.9, 1.45, 0.2], 27] }],
       ['nell', 'So did I. The voice on your radio does it too. Ines. She rang here to tell me you were all in. She had no need to do that.', { cam: 'a' }],
       ['pilot', 'I will come on Sunday. A proper dinner. I promise.', { cam: [[-0.6, 1.5, -1.95], [0.9, 1.45, 0.2], 30] }],
       ['nell', 'Drink your tea.', { cam: 'overA' }]] },
@@ -77,7 +77,7 @@ export const ACTS = [
       ['nell', 'That is the first thing you have said that sounded like him.', { cam: [[0.7, 1.48, 0.55], [-0.55, 1.44, -0.55], 28], act: { nell: 'stand' } }],
       ['nell', 'Go on, then. It will keep.', { cam: 'wide', act: { pilot: [1.62, 2.35, 0, 'stand'] } }],
       [null, '', { cam: 'table', to: [[0.3, 1.4, 0.3], [0.3, 0.8, -2.2], 40], secs: 3.4 }]] },
-  { id: 'h6', before: 'n6', title: 'From the South', place: 'Skerry Point. Three weeks later', sky: ['autumn', 'day', 'storm'], light: { sky: [0.5, 0.56, 0.68], lamp: [0.66, 0.53, 0.38], fire: [0.8, 0.34, 0.11] }, lay: [['cup', -0.3, 0.745, -1.3, 20], ['sheet', -0.42, 0.75, -1.5, 80], letter],
+  { id: 'h6', before: 'n6', title: 'From the South', place: 'Skerry Point. Three weeks later', sky: ['autumn', 'day', 'storm'], light: { sky: [0.6, 0.67, 0.8], lamp: [0.8, 0.7, 0.56], fire: [0.5, 0.21, 0.07] }, lay: [['cup', -0.3, 0.745, -1.3, 20], ['sheet', -0.42, 0.75, -1.5, 80], letter],
     cast: { nell: [-0.86, -1.42, 90, 'sit_think'], corrie: [1.46, -1.42, -90, 'chair'] }, beats: [
       [null, '', { cam: 'glass', to: [[0.75, 1.45, -0.8], [-0.1, 1.42, -2.9], 38], secs: 3 }],
       ['corrie', 'It came over with the flour. I put it on top.', { cam: 'b' }],
@@ -95,12 +95,12 @@ export const ACTS = [
       [null, '', { cam: 'glass', secs: 2.6, fx: { sound: 'engines' }, look: { corrie: [-0.1, 1.5, -4], nell: [-0.1, 1.5, -4] } }],
       ['corrie', 'Those are not ours. Ours are in the south. Nell. Get down from that window.', { cam: 'b', fx: { sound: 'engines' } }],
       [null, '', { cam: 'glass', secs: 1.1, fx: { flash: 1, shake: 0.5, sound: 'blast' } }],
-      [null, '', { cam: 'wide', secs: 3.4, fx: { flash: 2.4, shake: 1, sound: 'blast', light: { sky: [0.22, 0.09, 0.03], fire: [0.55, 0.22, 0.07] }, lay: [['sheet', -0.2, 0.012, -0.2, 130], ['cup', 0.4, 0.05, -0.1, 40, 1, 1.5]] }, act: { nell: [-1.35, 0.55, 140, 'sad'], corrie: [-0.6, 0.95, -90, 'stand'] } }],
-      ['corrie', 'Are you cut? Look at me. Are you cut?', { cam: [[0.5, 1.5, 1.6], [-1.0, 1.35, 0.7], 34] }],
-      ['nell', 'The harbour. Corrie, the whole harbour is alight, and there is nobody up there.', { cam: [[-0.1, 1.45, 1.5], [-1.35, 1.4, 0.55], 28] }],
-      ['corrie', 'There will be.', { cam: [[-1.9, 1.5, 0.1], [-0.6, 1.5, 0.95], 28] }],
-      [null, '', { cam: [[-1.6, 1.5, 1.3], [0.3, 1.35, -2.9], 46], to: [[-1.2, 1.5, 0.8], [0.3, 1.35, -2.9], 40], secs: 3.6 }]] },
-  { id: 'h8', before: 'n8', title: 'Where the Light Should Have Been', place: 'Skerry Point. The first snow', sky: ['winter', 'day', 'snow'], light: { sky: [0.2, 0.23, 0.28], lamp: [1.00, 0.80, 0.57], fire: [1.1, 0.47, 0.15] }, lay: [...tea, ...boards, ['tools', 0.95, 0.745, -1.45, 20], ['lamp', 0.72, 0.745, -1.72, 0, 1], letter],
+      [null, '', { cam: 'wide', secs: 3.4, fx: { flash: 2.4, shake: 1, sound: 'blast', light: { sky: [0.5, 0.21, 0.08], fire: [0.8, 0.36, 0.13], shore: true }, lay: [['sheet', -0.2, 0.012, -0.2, 130], ['cup', 0.4, 0.05, -0.1, 40, 1, 1.5]] }, act: { nell: [-1.35, 0.55, 140, 'sad'], corrie: [-0.6, 0.95, -90, 'stand'] } }],
+      ['corrie', 'Are you cut? Look at me. Are you cut?', { cam: [[-0.05, 1.5, -1.05], [-0.98, 1.4, 0.75], 36] }],
+      ['nell', 'The harbour. Corrie, the whole harbour is alight, and there is nobody up there.', { cam: [[-0.55, 1.5, -0.5], [-1.35, 1.43, 0.55], 30] }],
+      ['corrie', 'There will be.', { cam: [[-1.25, 1.52, -0.55], [-0.6, 1.52, 0.95], 26] }],
+      [null, '', { cam: [[-0.7, 1.6, 2.3], [0.1, 1.42, -2.9], 40], to: [[-0.78, 1.6, 2.0], [0.2, 1.42, -2.9], 36], secs: 4, act: { nell: [-1.1, 0.0, 165, 'stand'], corrie: [-0.35, 0.35, 172, 'stand'] }, look: { nell: [3, 1.4, -20], corrie: [3, 1.4, -20] } }]] },
+  { id: 'h8', before: 'n8', title: 'Where the Light Should Have Been', place: 'Skerry Point. The first snow', sky: ['winter', 'day', 'snow'], light: { sky: [0.2, 0.23, 0.28], lamp: [1.35, 1.18, 0.94], fire: [0.8, 0.34, 0.11] }, lay: [...tea, ...boards, ['tools', 0.95, 0.745, -1.45, 20], ['lamp', 0.3, 0.745, -1.78, 0, 1], letter],
     cast: { nell: [-0.86, -1.42, 90, 'sit'], pilot: [0.3, -0.7, 180, 'sit'], tully: [1.46, -1.42, -90, 'chair'], pike: [-1.62, 1.36, 52, 'chair'], rook: [-2.12, 0.2, 85, 'hold'] }, beats: [
       [null, '', { cam: 'wide', to: [[2.35, 1.55, 1.95], [-0.8, 0.95, -1.0], 56], secs: 3.4 }],
       ['pilot', 'I left you. They were over this house, and I was a thousand miles away.', { cam: 'c' }],
@@ -109,7 +109,7 @@ export const ACTS = [
       ['nell', 'You were in the water, Mister Pike. Drink that and hold your tongue.', { cam: 'a', look: { nell: [-1.62, 1.1, 1.36] } }],
       ['pike', 'Two nights in the dinghy. I had no compass. So I steered for where the light should have been, and there was the ferry.', { cam: 'armchair', to: [[-0.7, 1.15, 0.5], [-1.62, 0.98, 1.36], 30] }],
       ['rook', 'Two hundred holes in mine. Somebody landed in front of me and would not get out until they had carried me off. I shall be flying his wing until I am ninety.', { cam: [[-0.65, 1.5, -0.5], [-2.12, 1.45, 0.2], 32], look: { rook: 'pilot' } }],
-      ['tully', 'Mantle is cracked. The clockwork is sound. He looked after it, your father. I could have it turning by Friday.', { cam: 'b', look: { tully: [0.72, 0.8, -1.72] } }],
+      ['tully', 'Mantle is cracked. The clockwork is sound. He looked after it, your father. I could have it turning by Friday.', { cam: 'b', look: { tully: [0.3, 0.9, -1.78] } }],
       ['nell', 'It is for sale, Mister Tully.', { cam: 'a' }],
       ['tully', 'Then it will fetch more if it works, will it not.', { cam: 'b' }],
       ['pilot', 'Nell. Let him.', { cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 29] }],
@@ -119,15 +119,15 @@ export const ACTS = [
       [null, '', { cam: 'hearth', to: [[0.4, 1.3, 1.2], [-2.6, 0.85, 0.2], 43], secs: 3 }],
       ['nell', 'Sit down, Wing Commander. That chair is dry.', { cam: 'a' }],
       ['hale', 'Thank you, no. That is not mine to sit in.', { cam: [[-0.2, 1.55, -0.75], [-1.0, 1.55, 0.35], 32], look: { hale: [-1.75, 0.8, -0.72] } }],
-      ['hale', 'Nineteen winters ago I was coming down that strait with no instruments and no fuel to speak of. I had said goodbye to everybody. Then there was a light, turning.', { cam: [[-0.3, 1.52, -0.55], [-1.0, 1.55, 0.35], 27], act: { hale: 'talk' } }],
+      ['hale', 'Nineteen winters ago I was coming down that strait with no instruments and no fuel to speak of. I had said goodbye to everybody. Then there was a light, turning.', { cam: [[-0.3, 1.52, -0.55], [-1.0, 1.6, 0.35], 29], act: { hale: [-1.0, 0.34, 145, 'talk'] } }],
       ['hale', 'He had burned his own stove oil. The supply boat was a week late, and he had burned his own oil. I never paid him for it.', { cam: 'rocker', off: true }],
       ['pilot', 'You never told me you knew him.', { cam: 'c' }],
-      ['hale', 'No. You would have flown for him. I needed to know who you would fly for when nobody was looking.', { cam: [[-0.3, 1.52, -0.55], [-1.0, 1.55, 0.35], 27] }],
+      ['hale', 'No. You would have flown for him. I needed to know who you would fly for when nobody was looking.', { cam: [[-0.3, 1.52, -0.55], [-1.0, 1.6, 0.35], 29] }],
       ['pilot', 'And?', { cam: 'c' }],
-      ['hale', 'You turned back for Rook. There will be ten names on my board in the morning. I thought you should hear it in this house first.', { cam: [[-0.4, 1.52, -0.4], [-1.0, 1.56, 0.35], 25], act: { hale: 'stand' } }],
+      ['hale', 'You turned back for Rook. There will be ten names on my board in the morning. I thought you should hear it in this house first.', { cam: [[-0.4, 1.52, -0.4], [-1.0, 1.62, 0.35], 29], act: { hale: 'stand' } }],
       ['nell', 'And how many of the ten come back?', { cam: 'a' }],
       ['hale', 'All of them, Miss, if they can see where they are going. I am told Mister Tully has finished.', { cam: 'hearth' }]] },
-  { id: 'h10', before: 'n10', title: 'Somebody Else', place: 'Skerry Point. 18:20', sky: ['spring', 'dusk', 'clear'], light: { sky: [0.3, 0.27, 0.36], lamp: [1.00, 0.80, 0.57], fire: [0.6, 0.25, 0.08] }, lay: [['cup', -0.3, 0.745, -1.3, 20], ['cup', 0.3, 0.745, -1.08, 200], ['cup', 0.95, 0.745, -1.35, 130], ['pot', 0.42, 0.745, -1.6, 40], letter],
+  { id: 'h10', before: 'n10', title: 'Somebody Else', place: 'Skerry Point. 18:20', sky: ['spring', 'dusk', 'clear'], light: { sky: [0.3, 0.27, 0.36], lamp: [1.35, 1.18, 0.94], fire: [0.5, 0.21, 0.07] }, lay: [['cup', -0.3, 0.745, -1.3, 20], ['cup', 0.3, 0.745, -1.08, 200], ['cup', 0.95, 0.745, -1.35, 130], ['pot', 0.42, 0.745, -1.6, 40], letter],
     cast: { nell: [-0.86, -1.42, 90, 'sit'], pilot: [0.3, -0.7, 180, 'sit_think'], ines: [1.46, -1.42, -90, 'chair'], sabre: [-1.9, 0.5, 100, 'hold'] }, beats: [
       [null, '', { cam: 'table', to: [[0.3, 1.45, 0.8], [0.3, 0.95, -2.4], 44], secs: 3 }],
       ['ines', 'So that is what you look like. I had you taller.', { cam: 'b' }],
@@ -140,19 +140,19 @@ export const ACTS = [
       ['ines', 'His mother. He talks about her on the open channel, when he thinks nobody listens. I listen to all of them. It is the job.', { cam: 'b', act: { ines: { once: 'chair_think' } } }],
       ['nell', 'Then somebody is counting him back as well.', { cam: 'a' }],
       [null, '', { cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 29], secs: 3.4 }]] },
-  { id: 'h11', before: 'n11', title: 'The Letter', place: 'Skerry Point. The last night', sky: ['spring', 'night', 'clear'], light: { sky: [0.02, 0.03, 0.06], lamp: [0.76, 0.61, 0.43], fire: [1.0, 0.43, 0.14] }, lay: [['sheet', 0.22, 0.75, -1.18, 5], ['cup', 0.6, 0.745, -1.2, 80], ['sheet', 0.55, 0.75, -1.5, 40]],
+  { id: 'h11', before: 'n11', title: 'The Letter', place: 'Skerry Point. The last night', sky: ['spring', 'night', 'clear'], light: { sky: [0.02, 0.03, 0.06], lamp: [0.95, 0.83, 0.66], fire: [0.9, 0.38, 0.12] }, lay: [['sheet', 0.0, 0.75, -1.3, 20], ['cup', 0.6, 0.745, -1.2, 80], ['sheet', 0.55, 0.75, -1.5, 40]],
     cast: { pilot: [0.3, -0.7, 180, 'sit_think'], nell: [-1.9, 0.75, 80, 'stand'] }, beats: [
       [null, '', { cam: 'hearth', to: [[0.45, 1.3, 1.25], [-2.4, 0.95, 0.2], 43], secs: 3 }],
       ['nell', 'You opened it.', { cam: [[-0.5, 1.5, -0.1], [-1.9, 1.42, 0.75], 30] }],
       ['pilot', 'I was afraid it would say something.', { cam: 'c' }],
-      ['father', 'My dear boy. The glass is dropping, and your sister says I am to stop fussing with the lamp and write to you.', { cam: [[0.25, 1.42, -0.62], [0.22, 0.75, -1.18], 34], to: [[0.25, 1.3, -0.75], [0.22, 0.75, -1.18], 29], off: true }],
+      ['father', 'My dear boy. The glass is dropping, and your sister says I am to stop fussing with the lamp and write to you.', { cam: [[-0.4, 1.3, -1.75], [0.04, 0.75, -1.28], 28], to: [[-0.3, 1.2, -1.65], [0.03, 0.75, -1.29], 24], off: true }],
       ['father', 'I said a hard thing on the quay. I said anyone can leave. I never got to the end of it, because the boat had gone.', { cam: 'mantel', to: [[-2.05, 1.42, 0.55], [-2.66, 1.38, 0.72], 22], off: true }],
       ['father', 'Anyone can leave. Coming back is the hard part. So I will leave the lamp lit, and you need not say when.', { cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 27], off: true }],
       ['nell', 'He lit it every night. Even in the fog, when there was nothing out there to see it. I thought he was being stubborn.', { cam: [[-0.7, 1.48, 0.0], [-1.9, 1.44, 0.75], 27], act: { nell: 'sad' } }],
       ['pilot', 'I have written one too. To the Magpie\'s mother. Ines knew the name of the town.', { cam: 'c' }],
       ['nell', 'What do you say to her?', { cam: [[-0.7, 1.48, 0.0], [-1.9, 1.44, 0.75], 27], act: { nell: 'stand' } }],
       ['pilot', 'That he was the best I ever saw. That I went round once more, in case. And that there is a house here, with a light.', { cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 29] }],
-      ['ines', 'All stations, this is Lighthouse. All stations. Ostrand has asked for terms. The cease-fire is from seventeen ten tomorrow. Bring them home.', { cam: [[-1.0, 1.4, 1.6], [-2.6, 1.0, 1.3], 40], off: true, fx: { sound: 'set' } }],
+      ['ines', 'All stations, this is Lighthouse. All stations. Ostrand has asked for terms. The cease-fire is from seventeen ten tomorrow. Bring them home.', { cam: [[-0.75, 1.22, 1.4], [-1.35, 0.92, 2.57], 38], off: true, fx: { sound: 'set' } }],
       ['nell', 'Go to bed. You have one more to fly, and I shall be counting.', { cam: 'wide' }]] },
   { id: 'h12', title: 'Seven Came Back', place: 'Skerry Point. Sunday, three weeks later', sky: ['spring', 'golden', 'clear', true], light: LOW, lay: [['plate', -0.3, 0.745, -1.42, 0], ['plate', 0.3, 0.745, -1.05, 0], ['plate', 0.95, 0.745, -1.42, 0], ['cake', 0.3, 0.745, -1.45, 10], ['bottle', 0.62, 0.745, -1.68, 0], ['cup', -0.15, 0.745, -1.7, 20], ['pot', 0.0, 0.745, -1.55, 40]],
     cast: { nell: [-0.86, -1.42, 90, 'sit'], rook: [1.46, -1.42, -90, 'chair'], pike: [0.3, -0.7, 180, 'sit'], pilot: [1.6, 2.1, 190, 'stand'], corrie: [-0.95, 0.95, -150, 'hold'], sabre: [-2.05, 0.75, 110, 'hold'], irena: null }, beats: [
@@ -165,10 +165,10 @@ export const ACTS = [
       ['pilot', 'Is it all right, Nell? His chair?', { cam: [[0.1, 1.45, 0.35], [-1.35, 1.2, -0.45], 34] }],
       ['nell', 'It is a chair. Somebody ought to be sitting in it.', { cam: 'a', act: { pilot: { at: [-1.75, -0.72, 72, 'chair'] } } }],
       ['corrie', 'There. I have waited ten years to see that.', { cam: 'rocker', off: true }],
-      ['irena', 'Forgive me. The door was open. I had a letter, from this house. It said there was a light.', { cam: 'door', act: { irena: { at: [1.6, 2.1, 195, 'talk2'] } } }],
+      ['irena', 'Forgive me. The door was open. I had a letter, from this house. It said there was a light.', { cam: [[0.1, 1.5, 0.7], [1.6, 1.42, 2.1], 32], act: { irena: { at: [1.6, 2.1, 195, 'talk2'] } } }],
       ['nell', 'There is. Come in out of the wind. Pike, up. Let the lady sit.', { cam: 'a', look: { nell: 'irena' } }],
       ['nell', 'You have left the lamp on. It is still light out.', { cam: 'overA', look: { nell: 'pilot' } }],
-      ['pilot', 'Somebody might be late.', { cam: 'rocker', to: [[-0.7, 1.15, 0.25], [-1.75, 1.0, -0.72], 31] }],
+      ['pilot', 'Somebody might be late.', { cam: 'rocker', to: [[-0.5, 1.18, -0.17], [-1.75, 1.12, -0.72], 33] }],
       [null, '', { cam: 'glass', to: [[0.6, 1.45, -1.0], [-0.1, 1.42, -2.9], 36], secs: 4 }]] }];
 // Looking round the house between flights: one place after another, and what he thinks there, by how far the story has come (from: chapters finished; the last that fits is used). Not spoken.
 export const LOOK = [
@@ -176,5 +176,5 @@ export const LOOK = [
   ['mantel', [[0, 'The mantel. Us, before. And him, on the gallery, with his back to the camera because he was looking at the sea. The letter leans where she left it.'], [11, 'The mantel. The letter is not there now. I keep it in the logbook.']]],
   ['rocker', [[0, 'His chair. Nobody has said not to sit in it. Nobody has sat in it.'], [11, 'His chair. It creaks on the left side. He never told anyone.']]],
   [[[0.9, 1.5, 0.5], [3.2, 1.62, 0.12], 34], [[0, 'Me, at seven, with the kite he built. And his boat, the Patience. Corrie keeps her tarred.']]],
-  [[[-1.2, 1.5, 1.2], [-3.1, 1.35, 1.45], 44], [[0, 'The wireless. He logged every ship that passed. The last entry is the ninth of February, and it is not in his handwriting.'], [4, 'The wireless. Nell has it tuned to our frequency. She says it came like that.'], [11, 'The wireless. It is tuned to dance music. It crackles.']]],
+  [[[-0.6, 1.4, 1.0], [-1.35, 1.1, 2.57], 44], [[0, 'The wireless. He logged every ship that passed. The last entry is the ninth of February, and it is not in his handwriting.'], [4, 'The wireless. Nell has it tuned to our frequency. She says it came like that.'], [11, 'The wireless. It is tuned to dance music. It crackles.']]],
   ['glass', [[0, 'The window. On a clear day you can see the runway from here. He must have watched me learn.'], [7, 'The boards let in the cold, and a line of light at four o\'clock.'], [10, 'New glass. You can see the runway from here, and from the runway, at night, you can see this.']]]];
