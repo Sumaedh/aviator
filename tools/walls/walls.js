@@ -1,0 +1,1 @@
+const fs=require('fs'),{serve}=require('./view.js');(async()=>{const s=await serve('/bake/walls.html');const u=await s.p.evaluate(()=>bake());fs.writeFileSync('/tmp/w/bake/walls.png',Buffer.from(u.split(',')[1],'base64'));fs.writeFileSync('/tmp/w/bake/walls.rgba',Buffer.from(await s.p.evaluate(()=>raw()),'base64'));await s.close()})();

@@ -331,7 +331,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 25, NEWS = ['The radio talks: the tower, the radar controller, the carrier, your wingmen and the Magpie each have a voice, over a cockpit radio with its click and hiss', 'Subtitles keep time with the voice', 'The instructor and the opening are read aloud by your browser', 'Settings, Sound has a Voices switch: everyone, radio only, or subtitles only'];
+const RELEASE = 26, NEWS = ['A real harbour town: flats and shops, houses with gardens, workshops, a church, street trees, parked and moving cars, and lit windows after dark', 'Airfields rebuilt: hangars you can see into, open shelters, headquarters and quarters behind a fence, taxi lines on concrete slabs', 'Grass that bends in the wind when you are near the ground, different in every season', 'Sharper ground beside the runway'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });

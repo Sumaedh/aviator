@@ -20,18 +20,18 @@ export function createGrass(scene, level, half, shared) {
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
         .replace('#include <begin_vertex>', `
         const float S = ${step.toFixed(2)}, R = ${(step * N / 2).toFixed(1)}; vec2 id = vec2(float(gl_InstanceID % ${N}), float(gl_InstanceID / ${N})) - ${N / 2}.0 + floor(cameraPosition.xz / S), w = mod(id, 511.0);
-        vec3 own = fract(sin(vec3(dot(w, vec2(12.99, 78.23)), dot(w, vec2(39.35, 11.13)), dot(w, vec2(73.16, 52.24)))) * 43758.55); vec2 p = (id + own.xy + aB.xy * 0.9) * S;
+        vec3 own = fract(sin(vec3(dot(w, vec2(12.99, 78.23)), dot(w, vec2(39.35, 11.13)), dot(w, vec2(73.16, 52.24)))) * 43758.55); vec2 p = (id + own.xy + aB.xy * 0.9 * (1.0 - 0.93 * step(0.5, uClimate.x + uClimate.y))) * S;
         vec2 gp = clamp((p - uCentre) / ${level.cell}.0 + ${half}.0, vec2(0.0), vec2(${half * 2 - 1}.99)); ivec2 g0 = ivec2(gp); vec2 f = fract(gp); vec3 h10 = texelFetch(uGrid, g0 + ivec2(1, 0), 0).xyz, h01 = texelFetch(uGrid, g0 + ivec2(0, 1), 0).xyz;
         bool low = f.x + f.y < 1.0; vec3 hc = texelFetch(uGrid, g0 + (low ? ivec2(0) : ivec2(1)), 0).xyz; float y = low ? hc.x + (h10.x - hc.x) * f.x + (h01.x - hc.x) * f.y : hc.x + (h01.x - hc.x) * (1.0 - f.x) + (h10.x - hc.x) * (1.0 - f.y);   // the very triangle the ground is drawn with
         float d = distance(p, cameraPosition.xz), moist = sNoise(p / 430.0 + 31.7) * 0.6 + 0.2, patchy = sNoise(p / 7.0), tall = (0.3 + 0.45 * patchy) * mix(1.0, 1.5, uTropic) * (1.0 - 0.5 * uClimate.x);
-        tall *= smoothstep(7.0, 14.0, y) * (1.0 - smoothstep(700.0, 1100.0, y)) * step(length(hc.yz), 7.0) * step(uClimate.y * 0.86 + uClimate.x * 0.5, own.z);
+        tall *= smoothstep(7.0, 14.0, y) * (1.0 - smoothstep(700.0, 1100.0, y)) * step(length(hc.yz), 7.0) * step(uClimate.y * 0.86 + uClimate.x * 0.88, own.z);
         vec2 t = p - vec2(${TOWN.x}.0, ${TOWN.z}.0); if ((t.x > -5.0 && t.x < ${TOWN.nx * TOWN.px + 5}.0 && t.y > -5.0 && t.y < ${TOWN.nz * TOWN.pz + 5}.0) || (abs(t.y) < 4.6 && t.x < 0.0 && t.x > -800.0)) tall = 0.0;
         for (int i = 0; i < 2; i++) { vec2 q = abs(p - (i == 0 ? vec2(${HOME.x}.0, ${HOME.z}.0) : vec2(${ENEMY_BASE.x}.0, ${ENEMY_BASE.z}.0))); float L = i == 0 ? ${HOME.halfLen}.0 : ${ENEMY_BASE.halfLen}.0; if (q.x > 645.0 || q.y > L + 160.0) continue; float e = p.x - (i == 0 ? ${HOME.x}.0 : ${ENEMY_BASE.x}.0);
-          if (e > -255.0) tall = min(tall, 0.13 + 0.08 * patchy);                                                                       // mown
+          if (e > -255.0) tall = min(tall, (0.13 + 0.08 * patchy) * step(uClimate.x, 0.5));                                                                       // mown
           if ((q.x < 30.6 && q.y < L + 1.0) || (e > 29.0 && e < 421.0 && q.y < 701.0 && !(e > 66.8 && e < 107.2 && q.y < 690.0 && min(min(abs(q.y - 560.0), abs(q.y - 280.0)), q.y) > 18.6)) || (abs(e - 431.0) < 4.2 && q.y < 640.0)) tall = 0.0; }
         tall *= aB.w * (1.0 - smoothstep(R * 0.72, R * 0.98, d)) ${k ? `* smoothstep(${(RINGS[0] * N * 0.34).toFixed(1)}, ${(RINGS[0] * N * 0.48).toFixed(1)}, d)` : ''};
         float gust = sNoise((p - uTime * vec2(5.5, 3.1)) / 23.0), turn = aB.z + own.z * 6.283, v = position.y, flex = v * v * tall; vec2 lean = vec2(cos(turn), sin(turn)) * (0.35 + 0.5 * own.x) + vec2(0.87, 0.49) * (gust * 1.3 + 0.22 * sin(uTime * 5.0 + own.y * 6.283 + p.x));
-        float wide = S * 0.62; vec2 across = vec2(sin(turn), -cos(turn));
+        float sparse = max(uClimate.x, uClimate.y), wide = S * 0.62; if (sparse > 0.5) wide = 0.16 + 0.12 * own.x; vec2 across = vec2(sin(turn), -cos(turn)) * mix(1.0, 0.35 + 0.9 * v, sparse);                       // where it stands alone, a narrow tuft that spreads from its root
         vec3 transformed = tall < 0.03 ? vec3(0.0, -1e4, 0.0) : vec3(p.x + across.x * position.x * wide + lean.x * flex, y - 0.02 + v * tall * (1.0 - 0.25 * dot(lean, lean) * v), p.y + across.y * position.x * wide + lean.y * flex);
         vec3 c = mix(vec3(0.22, 0.185, 0.075), vec3(0.085, 0.14, 0.04), smoothstep(0.36, 0.6, moist)); if (tall < 0.22 * aB.w) c = mix(c, vec3(0.088, 0.135, 0.046), 0.95);
         c = mix(c, vec3(0.36, 0.28, 0.16), max(uClimate.y * 0.92, uClimate.x * 0.7)); c = mix(c, vec3(0.24, 0.175, 0.055), uClimate.z * 0.75); c = mix(c, vec3(0.105, 0.195, 0.034), uClimate.w * 0.75); c = mix(c, vec3(0.055, 0.14, 0.026), uTropic * 0.9);
