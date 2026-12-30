@@ -8,11 +8,12 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 const CAST = { pilot: 'm', nell: 'f', rook: 'm', hale: 'm', sabre: 'f', pike: 'm', ines: 'f', tully: 'm', corrie: 'm', irena: 'f' }, FAR = 30, JAW = 0.15, LID = 1.1, files = new Map();   // the clips a figure uses: men's or women's
 const file = (n, base) => { let f = files.get(n); if (!f) files.set(n, f = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${base}people/${n}.glb`)); return f; };
 const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler(), Z = new THREE.Vector3(0, 0, 1);
-export async function person(name, { base = 'assets/', dress = m => { m.fog = false; } } = {}) { // dress(material) once per material: outdoors pass gfx.js's air
+const plain = m => { m.fog = false; };
+export async function person(name, { base = 'assets/', dress = plain } = {}) { // dress(material) once per material: outdoors pass gfx.js's air
   const [g, moves] = await Promise.all([file(name, base), file('moves_' + CAST[name], base)]);
-  if (!g.dressed) { g.dressed = true; g.scene.traverse(o => { if (!o.isMesh) return; const m = o.material; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; m.envMapIntensity = 0.7; if (m.alphaTest) { m.alphaToCoverage = true; o.castShadow = o.receiveShadow = false; } dress(m); }); }
+  const wear = m => { const all = m.userData.worn ||= new Map(); let c = all.get(dress); if (!c) { all.set(dress, c = m.clone()); c.userData = {}; c.envMapIntensity = 0.7; if (c.alphaTest) c.alphaToCoverage = true; dress(c); } return c; };   // one copy of a material for each way it is lit: indoors and outdoors are not the same
   const root = new THREE.Group(), fig = clone(g.scene), mixer = new THREE.AnimationMixer(fig), bone = n => fig.getObjectByName(n), B = { head: bone('Bip01_Head'), neck: bone('Bip01_Neck'), jaw: bone('Bip01_MJaw'), lids: ['REyeBlinkTop', 'LEyeBlinkTop'].map(n => bone('Bip01_' + n)), L: bone('Bip01_L_Hand'), R: bone('Bip01_R_Hand') }, jaw0 = B.jaw.quaternion.clone(), lid0 = B.lids.map(b => b.position.clone()), down = B.lids.map(b => new THREE.Vector3(-LID, 0, 0).applyQuaternion(b.quaternion));   // a lid is a point that slides down over the eye, in the figure's own centimetres
-  root.add(fig); const hi = [], lo = []; fig.traverse(o => { if (o.isSkinnedMesh) (o.name.startsWith('lo') || o.parent.name === 'lo' ? lo : hi).push(o); }); for (const o of lo) o.visible = false;
+  root.add(fig); const hi = [], lo = []; fig.traverse(o => { if (o.isMesh) { o.material = wear(o.material); o.castShadow = o.receiveShadow = !o.material.alphaTest; o.frustumCulled = false; } if (o.isSkinnedMesh) (o.name.startsWith('lo') || o.parent.name === 'lo' ? lo : hi).push(o); }); for (const o of lo) o.visible = false;
   let now = null, base0 = null, target = null, speak = 0, open = 0, t = Math.random() * 9, blink = 2, yaw = 0, pitch = 0;
   const act = n => { const c = THREE.AnimationClip.findByName(moves.animations, n); if (!c) throw new Error('no movement ' + n); return mixer.clipAction(c); };
   mixer.addEventListener('finished', () => base0 && P.play(base0, 0.6));

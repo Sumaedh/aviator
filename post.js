@@ -141,7 +141,7 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
   const cloudU = { ...AIR, ...D, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() }, uFrame: { value: 0 }, uSteps: { value: 24 } }, back = { value: new THREE.Matrix4() }, keep = { value: 0 };
   const M = { cloud: pass(CLOUD(airGlsl), cloudU), gather: pass(GATHER, { ...D, tNow: { value: now.textures[0] }, tDist: { value: now.textures[1] }, tOld: { value: null }, uBack: back, uKeep: keep }), shade: pass(SHADE, D), soften: pass(SOFTEN, { ...D, tNow: { value: shade[0].texture } }),
     lay: pass(LAY, { ...D, tDiffuse: { value: null }, tCloud: { value: null }, tShade: { value: shade[1].texture }, tDist: { value: now.textures[1] } }), down: pass(DOWN, { tDiffuse: { value: null }, uPx: V2(), uFirst: { value: 0 } }), up: pass(UP, { tDiffuse: { value: null }, tSharp: { value: null }, uPx: V2(), uMix: { value: 1 } }),
-    shaft: pass(SHAFT, { tDiffuse: { value: lit.texture }, uSunUv: lensU.uSunUv, uAspect: lensU.uAspect, uExposure: lensU.uExposure }), enlarge: pass(ENLARGE, { tDiffuse: { value: flat.texture }, uIn: { value: size }, uOut: { value: sizeOut }, uGrain: { value: 0 }, uT: lensU.uT }) };
+    copy: pass(`varying vec2 vUv; uniform sampler2D tDiffuse; void main() { gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb, 1.0); }`, { tDiffuse: { value: null } }), shaft: pass(SHAFT, { tDiffuse: { value: lit.texture }, uSunUv: lensU.uSunUv, uAspect: lensU.uAspect, uExposure: lensU.uExposure }), enlarge: pass(ENLARGE, { tDiffuse: { value: flat.texture }, uIn: { value: size }, uOut: { value: sizeOut }, uGrain: { value: 0 }, uT: lensU.uT }) };
   Object.assign(lensU, D, { tDiffuse: { value: lit.texture }, tBloom: { value: null }, tBeam: { value: beam.texture }, uBack: back, uMov: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4(0, 0, 0, -1)) }, uMovD: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4()) }, uMovG: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4(0, 1, 0, 1e9)) } });
   M.lens = pass(lensFrag.replace('//DEPTH', DEPTH + `uniform sampler2D tBloom, tBeam; uniform mat4 uBack; uniform vec4 uMov[${MOVERS}], uMovD[${MOVERS}], uMovG[${MOVERS}];`), lensU);
   const draw = (m, to) => { quad.material = m; renderer.setRenderTarget(to); quad.render(renderer); };
@@ -161,8 +161,10 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
       size.set(w, h); sizeOut.set(outW, outH); D.uD.value = d; cloudU.uSteps.value = lite ? 12 : [16, 18, 20, 32][q]; world.setSize(w, h); lit.setSize(w, h); flat.setSize(w, h); const lw = Math.ceil(w / d), lh = Math.ceil(h / d); for (const t of [now, ...old, ...shade]) t.setSize(lw, lh);
       down.forEach((t, i) => t.setSize(Math.max(2, w >> i + 1), Math.max(2, h >> i + 1))); up.forEach((t, i) => t.setSize(down[i].width, down[i].height)); beam.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); fresh = true;
     },
-    render(dt, list) {
+    render(dt, list, room) {   // room: a scene of its own that stands over the finished world (home.js), which then shows only through its windows
+      const inside = room?.on, blind = inside && !room.sees();
       const e = camera.projectionMatrix.elements; D.uProj.value.set(1 / e[0], 1 / e[5], e[8], e[9]); D.uNF.value.set(camera.near, camera.far); D.uPit.value = pit.on ? 1 : 0;
+      if (blind) { fresh = true; lensU.uShutter.value = 0; } else {
       renderer.setRenderTarget(world); renderer.clear(); renderer.render(scene, camera); if (pit.on) { renderer.autoClear = false; pit.before(); renderer.render(scene, pit.camera); pit.after(); renderer.autoClear = true; }
       camera.getWorldDirection(dir); if (camera.position.distanceTo(wasPos) > 60 || dir.dot(wasDir) < 0.93) fresh = true;       // a cut to another camera: nothing of the last frame can be used
       if (fresh) wasVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); back.value.multiplyMatrices(wasVP, camera.matrixWorld);
@@ -173,6 +175,8 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
       LATE.lDepth.value = world.depthTexture; LATE.lCloud.value = old[flip].texture; LATE.lDist.value = now.textures[1]; LATE.lD.value = D.uD.value; LATE.lNF.value.set(camera.near, camera.far, pit.on ? 1 : 0, 1);
       const mask = camera.layers.mask; camera.layers.set(2); renderer.autoClear = renderer.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = false; renderer.setRenderTarget(lit); renderer.render(scene, camera);
       camera.layers.mask = mask; renderer.autoClear = renderer.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = true; LATE.lNF.value.w = 0;
+      }
+      if (inside) { room.scene.background = blind ? null : lit.texture; renderer.setRenderTarget(world); renderer.clear(); renderer.render(room.scene, room.camera); M.copy.uniforms.tDiffuse.value = world.texture; draw(M.copy, lit); lensU.uShutter.value = 0; }
       down.forEach((t, i) => { const u = M.down.uniforms, src = i ? down[i - 1] : lit; u.tDiffuse.value = src.texture; u.uPx.value.set(0.5 / src.width, 0.5 / src.height); u.uFirst.value = i ? 0 : 1; draw(M.down, t); });
       let low = down[4]; for (let i = 3; i >= 0; i--) { const u = M.up.uniforms; u.tDiffuse.value = low.texture; u.tSharp.value = down[i].texture; u.uPx.value.set(1 / low.width, 1 / low.height); u.uMix.value = 0.9; draw(M.up, up[i]); low = up[i]; } lensU.tBloom.value = low.texture;
       if (lensU.uSunVis.value > 0.001 && !plain) { draw(M.shaft, beam); shafts = true; } else if (shafts) { renderer.setRenderTarget(beam); renderer.clear(); shafts = false; }

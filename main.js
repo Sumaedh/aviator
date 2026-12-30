@@ -10,6 +10,8 @@ import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { Battle } from './battle.js';
 import { SPECS, Aircraft, steer, aimAt, flyBank, clamp, KT, FT } from './sim.js';
+import { ACTS, LOOK } from './acts.js';
+import { SITE as SKERRY } from './skerry.js';
 import { EVENTS, SANDBOX, STORY, NAMES, startMission, updateMission, medalFor, spawnPoint } from './missions.js';
 import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
 import { STANDS } from './field.js';
@@ -103,7 +105,7 @@ function fly(o = {}) {
   const hour = ui.tab === 'free' ? ui.time : def.time; stage.setTime(hour, land(), sky()); world.climate(land()); Object.assign(battle.air, AIRS[hour] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
-  duel = null; capOff(); lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); else cine = null;
+  duel = null; capOff(); lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (first) walkround(false); else if (def.story && !TEST_SKIP) { const i = ACTS.findIndex(a => a.before === def.id); if (i < 0 || (save.acts || 0) >> i & 1) opening(def); else atHome(ACTS[i], () => { stage.setTime(hour, land(), sky()); world.climate(land()); opening(def); }); } else cine = null;
   if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
 }
 // Story: a chapter opens on a slow turn round the aircraft with the world held still, the tale read over it between two black bars. Any key, click or tap begins.
@@ -114,8 +116,9 @@ function opening(def) { cine = { t: 0 }; toStand(); $('hud').hidden = true; $('t
 // A walk-round or a story opening at home happens on your place in the flight line, among the crew and their gear; the flight itself starts on the runway as the level says.
 let start = null; function toStand() { const p = player; if (!p.onGround || Math.abs(p.pos.x - HOME.x) > 90 || Math.abs(p.pos.z - HOME.z) > 1500) return; start = { pos: p.pos.clone(), quat: p.quat.clone() }; p.park(HOME.x + 200, HOME.elev, HOME.z + 95, 4.71); }
 function fromStand() { if (!start) return; player.pos.copy(start.pos); player.quat.copy(start.quat); start = null; irisOpen(); }
-function begin() { if (!cine || cine.t < 0.4) return; cine = null; fromStand(); mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
+function begin() { if (!cine || cine.act || cine.t < 0.4) return; cine = null; fromStand(); mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
 addEventListener('keydown', e => { if (intro) { e.preventDefault(); if (intro.again && (e.code === 'Escape' || e.code === 'Space')) introEnd(); return; }
+  if (cine?.act) { e.preventDefault(); if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) homeNext(); else if (e.code === 'Escape' && act.free) homeEnd(); return; }
   if (cine?.walk) { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); walkNext(); } else if (e.code === 'Escape' && cine.walk.replay) walkEnd(); return; }
   if (cine && !e.repeat && !typing(e)) { e.preventDefault(); begin(); keys.delete(e.code); pressed.delete(e.code); tapped.delete(e.code); } });
 // The walk-round: before the first flight the wing commander walks out to the aircraft and takes the new pilot round it, station by station, the camera cutting to each. The world is held still
@@ -145,16 +148,33 @@ function walkStep(dt) { const W = cine.walk, S = WALK[W.i], p = player, k = (cra
   $('capGo').textContent = W.t < 1.6 || (S.go && u < 1) ? '' : S.need && !W.met ? (S.need === 'full' ? 'Open the throttle all the way' : 'Close the throttle') : onScreen() ? 'Tap here to go on' : 'Space to go on'; }
 function walkEnd(quiet) { if (hale) { cast(null); hale = null; } document.body.classList.remove('walk'); audio.hush(); $('cap').hidden = true; if (!cine?.walk) return; const p = player; p.input.throttle = 0; p.thr = p.ab = 0; p.trigger.gun = p.trigger.flare = false;
   cine.walk = null; cine.t = 1; if (!quiet) { if (!save.walked) { save.walked = true; keep(); } begin(); } }   // left for the menu half way: it starts again next time
-$('cap').onclick = () => walkNext();
+$('cap').onclick = () => act ? homeNext() : walkNext();
 let capT = 0;   // radio in flight goes on the caption strip, high on the screen where no instrument is, and clears itself
 // Every spoken line goes through here: the strip opens, the words come in as they are said, and the bars beside the name move for as long as he is talking. `rest` is markup shown once he has finished.
-function subtitle(who, text, rest = '') { const said = audio.say(text), secs = said || 0.5 + text.length * 0.052; const c = $('cap'); let at = 0; $('capWho').innerHTML = who ? `${esc(who)}<i><u></u><u></u><u></u><u></u><u></u></i>` : '';
+function subtitle(who, text, rest = '', wireless) { const said = audio.say(text, wireless), secs = said || 0.5 + text.length * 0.052; const c = $('cap'); let at = 0; $('capWho').innerHTML = who ? `${esc(who)}<i><u></u><u></u><u></u><u></u><u></u></i>` : '';
   $('capText').innerHTML = text.split(' ').map(w => { const t = at / Math.max(1, text.length) * secs; at += w.length + 1; return `<span style="--t:${t.toFixed(2)}s">${esc(w)}</span>`; }).join(' ') + rest; $('capText').style.setProperty('--end', secs.toFixed(2) + 's');
   c.style.setProperty('--end', secs.toFixed(2) + 's'); c.classList.add('in'); c.hidden = false; void c.offsetWidth; c.classList.remove('in'); return secs; }
 function caption(who, text, secs) { $('cap').classList.add('radio'); capT = Math.max(secs, subtitle(who, text) + 1); }
 const capOff = () => { audio.hush(); capT = 0; $('cap').hidden = true; $('cap').classList.remove('radio'); };
 function script(dt, done) { // the chapter's radio: lines due by the clock, and lines waiting on an objective (done: the index of one just completed)
   lineT -= dt; for (let i = 0; i < lines.length; i++) { const [when, who, text] = lines[i]; if (typeof when === 'number' ? mission.time >= when && lineT <= 0 : when === 'o' + done) { lines.splice(i, 1); lineT = 4; caption(who + tell(' to {you}'), text, 3.5 + text.length * 0.055); audio.click?.(); break; } } }
+// At home (acts.js holds the scenes, home.js plays them): before a chapter the first time it is flown, once more after the last, and from the story page to see one again or look round the house.
+// The first time a scene runs to its end; Space only hurries a line that has nearly been said. If the house cannot be loaded, the story goes on without it.
+let act = null, home = null; const WHOSE = { nell: 'Nell', rook: 'Rook', hale: 'Wing Commander Hale', sabre: 'Sabre', pike: 'Pike', tully: 'Tully', corrie: 'Corrie', ines: 'Ines', irena: 'Irena Sollen', father: 'His father' };
+function atHome(A, done, free) { const me = act = { A, done, free, on: false, ready: false, t: 0 }; cine = { t: 0, act: me }; $('hud').hidden = $('top').hidden = $('cine').hidden = true; showPad(); document.exitPointerLock?.(); document.body.classList.add('walk'); $('capGo').textContent = '';
+  $('dip').innerHTML = `<b>${esc(A.title)}</b><span>${esc(A.place)}</span>`; $('dip').classList.remove('gone'); $('dip').hidden = false; audio.wake(); audio.atHome(true);
+  const line = (who, text, o) => { if (text) return subtitle(who === 'pilot' ? save.name || 'You' : WHOSE[who] || '', text, '', o.fx?.sound === 'set'); $('cap').hidden = true; return 0; };
+  const slow = new Promise((_, no) => setTimeout(no, 40000, new Error('too slow')));
+  Promise.race([slow, (async () => { home = await (await import('./home.js')).loadHome(stage.renderer); if (act !== me) return; const [where, hour, weather, sun] = A.sky; stage.setTime(hour, where, weather, sun && SKERRY.sun); world.climate(where);
+    await home.open(A, { exposure: stage.lens.uExposure.value, line, sound: n => audio.effect(n), talking: () => audio.talking(), done: homeEnd }, free); if (act !== me) return; stage.room = home; await stage.renderer.compileAsync(home.scene, home.camera); me.ready = true; })()]).catch(e => { console.warn('home:', e); if (act === me && !me.on) homeEnd(); }); }
+function homeStep(dt) { act.t += dt; if (!act.on) { if (act.ready && act.t > 2.8) { act.on = true; $('dip').classList.add('gone'); home.begin(); } return; }
+  home.camera.aspect = camera.aspect; home.lean.copy(lean); audio.hearth(dt, act.A.light.fire); const go = act.free ? (onScreen() ? 'Tap to go on' : 'Space goes on, Esc leaves') : ''; if ($('capGo').textContent !== go) $('capGo').textContent = go; home.step(dt); }
+function homeNext() { if (act?.on) home.next(true); }
+function homeOff() { act = cine = null; home?.leave(); stage.room = null; audio.atHome(false); capOff(); document.body.classList.remove('walk'); $('dip').hidden = true; }
+function homeEnd() { const { A, done } = act, i = ACTS.indexOf(A); homeOff(); if (i >= 0) { save.acts = (save.acts || 0) | 1 << i; keep(); } done(); }
+const visit = (A, free) => { capOff(); duel = null; mode = 'home'; $('menu').hidden = $('panel').hidden = true; atHome(A, toMenu, free); };
+function lookRound() { const n = save.owner ? STORY.length : save.story || 0, B = ACTS[n >= 11 ? 11 : n >= 7 && n < 10 ? 8 : 1]; return { title: 'Skerry Point', place: 'Home', sky: B.sky, light: B.light, lay: B.lay, wait: true, cast: { nell: [-0.86, -1.42, 90, 'sit'] }, beats: LOOK.map(([cam, says]) => ['pilot', says.filter(s => s[0] <= n).pop()[1], { cam, off: true }]) }; }
+$('view').addEventListener('click', homeNext);
 // Photo mode, from the pause card: the flight stays frozen, the camera goes where you drag it, and S saves the picture.
 function shoot(on) { photo = on ? { yaw: 2.4, pitch: 0.18, far: 1.9 } : null; $('panel').hidden = on; $('hud').hidden = on; $('top').hidden = on; $('photo').hidden = !on; if (!on) pause(true); }
 addEventListener('pointermove', e => { if (photo && e.buttons) { photo.yaw -= e.movementX * 0.006; photo.pitch = clamp(photo.pitch + e.movementY * 0.005, -1.2, 1.3); } });
@@ -169,7 +189,7 @@ function prologue(again) { intro = { i: -1, t: 99, again }; document.body.classL
 function introStep(dt) { const I = intro; if ((I.t += dt) < 5.2 || (audio.talking() && I.t < 14)) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
   subtitle(...INTRO[I.i]); }
 function introEnd() { intro = null; audio.hush(); document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (!save.opened) { save.opened = true; keep(); } }
-function toMenu() { if (cine?.walk) walkEnd(true); capOff(); cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
+function toMenu() { if (act) homeOff(); if (cine?.walk) walkEnd(true); capOff(); cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
 
 // ---------------------------------------------------------------- online: everyone flies their own aircraft and decides what their own weapons hit
 let net = null, netT = 0, meT = 0, deaths = 0, respawnT = 0, spawnN = 0, netThreat = 0;
@@ -349,6 +369,7 @@ function updateCamera(dt, alpha) {
   const p = player, entry = crafts.find(x => x.ac === p), len = (entry?.group.userData.len ?? 12) * (p.spec.scale || 1), speed = p.vel.length();
   rp.copy(p.pos).addScaledVector(p.vel, p.alive ? alpha : 0); p.forward(a);
   if (window.__spot) { const s = window.__spot; camera.position.set(s[0], s[1], s[2]); camera.up.copy(UP); camera.lookAt(s[3], s[4], s[5]); camera.fov = s[6] || 50; camera.near = 0.5; camera.updateProjectionMatrix(); return; }   // tests only: a camera anywhere
+  if (act?.on) { camera.up.copy(UP); home.lead(camera, SKERRY.y ?? terrainHeight(SKERRY.x, SKERRY.z)); camera.near = 2; camera.clearViewOffset(); camera.updateProjectionMatrix(); return; }   // indoors: the world is seen from where the room's camera stands
   let fov = 58;
   const wide = mode === 'menu' && innerWidth > 900, vw = innerWidth, vh = innerHeight;                                       // in the menu the aircraft is framed to the right of the panel
   const off = wide ? 0.03 : cine?.walk ? 0.11 : 0;                                                          // and in the walk-round it is lifted clear of what is being said
@@ -436,7 +457,7 @@ function finish() {
   const ev = EVENTS[ui.event], next = won && (tale ? ui.chapter + 1 < STORY.length : campaign && (ui.level + 1 < ev.levels.length || ui.event + 1 < EVENTS.length));
   won ? audio.good() : audio.bad();
   card(won ? (tale ? (next ? `Chapter ${ui.chapter + 1} complete` : 'Northlight is over') : 'Mission complete') : 'Mission failed', won ? note || `Good work${save.name ? ', ' + save.name : ''}.` : mission.why, stats,
-    [...(next ? [[tale ? 'Next chapter' : 'Next level', () => { if (tale) ui.chapter++; else if (++ui.level >= ev.levels.length) { ui.level = 0; ui.event++; } fly(); lockPointer(); }, true]] : []), [won ? 'Fly again' : 'Try again', () => { fly(); lockPointer(); }, !next], ['Menu', toMenu]], !won, medal);
+    [...(tale && won && !next ? [['Go home', () => visit(ACTS[11]), true]] : next ? [[tale ? 'Next chapter' : 'Next level', () => { if (tale) ui.chapter++; else if (++ui.level >= ev.levels.length) { ui.level = 0; ui.event++; } fly(); lockPointer(); }, true]] : []), [won ? 'Fly again' : 'Try again', () => { fly(); lockPointer(); }, !next && !(tale && won)], ['Menu', toMenu]], !won, medal);
 }
 
 // ---------------------------------------------------------------- menu (DOM)
@@ -549,7 +570,8 @@ function drawMenu() {
     heading('Operation', 'Northlight'); page.append(el('p', 'note', 'Eleven chapters. A new pilot, a quiet island squadron, and the week the quiet ended. Finish a chapter to open the next.')); const list = el('div', 'list');
     STORY.forEach((l, i) => { const open = i <= done, bt = el('button', 'item'); bt.disabled = !open; bt.setAttribute('aria-pressed', i === ui.chapter);
       bt.innerHTML = `<b>${i + 1}</b><span>${open ? l.title : 'Locked'}</span><i>${open ? esc(l.story.place.split('.')[0]) : ''}</i><span class="medal m${i < done ? 3 : 0}" title="${i < done ? 'flown' : 'not flown yet'}"></span>`; bt.onclick = () => { ui.chapter = i; again(); }; list.append(bt); });
-    page.append(list); planes(); const def = level(); drawMap(def); title = def.title; brief = tell(def.story.intro.join(' ')); kick = `Chapter ${ui.chapter + 1} of ${STORY.length}`;
+    page.append(list); const seen = ACTS.filter((a, i) => save.owner || (save.acts || 0) >> i & 1), row = el('div', 'opts'), chip = (name, A) => { const b = el('button', 'chip', esc(name)); b.onclick = () => visit(A, true); row.append(b); }; chip('Look round the house', lookRound()); for (const a of seen) chip(a.title, a); const at = el('div'); at.append(el('div', 'label', 'At home'), row); page.append(at);
+    planes(); const def = level(); drawMap(def); title = def.title; brief = tell(def.story.intro.join(' ')); kick = `Chapter ${ui.chapter + 1} of ${STORY.length}`;
   } else if (ui.tab === 'campaign') {
     heading(...split(EVENTS[ui.event].name)); const row = el('div', 'opts'); EVENTS.forEach((ev, i) => { const got = ev.levels.reduce((n, l) => n + (save.medals[l.id] || 0), 0), bt = el('button', 'chip', `<span class="jersey" style="--j:${JERSEY[ev.id]}"></span>${ev.name} <small>${got}/${ev.levels.length * 3}</small>`); bt.setAttribute('aria-pressed', i === ui.event); bt.onclick = () => { ui.event = i; ui.level = 0; again(); }; row.append(bt); }); page.append(row);
     const ev = EVENTS[ui.event], era = SPECS[save.aircraft].era, list = el('div', 'list'); page.append(el('p', 'note', ev.blurb));
@@ -622,7 +644,7 @@ function merge(c) { if (!c || typeof c !== 'object') return; const num = v => (t
   for (const [k, v] of Object.entries(obj(c.medals))) save.medals[k] = Math.max(save.medals[k] || 0, Math.min(3, num(v)));
   for (const [k, v] of Object.entries(obj(c.best))) if (num(v) > 0) save.best[k] = save.best[k] ? Math.min(save.best[k], v) : v;
   for (const k of Array.isArray(c.owned) ? c.owned : []) if (SCHEMES[k] && !save.owned.includes(k)) save.owned.push(k);
-  for (const [k, v] of Object.entries(obj(c.stats))) save.stats[k] = Math.max(save.stats[k] || 0, num(v)); Object.assign(save.gift ||= {}, obj(c.gift)); save.story = Math.min(STORY.length, Math.max(save.story || 0, Math.round(num(c.story))));
+  for (const [k, v] of Object.entries(obj(c.stats))) save.stats[k] = Math.max(save.stats[k] || 0, num(v)); Object.assign(save.gift ||= {}, obj(c.gift)); save.story = Math.min(STORY.length, Math.max(save.story || 0, Math.round(num(c.story)))); save.acts = (save.acts || 0) | num(c.acts);
   if (num(c.pat) > num(save.pat) || !save.name) { if (typeof c.name === 'string' && c.name) save.name = c.name.slice(0, 16); if (num(c.pat) > num(save.pat)) { save.pat = num(c.pat); save.coins = Math.max(0, Math.round(num(c.coins))); for (const [k, v] of Object.entries(obj(c.skins))) if (SCHEMES[v]) save.skins[k] = v; if (c.pilot) { save.pilot = look(c.pilot); dress(SUITS[save.pilot.suit][1]); } } } }   // coins and current paint: whichever record was written last
 async function push() { if (!dirty || !acct?.put || !user?.verified) return; dirty = false; try { await acct.put(JSON.stringify(Object.fromEntries(PARTS.map(k => [k, save[k]])))); } catch { dirty = true; } }
 async function pull() { if (!acct?.load || !user?.verified) return; try { const j = await acct.load(); if (j) { merge(JSON.parse(j)); keep(); if (mode === 'menu') { sceneKey = ''; attract(); drawMenu(); } } dirty = true; push(); } catch { /* no connection: this device's record carries on */ } }
@@ -664,7 +686,7 @@ const movers = [];   // the aircraft in the picture, for the motion blur
 let topText = '', bars = false;
 function advance(dt) {
   clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= 0.3; } // the kill camera runs the world at a third speed
-  if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (intro) introStep(dt); if (capT > 0 && !paused && (capT -= dt) <= 0) capOff(); if (mode === 'fly' && !paused && !cine) switches();
+  if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (act && !paused) homeStep(dt); if (intro) introStep(dt); if (capT > 0 && !paused && (capT -= dt) <= 0) capOff(); if (mode === 'fly' && !paused && !cine) switches();
   const running = (mode === 'fly' && !paused && !cine) || mode === 'menu' || mode === 'result';
   if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else updateMission(mission, STEP); } acc -= STEP; } }
   if (net && mode === 'fly') netStep(dt);
@@ -707,7 +729,7 @@ function frame(now) { if (save.rate === 'max' && !document.hidden) tickCh.port2.
 applySettings(); attract(); drawMenu(); $('menu').hidden = false; $('hud').hidden = true;
 $('loading').classList.add('done'); setTimeout(() => $('loading').remove(), 700);
 if (TEST) { // test hook: no draw loop. __fly starts a level, __adv steps it (auto = an AI flies your aircraft), __jpg draws one frame.
-  Object.assign(window, { __ui: ui, __save: save, __battle: battle, __events: EVENTS, __fly: (o = {}) => { if (o.aircraft) save.aircraft = o.aircraft; Object.assign(ui, o); fly(); return mission.def.title; }, __menu: toMenu, __view: v => { viewMode = v; }, __story: () => ({ cine: !!cine, lines: lines.length, photo: !!photo, view: viewMode }), __shoot: shoot, __three: { stage, scene, camera, world },
+  Object.assign(window, { __home: (i, free) => { visit(i < 0 ? lookRound() : ACTS[i], free); return new Promise((ok, no) => { const t0 = Date.now(), h = setInterval(() => { if (!act) { clearInterval(h); no(new Error('home gave up')); } else if (act.ready) { clearInterval(h); ok(); } else if (Date.now() - t0 > 60000) no(new Error('slow')); }, 50); }); }, __act: () => act && { on: act.on, beat: home?.at, t: act.t, cap: $('cap').hidden ? '' : $('capText').textContent }, __next: () => home.next(true), __ui: ui, __save: save, __battle: battle, __events: EVENTS, __fly: (o = {}) => { if (o.aircraft) save.aircraft = o.aircraft; Object.assign(ui, o); fly(); return mission.def.title; }, __menu: toMenu, __view: v => { viewMode = v; }, __story: () => ({ cine: !!cine, lines: lines.length, photo: !!photo, view: viewMode }), __shoot: shoot, __three: { stage, scene, camera, world },
     __adv: (sec, auto = true) => { player.ai.mode = auto ? 'fighter' : 'player'; drawing = false; for (let t = 0; t < sec; t += STEP) advance(STEP); drawing = true; const p = player; return { mode, status: mission?.status, why: mission?.why, alive: p.alive, kt: +(p.ias * KT).toFixed(0), alt: +p.pos.y.toFixed(0), agl: +p.agl.toFixed(0), onGround: p.onGround, kills: battle.kills, obj: mission?.current, crash: p.crashWhy, time: +(mission?.time || 0).toFixed(1) }; },
     __online: (host, room) => { ui.room = room; return goOnline(host).then(() => ui.status || 'ok'); }, __net: () => ({ id: net?.id, me: { kills: player.kills, deaths, alive: player.alive, hp: player.hp }, peers: [...peers.values()].map(p => ({ n: p.name, k: p.kills, d: p.deaths, ac: !!p.ac, alive: p.ac?.alive, pos: p.ac?.pos.toArray().map(Math.round) })) }),
     __pad: thumb, __cur: cur, __scheme: scheme, __player: () => player, __mission: () => mission, __jpg: () => { advance(0); return view.toDataURL('image/jpeg', 0.9); }, __face: face, __pilot: () => pilotOK, __tick: dt => { advance(dt); const c = crafts.find(k => k.ac === player); return [...c.group.quaternion.toArray(), ...player.quat.toArray()]; }, __cloud: () => window.__doc, __signin: (u, doc) => { if (doc !== undefined) window.__doc = doc; acct = { load: async () => window.__doc ?? null, put: async j => { window.__doc = j; }, out: async () => onUser(null), check: async () => onUser({ ...user, verified: true }), resend: async () => {}, reset: async () => {}, remove: async () => onUser(null), signIn: async () => { throw { code: 'auth/invalid-credential' }; } }; onUser(u); }, __gate: () => $('enlistF').dataset.state, __ready: true });
