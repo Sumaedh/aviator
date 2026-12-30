@@ -12,7 +12,7 @@
 | `ground.webp`, tiles 8 and 9 (concrete, worn tarmac) | Photographs of ground | Poly Haven `asphalt_04`, `gravel_concrete_03`, `asphalt_02`, prepared with `tools/ground_add.py` | CC0 |
 | `grass.webp` | Blades of grass | Poly Haven: grass_medium_01, grass_medium_02, grass_bermuda_01 (rendered to a sheet with `tools/grass.cjs`) | CC0 |
 | `gear.glb` | The jets' landing gear | Cut from the "F-16 Fighting Falcon" named above with `tools/gear.mjs` | CC BY 4.0 |
-| `stock.glb`, `stock/*.webp`, `trees.glb`, `trees/*.webp` | Buildings, vehicles, airbase, people on the ramp, trees | The 65 Sketchfab models listed at the end of this file, packed with `tools/stock.mjs` and `tools/trees.mjs`: hidden parts cut away, brand and national lettering left out, made lighter, pictures resized | CC BY 4.0 |
+| `stock.glb`, `stock/*.webp`, `trees.glb`, `trees/*.webp` | Buildings, vehicles, airbase, people on the ramp, trees | The 70 Sketchfab models listed at the end of this file, packed with `tools/stock.mjs` and `tools/trees.mjs`: hidden parts cut away, brand and national lettering left out, made lighter, pictures resized | CC BY 4.0 |
 
 Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is drawn or synthesised by the code.
 
@@ -91,6 +91,11 @@ Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is d
 - "Sandbag Barrier (Ready for Unreal Engine)" by G4AGamingLabs, https://sketchfab.com/3d-models/sandbag-barrier-ready-for-unreal-engine-593800671c8e45eca93b8b7c765c0f77
 - "Soviet airfield tow bar К2К" by Tiltow, https://sketchfab.com/3d-models/soviet-airfield-tow-bar-2-0e3807ef892746238d3d03220710d21c
 - "Wooden Boxes" by MaX3Dd, https://sketchfab.com/3d-models/wooden-boxes-ddecbe4586594bddb4822a90c0cba222
+- "Mobile Anti Aircraft Gun 40mm" by artfletch, https://sketchfab.com/3d-models/mobile-anti-aircraft-gun-40mm-2ca7a58415fb472399716013d4d34785
+- "Large Industrial Storage Tanks" by Duane's Mind, https://sketchfab.com/3d-models/large-industrial-storage-tanks-bd3ac97071104b64bc388a155b64f79e
+- "Bunker LO36 exterior" by matousekfoto, https://sketchfab.com/3d-models/bunker-lo36-exterior-32fd5fba0fd94884a14e5ac6db202768
+- "1:1 Low poly US NAVY DDG-51 USS Arleigh Burke." by Yi Tsung Lee, https://sketchfab.com/3d-models/11-low-poly-us-navy-ddg-51-uss-arleigh-burke-17be09c31c6047e4a5969b68c29eba03
+- "Gerald R Ford aircraft Carrier" by waelXcm, https://sketchfab.com/3d-models/gerald-r-ford-aircraft-carrier-562bf516e1494df38d8f222504dc798b
 
 ### Trees
 

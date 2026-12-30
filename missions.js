@@ -60,14 +60,14 @@ const strike = [
   { id: 's4', title: 'Ship Strike', time: 'dusk', start: 'air', par: [260, 185], brief: 'A warship is steaming east of our carrier, throwing flak at anything that comes close. Bombs along the deck, or rockets from as far out as you can aim.',
     setup(m) { const ship = m.ground('ship', C.x + 5500, C.z - 9000, 'target'); for (const dz of [38, -38]) m.ground('aaa', ship.pos.x, ship.pos.z + dz, null, { parent: ship, hp: 9999 }); m.then('destroyGround', 'Sink the warship', 'target'); } },
   { id: 's5', title: 'Missile Sites', time: 'night', start: 'air', par: [330, 240], brief: 'Two missile batteries and their radar guard the approach to the fjord. Flares on X when the launch warning sounds. One wingman.',
-    setup(m) { m.ground('sam', E.x - 250, E.z + 900, 'target'); m.ground('sam', E.x + 500, E.z - 900, 'target'); m.ground('radar', E.x + 300, E.z - 330, 'target'); m.ground('aaa', E.x + 200, E.z + 1300); m.wingmen(1); m.then('destroyGround', 'Destroy both batteries and the radar', 'target'); } },
+    setup(m) { m.ground('sam', E.x - 250, E.z + 900, 'target'); m.ground('sam', E.x + 505, E.z - 622, 'target'); m.ground('radar', E.x + 395, E.z + 655, 'target'); m.ground('aaa', E.x + 200, E.z + 1300); m.wingmen(1); m.then('destroyGround', 'Destroy both batteries and the radar', 'target'); } },
   { id: 's6', title: 'Airfield Strike', time: 'golden', start: 'air', par: [360, 260], brief: 'Hit their airfield while the fighters are still taxiing: both hangars and the fuel. Two of them are already airborne. Two wingmen.',
-    setup(m) { m.ground('hangar', E.x + 385, E.z, 'target'); m.ground('hangar', E.x + 385, E.z + 220, 'target'); m.ground('fuel', E.x + 330, E.z - 260, 'target'); m.ground('fuel', E.x + 370, E.z - 300, 'target');
-      m.ground('aaa', E.x + 200, E.z + 1300); m.ground('aaa', E.x - 150, E.z - 600); m.ground('aaa', E.x + 430, E.z + 500); m.enemy('light', E.x, 2400, E.z + 3000, PI, { skill: 'veteran', tag: 'cap' }); m.enemy('heavy', E.x + 1500, 2800, E.z + 2000, PI, { skill: 'veteran', tag: 'cap' });
+    setup(m) { m.ground('hangar', E.x + 360, E.z + 20, 'target'); m.ground('hangar', E.x + 360, E.z - 280, 'target'); m.ground('fuel', E.x + 350, E.z - 600, 'target'); m.ground('fuel', E.x + 394, E.z - 622, 'target');
+      m.ground('aaa', E.x + 200, E.z + 1300); m.ground('aaa', E.x - 150, E.z - 600); m.ground('aaa', E.x + 568, E.z + 400); m.enemy('light', E.x, 2400, E.z + 3000, PI, { skill: 'veteran', tag: 'cap' }); m.enemy('heavy', E.x + 1500, 2800, E.z + 2000, PI, { skill: 'veteran', tag: 'cap' });
       m.wingmen(2); m.then('destroyGround', 'Destroy the hangars and the fuel', 'target'); } },
   { id: 's7', title: 'Fjord Raid', time: 'golden', start: 'air', par: [440, 320], brief: 'Their airfield sits at the head of a fjord behind a warship, missile sites and their best pilots. Knock out the radar, the hangars and the ship.',
-    setup(m) { m.ground('radar', E.x + 300, E.z - 330, 'target'); m.ground('hangar', E.x + 385, E.z, 'target'); m.ground('hangar', E.x + 385, E.z + 220, 'target');
-      m.ground('sam', E.x - 250, E.z + 900); m.ground('sam', E.x + 500, E.z - 900); m.ground('aaa', E.x + 200, E.z + 1300); m.ground('aaa', E.x - 150, E.z - 600); m.ground('aaa', E.x + 430, E.z + 500);
+    setup(m) { m.ground('radar', E.x + 395, E.z + 655, 'target'); m.ground('hangar', E.x + 360, E.z + 20, 'target'); m.ground('hangar', E.x + 360, E.z - 280, 'target');
+      m.ground('sam', E.x - 250, E.z + 900); m.ground('sam', E.x + 505, E.z - 622); m.ground('aaa', E.x + 200, E.z + 1300); m.ground('aaa', E.x - 150, E.z - 600); m.ground('aaa', E.x + 568, E.z + 400);
       const ship = m.ground('ship', E.x - 600, E.z + 4600, 'target'); for (const dz of [38, -38]) m.ground('aaa', ship.pos.x, ship.pos.z + dz, null, { parent: ship, hp: 9999 });
       m.enemy('light', E.x, 2400, E.z + 3000, PI, { skill: 'ace', tag: 'cap' }); m.enemy('heavy', E.x + 1500, 2800, E.z + 2000, PI, { skill: 'ace', tag: 'cap' }); m.enemy('light', E.x - 1500, 2000, E.z + 2500, PI, { skill: 'veteran', tag: 'cap' });
       m.wingmen(3); m.then('destroyGround', 'Destroy the radar, both hangars and the warship', 'target'); } }
@@ -171,7 +171,7 @@ export function startMission(def, battle, playerKey, options = {}) {
   const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, offered: false, par: null };
   const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey], at = start === 'air' && !options.spawn && def.at, turn = at ? at[3] : 0;
   if (start === 'runway') player.park(HOME.x, HOME.elev, HOME.z + 640, 0);   // abeam the shelters and the tower, with 1,900 m of runway ahead
-  else if (start === 'carrier') { player.park(C.x + 9, C.deck, C.z + 25, 0); player.cat = true; }
+  else if (start === 'carrier') { player.park(C.x + C.cat[0], C.deck, C.z + C.cat[1], C.cat[2]); player.cat = true; }
   else if (start === 'approach') { const z = HOME.z + HOME.halfLen + 7000; player.place(HOME.x, Math.max(HOME.elev + 420, terrainHeight(HOME.x, z) + 300), z, 0, sp.vStall * 1.7); player.input.throttle = 0.5; }
   else if (options.spawn) { const p = options.spawn; player.place(p.x, p.y, p.z, p.heading, F.speed); player.input.throttle = 0.85; }
   else { const [x, y, z, h] = at || [HOME.x, 1500, HOME.z - 5000, 0]; player.place(x, y, z, h, F.speed); player.input.throttle = 0.85; }
@@ -209,13 +209,13 @@ export function updateMission(s, dt) {
   const o = s.objectives[s.current];
   if (o && CHECK[o.type](s, o)) { o.done = true; s.current++; s.battle.events.push({ type: 'objective', text: o.text }); }
   const left = s.objectives.slice(s.current);
-  if (!p.alive) { s.endTimer += dt; if (s.endTimer > 3.5) { s.status = left.every(x => x.optional) && s.objectives.length ? 'won' : 'lost'; s.why = p.crashWhy ? 'You crashed: ' + p.crashWhy : 'You were shot down'; } return; }
+  if (!p.alive) { s.endTimer += dt; if (s.endTimer > 3.5) { s.status = left.every(x => x.optional) && s.objectives.length && p.crashed !== 'wall' ? 'won' : 'lost'; s.why = p.crashWhy ? 'You crashed: ' + p.crashWhy : 'You were shot down'; } return; }
   for (const f of s.fails) if (f.fn(s)) { s.status = 'lost'; s.why = f.why; return; }
   if (s.objectives.length && !left.length) { if (!s.doneAt) s.doneAt = s.time; s.endTimer += dt; if (s.endTimer > 2.5) s.status = 'won'; } // the clock stops when the last objective is done
 }
 export function marker(s) { // where the HUD should point next
   const o = s.objectives[s.current]; if (!o) return null;
   if (o.type === 'gates' && s.gates[s.gate]) return { ...s.gates[s.gate], label: `GATE ${s.gate + 1}/${s.gates.length}` };
-  if (o.type === 'land') return o.arg === 'deck' ? { x: C.x - 9, y: C.deck, z: C.z + 90, label: 'CARRIER' } : { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' };
+  if (o.type === 'land') return o.arg === 'deck' ? { x: C.x + C.strip(100), y: C.deck, z: C.z + 100, label: 'CARRIER' } : { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' };
   return null;
 }

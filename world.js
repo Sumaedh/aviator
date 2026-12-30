@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR, AIR_GLSL, air } from './gfx.js';
 import { buildCarrier } from './carrier.js';
+import { createTargets } from './targets.js';
 import { buildTown, buildStation } from './town.js';
 import { createStock, wash } from './stock.js';
 import { createGrass } from './grass.js';
@@ -256,15 +257,18 @@ const CAP = `#include <normal_fragment_maps>
   if (uCap.w > 0.0) { vec3 up_c = inverseTransformDirection(normal, viewMatrix); float lie = uCap.w * smoothstep(0.35, 0.75, up_c.y + 0.25 * (texture2D(uNoise, vFogWorld.xz / 700.0).r - 0.5)); diffuseColor.rgb = mix(diffuseColor.rgb, uCap.rgb, lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie; }`;
 const capped = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', CAP); };
 const M = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, ...o }), color === 0x202326 || o.emissive ? null : capped, 'capped');   // not the carrier's deck: its crew sweeps it
-const MATS = { concrete: M(0x8d8c86), steel: M(0x565b62, { metalness: 0.6, roughness: 0.5 }), dark: M(0x1c1e21), roof: M(0x3d4a52, { metalness: 0.5, roughness: 0.55 }), white: M(0xd8d8d2), red: M(0x9c2b20), olive: M(0x3a4028), sandc: M(0x8a7a58),
-  glass: M(0x16323c, { metalness: 0.9, roughness: 0.1 }), navy: M(0x4a5058, { metalness: 0.4, roughness: 0.6 }), deck: M(0x202326, { roughness: 0.85 }), rust: M(0x5a3a28), lamp: M(0xfff0c0, { emissive: 0xffd890, emissiveIntensity: 3 }), fire: M(0x110a06, { emissive: 0xff5a10, emissiveIntensity: 3 }) };
+/** Holes in what is built here in code (the bridge, the lighthouse): where, and how wide. A new one takes the place of the oldest. */
+export const HITS = { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }; let nth = 0;
+export const holed = (p, r) => { if (p) HITS.value[nth++ % 4].set(p.x, p.y, p.z, r); else for (const v of HITS.value) v.set(0, 0, 0, 0); };
+const H = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, side: THREE.DoubleSide, ...o }), sh => { capped(sh); sh.uniforms.uHits = HITS; sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\nuniform vec4 uHits[4];').replace('#include <color_fragment>', `#include <color_fragment>
+  for (int i = 0; i < 4; i++) if (uHits[i].w > 0.0) { float j_ = 0.75 + 0.5 * noise3(vFogWorld * 0.7), d_ = length(vFogWorld - uHits[i].xyz) / (uHits[i].w * j_); if (d_ < 1.0) discard; diffuseColor.rgb *= mix(0.07, 1.0, smoothstep(1.0, 2.6, d_)); }`); }, 'holed');
+const MATS = { concrete: M(0x8d8c86), steel: M(0x565b62, { metalness: 0.6, roughness: 0.5 }), dark: M(0x1c1e21), roof: M(0x3d4a52, { metalness: 0.5, roughness: 0.55 }), white: M(0xd8d8d2), red: M(0x9c2b20),
+  glass: M(0x16323c, { metalness: 0.9, roughness: 0.1 }), deck: M(0x202326, { roughness: 0.85 }), lamp: M(0xfff0c0, { emissive: 0xffd890, emissiveIntensity: 3 }) };
 const box = (w, h, d, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; return m; };
 const cyl = (r, h, mat, x = 0, y = 0, z = 0, seg = 16, r2 = r) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, h, seg), mat); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; return m; };
 
-// A picture drawn once, for the carrier's plates.
-function sheet(draw, size = 256) { if (typeof document === 'undefined') return null; const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d'), size); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
 const rnd = (i => () => { i = (i * 16807) % 2147483647; return i / 2147483647; })(7);
-Object.assign(MATS, { yellow: M(0xc9a21a), flood: M(0xffffff, { emissive: 0xfff2d8, emissiveIntensity: 6 }) });
+MATS.yellow = M(0xc9a21a);
 // Every mesh that shares a material becomes one mesh: a base is a few hundred boxes, and a slow graphics chip pays per mesh, not per triangle.
 function fuse(g, skip = []) { g.updateMatrixWorld(true); const by = new Map(); g.traverse(o => { if (!o.isMesh || skip.some(s => s === o || s === o.parent)) return; const k = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); k.applyMatrix4(o.matrixWorld); for (const n of Object.keys(k.attributes)) if (!['position', 'normal', 'uv'].includes(n)) k.deleteAttribute(n); (by.get(o.material) || by.set(o.material, []).get(o.material)).push(k); });
   const out = new THREE.Group(); for (const [m, list] of by) { const mesh = new THREE.Mesh(mergeGeometries(list), m); mesh.castShadow = mesh.receiveShadow = true; out.add(mesh); } return out; }
@@ -277,32 +281,11 @@ function buildBase(B) {
   g.add(new THREE.Mesh(mergeGeometries(lights), MATS.lamp));
   const out = fuse(g); out.position.set(B.x, B.elev, B.z); return out;
 }
-// One mesh group per ground unit kind; destroyed units swap to a burnt shell.
-export function buildGroundUnit(kind, team) {
-  const g = new THREE.Group(), body = team ? MATS.sandc : MATS.olive;
-  if (kind === 'truck') g.add(box(2.6, 1.3, 7, body, 0, 0.9), box(2.5, 1.6, 2.2, body, 0, 2.2, -2.2), box(2.6, 1.9, 4.2, MATS.dark, 0, 2.2, 1.2), box(2.8, 0.9, 1, MATS.dark, 0, 0, -2.3), box(2.8, 0.9, 1, MATS.dark, 0, 0, 2));
-  else if (kind === 'aaa') { g.add(cyl(3.2, 1.2, MATS.concrete, 0, 0, 0, 10), box(2.2, 1.6, 2.6, body, 0, 1.2)); const guns = new THREE.Group(); guns.name = 'guns'; guns.position.y = 2.4; for (const x of [-0.5, 0.5]) { const b = cyl(0.11, 4.2, MATS.dark, 0, 0, 0, 6); b.rotation.x = Math.PI / 2 - 0.9; b.position.set(x, 1.2, -1.6); guns.add(b); } g.add(guns); }
-  else if (kind === 'sam') { g.add(box(3, 1.4, 6.5, body, 0, 0.6)); for (const x of [-0.8, 0.8]) { const t = cyl(0.35, 6, MATS.white, 0, 0, 0, 8); t.rotation.x = Math.PI / 2 - 0.7; t.position.set(x, 3.4, -0.5); g.add(t); } }
-  else if (kind === 'bunker') g.add(box(22, 5, 16, MATS.concrete), box(24, 1.2, 18, MATS.concrete, 0, 5), box(6, 3, 0.6, MATS.dark, 0, 0, 8.1));
-  else if (kind === 'fuel') g.add(cyl(9, 9, MATS.white, 0, 0, 0, 20), cyl(9.2, 0.5, MATS.rust, 0, 6, 0, 20), cyl(9.2, 0.5, MATS.red, 0, 3, 0, 20));
-  else if (kind === 'radar') { g.add(box(7, 3, 7, MATS.concrete), cyl(0.5, 7, MATS.steel, 0, 3, 0, 8)); const d = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 8, 0, Math.PI * 2, 0, 0.9), MATS.white); d.rotation.x = Math.PI / 2; d.position.set(0, 11, 0); d.name = 'dish'; g.add(d); }
-  else if (kind === 'hangar') { g.add(box(34, 10, 40, MATS.concrete)); const roof = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 40, 16, 1, false, 0, Math.PI), MATS.roof); roof.rotation.set(Math.PI / 2, Math.PI / 2, 0); roof.scale.set(1, 1, 0.4); roof.position.y = 10; g.add(roof); }
-  else if (kind === 'ship') {
-    const s = new THREE.Shape(); s.moveTo(-7, -62); s.lineTo(7, -62); s.lineTo(7.5, 20); s.quadraticCurveTo(5, 52, 0, 68); s.quadraticCurveTo(-5, 52, -7.5, 20); s.closePath();
-    const hull = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 7, bevelEnabled: false }), MATS.navy); hull.rotation.x = -Math.PI / 2; hull.position.y = -5; hull.castShadow = true;
-    g.add(hull, box(10, 6, 34, MATS.navy, 0, 2, -6), box(8, 5, 12, MATS.navy, 0, 8, 2), box(8.3, 1.3, 12.3, MATS.glass, 0, 10.6, 2), cyl(0.6, 12, MATS.steel, 0, 13, 0, 6), cyl(2.4, 5, MATS.dark, 0, 8, -14, 10, 2), cyl(2.2, 1.6, MATS.navy, 0, 2, 40, 10), cyl(2.2, 1.6, MATS.navy, 0, 2, -40, 10));
-    for (const z of [40, -40]) { const b = cyl(0.25, 7, MATS.dark, 0, 0, 0, 6); b.rotation.x = Math.PI / 2 * Math.sign(z); b.position.set(0, 3.2, z + Math.sign(z) * 3.5); g.add(b); }
-  }
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return g;
-}
-export function burnOut(group) { group.traverse(o => { if (o.isMesh) o.material = MATS.fire; }); group.scale.y = 0.6; }
-
 // A suspension bridge between the two headlands: tall enough to fly under, wide enough to dare.
 function buildBridge() {
-  const g = new THREE.Group(), B = BRIDGE, x0 = B.ax - 150, x1 = B.bx + 150, L = x1 - x0, tA = B.ax + 330, tB = B.bx - 330, top = 215, paint = M(0x9c3a22, { roughness: 0.6, metalness: 0.3 });
-  g.add(box(L, 5, 28, paint, (x0 + x1) / 2, B.deck - 5, B.z), box(L, 0.4, 24, MATS.deck, (x0 + x1) / 2, B.deck, B.z));
-  for (const tx of [tA, tB]) { for (const dz of [-15, 15]) g.add(box(9, top + 20, 7, paint, tx, -20, B.z + dz)); for (const y of [B.deck - 14, 130, 175, top - 8]) g.add(box(7, 8, 30, paint, tx, y, B.z)); g.add(box(26, 24, 52, MATS.concrete, tx, -18, B.z)); }
+  const g = new THREE.Group(), B = BRIDGE, x0 = B.ax - 150, x1 = B.bx + 150, L = x1 - x0, tA = B.ax + 330, tB = B.bx - 330, top = 215, paint = H(0x9c3a22, { roughness: 0.6, metalness: 0.3 }), deck = H(0x202326, { roughness: 0.85 }), concrete = H(0x8d8c86);
+  g.add(box(L, 5, 28, paint, (x0 + x1) / 2, B.deck - 5, B.z), box(L, 0.4, 24, deck, (x0 + x1) / 2, B.deck, B.z));
+  for (const tx of [tA, tB]) { for (const dz of [-15, 15]) g.add(box(9, top + 20, 7, paint, tx, -20, B.z + dz)); for (const y of [B.deck - 14, 130, 175, top - 8]) g.add(box(7, 8, 30, paint, tx, y, B.z)); g.add(box(26, 24, 52, concrete, tx, -18, B.z)); }
   const cableY = x => { if (x < tA) return B.deck + 4 + (top - B.deck - 4) * ((x - x0) / (tA - x0)) ** 1.6; if (x > tB) return B.deck + 4 + (top - B.deck - 4) * ((x1 - x) / (x1 - tB)) ** 1.6; const u = (x - tA) / (tB - tA) * 2 - 1; return B.deck + 10 + (top - B.deck - 10) * u * u; };
   const hangers = [];
   for (const dz of [-15, 15]) { const pts = []; for (let x = x0; x <= x1 + 1; x += 40) pts.push(new THREE.Vector3(x, cableY(x), B.z + dz)); g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 160, 0.9, 6), paint));
@@ -311,9 +294,9 @@ function buildBridge() {
   return g;
 }
 function lighthouse() { const g = new THREE.Group(); // on the bridge headland
-  const lx = BRIDGE.bx + 950, lz = BRIDGE.z + 250, ly = terrainHeight(lx, lz), lh = new THREE.Group(); lh.position.set(lx, ly, lz);
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 8, 5), fog: false })); lamp.position.y = 39; lamp.name = 'lamp';
-  lh.add(cyl(4.2, 36, MATS.white, 0, 0, 0, 14, 2.6), cyl(4.3, 5, MATS.red, 0, 12, 0, 14, 3.9), cyl(3.4, 4, MATS.glass, 0, 36, 0, 10), cyl(3.8, 1.6, MATS.red, 0, 40, 0, 10, 0.3), box(9, 6, 12, MATS.white, 9, 0, 0), lamp); g.add(lh);
+  const lx = BRIDGE.bx + 950, lz = BRIDGE.z + 250, ly = terrainHeight(lx, lz), lh = new THREE.Group(); lh.position.set(lx, ly, lz); const white = H(0xd8d8d2), red = H(0x9c2b20), glass = H(0x16323c, { metalness: 0.9, roughness: 0.1 });
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 8, 5), fog: false })); lamp.position.y = 39; lamp.name = 'lamp'; lamp.userData.ghost = true;
+  lh.add(cyl(4.2, 36, white, 0, 0, 0, 14, 2.6), cyl(4.3, 5, red, 0, 12, 0, 14, 3.9), cyl(3.4, 4, glass, 0, 36, 0, 10), cyl(3.8, 1.6, red, 0, 40, 0, 10, 0.3), box(9, 6, 12, white, 9, 0, 0), lamp); g.add(lh);
   return g;
 }
 
@@ -324,14 +307,16 @@ export const CLIMATES = {
   winter: { mix: [1, 0, 0, 0], shoal: [0.03, 0.11, 0.14, 20], deep: [0.006, 0.016, 0.026], ice: 1 }, spring: { mix: [0, 0, 0, 1], shoal: [0.03, 0.24, 0.2, 30], deep: [0.006, 0.034, 0.05] },
   desert: { mix: [0, 1, 0, 0], shoal: [0.05, 0.34, 0.3, 45], deep: [0.005, 0.045, 0.07], town: [1.05, 0.8, 0.55] }, tropic: { mix: [0, 0, 0, 0], hot: 1, shoal: [0.07, 0.52, 0.46, 75], deep: [0.003, 0.055, 0.09], town: [1.15, 1.12, 1.05] } };
 export function createWorld(scene, renderer) {
-  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), light = lighthouse();
-  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, sheet, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, buildBridge(), stock.root, light);
-  let land, traffic = null;
+  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), hit = createTargets(stock), light = lighthouse(), bridge = buildBridge();
+  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge, stock.root, light);
+  let land, traffic = null, ground = [], was = 0;
   const grass = terrain.near && createGrass(scene, terrain.near, N / 2, { uDots: DOTS, uClimate: CLIMATE, uTropic: TROPIC });
   const lamp = light.getObjectByName('lamp');
-  return { update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality]); grass?.update(agl, lite ? -1 : quality); lamp.visible = Math.sin(clock * 1.6) > 0.55; const on = AIR.uLamps.value; MATS.flood.emissiveIntensity = 0.2 + 5.8 * on; MATS.pane.emissiveIntensity = 0.7 * on; carrier.userData.tick(camPos, clock); if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality]); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } },
+  /** The mission's ground targets and ships. */
+  const targets = list => { ground = list; if (traffic) hit.set(list); };
+  return { stock, trees, bridge, light, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on), update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); was = clock; grass?.update(agl, lite ? -1 : quality); lamp.visible = Math.sin(clock * 1.6) > 0.55; if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } },
     /** Once the stock has loaded: the town, the airbases and their vehicles are put up. */
-    furnish() { traffic = buildTown(stock); buildStation(stock, HOME, 'home'); buildStation(stock, ENEMY_BASE, 'enemy'); stock.weld(); trees.grow(land, true); }, forest: () => trees.ready(),
+    furnish() { traffic = buildTown(stock); buildStation(stock, HOME, 'home'); buildStation(stock, ENEMY_BASE, 'enemy'); carrier.furnish(stock); stock.weld(); targets(ground); trees.grow(land, true); }, forest: () => trees.ready(),
     climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };
 }
 export { MATS, box, cyl, fuse };

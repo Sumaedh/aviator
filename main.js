@@ -2,10 +2,11 @@
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
 import { createStage, loadRelief } from './gfx.js';
-import { createWorld, buildGroundUnit, burnOut, loadGround, loadStock, loadTrees } from './world.js';
-import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail } from './models.js';
+import { createWorld, loadGround, loadStock, loadTrees, holed } from './world.js';
+import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
 import { portrait, loadPilot, look, cast, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
+import { createSolid } from './solid.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { Battle } from './battle.js';
@@ -13,11 +14,13 @@ import { SPECS, Aircraft, steer, aimAt, flyBank, clamp, KT, FT } from './sim.js'
 import { EVENTS, SANDBOX, STORY, NAMES, startMission, updateMission, medalFor, spawnPoint } from './missions.js';
 import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
 import { STANDS } from './field.js';
+import { SPOTS } from './carrier.js';
 import { joinRoom } from './net.js';
 
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator';
 const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage;
-const world = createWorld(scene, stage.renderer), fx = createFx(scene, camera, stage.renderer), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle();
+const world = createWorld(scene, stage.renderer), fx = createFx(scene, camera, stage.renderer), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle(), solid = battle.solid = createSolid(world, battle, fx);
+for (const [o, what] of [[world.bridge, 'the bridge'], [world.light, 'the lighthouse']]) solid.add(o, what, (p, d, r) => { fx.debris(p, d, 44, 0.8, 'metal'); fx.burn(p, r, battle.time + 75); holed(p.addScaledVector(d, r * 0.3), r); });
 for (const w of [400, 700]) document.fonts?.load(`${w} 16px "B612 Mono"`);   // the flight display is drawn on a canvas, which only uses a typeface that has already been fetched
 const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -33,7 +36,7 @@ function applySettings() { if (params.has('quality')) { const q = +params.get('q
 
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
-const crafts = [], parked = [], groundMeshes = new Map(), gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
+const crafts = [], parked = [], gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
 if (new URLSearchParams(location.search).get('relief') !== '0') loadRelief().catch(e => console.warn('relief not loaded, flying over the plain formula:', e));
 loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); pictures.then(() => { window.__stock = true; }); }).catch(e => console.warn('the town did not load:', e)); loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }).catch(e => console.warn('the trees did not load:', e)); loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
 let headYaw = 0, headPitch = 0;
@@ -64,18 +67,19 @@ let pilotOK = false; const faces = new Map();   // pilotOK: the modelled pilot h
 function face(shot = 'bust', turn = shot === 'full' ? -0.5 : -0.3) { if (!pilotOK) return ''; const k = JSON.stringify([save.pilot, save.name, !!scene.environment, shot, Math.round(turn * 25)]);   // the pilot's picture, drawn again only for a new look, callsign or angle
   if (!faces.has(k)) { if (faces.size > 48) faces.clear(); try { faces.set(k, portrait(stage.renderer, scene.environment, save.pilot, save.name, shot, turn)); } catch { return ''; } } return faces.get(k); }
 loadPilot().then(ok => { pilotOK = ok; if (ok && mode === 'menu') { record(); if (ui.tab === 'hangar') drawMenu(); } });
-const LINE = [...STANDS.filter(z => z !== 95).map(z => [200, z, 4.71]), ...[380, 464, 548].map(z => [178, z, 4.71])];   // the flight line at home: [east, south, heading] of each parked aircraft; the place at 95 is the player's own
+const LINES = [[HOME, HOME.elev, [...STANDS.filter(z => z !== 95).map(z => [200, z, 4.71]), ...[380, 464, 548].map(z => [178, z, 4.71])]], [CARRIER, CARRIER.deck, SPOTS]];   // the flight line at home, and aircraft on the carrier's deck: [east, south, heading] of each; the place at 95 is the player's own
 function addCraft(ac) { detail.lite = stage.lite; const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player, ac === player ? tag() : ac.remote && ac.name ? { name: ac.name } : null); objects.add(group); crafts.push({ ac, group }); }
 const own = new Map(), ownMat = m => { let c = own.get(m); if (!c) { c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; own.set(m, c); } return c; };   // a material shared by single and instanced meshes is looked up again at every switch
-function flightLine() { objects.remove(...parked); parked.length = 0; const size = new THREE.Vector3(1, 1, 1); (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin']).forEach((key, n) => {   // shortcut: scenery only, cannot be hit or flown; make them battle ground units when a mission needs to strafe a flight line
-  const at = LINE.filter((_, i) => i % 2 === n).map(([x, z, h]) => { const ac = new Aircraft(SPECS[key], 0).park(HOME.x + x, HOME.elev, HOME.z + z, h); return Object.assign(ac, { at: new THREE.Matrix4().compose(ac.pos, ac.quat, size) }); });
+const lined = [];   // every parked aircraft, for the collisions
+function flightLine() { objects.remove(...parked); parked.length = lined.length = 0; const size = new THREE.Vector3(1, 1, 1); for (const [O, y, line] of LINES) (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin']).forEach((key, n) => {
+  const at = line.filter((_, i) => i % 2 === n).map(([x, z, h]) => { const ac = new Aircraft(SPECS[key], 0).park(O.x + x, y, O.z + z, h); return Object.assign(ac, { at: new THREE.Matrix4().compose(ac.pos, ac.quat, size) }); }); lined.push(...at);
   for (const far of [false, true]) for (const o of buildParked(key, at[0], far).children.slice()) if (o.isMesh) { const many = new THREE.InstancedMesh(o.geometry, ownMat(o.material), at.length); at.forEach((ac, i) => many.setMatrixAt(i, ac.at)); many.computeBoundingSphere(); many.castShadow = !far; many.receiveShadow = true; many.userData = { at, far, set: -1 }; objects.add(many); parked.push(many); } }); }
-function lineUp() { const c = camera.position; for (const m of parked) { const { at, far } = m.userData; let n = 0, set = 0; for (let i = 0; i < at.length; i++) if (at[i].pos.distanceToSquared(c) > 14400 === far) set |= 1 << i; if (set === m.userData.set) continue; m.userData.set = set; for (let i = 0; i < at.length; i++) if (set >> i & 1) m.setMatrixAt(n++, at[i].at); m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; } }   // each parked aircraft in the weight its distance asks for
+function lineUp() { const c = camera.position; for (const m of parked) { const { at, far } = m.userData; let n = 0, set = 0; for (let i = 0; i < at.length; i++) { const d = at[i].dead ? 1e9 : at[i].pos.distanceToSquared(c); if (far ? d > 14400 && d < 5e7 : d <= 14400) set |= 1 << i; } if (set === m.userData.set) continue; m.userData.set = set; for (let i = 0; i < at.length; i++) if (set >> i & 1) m.setMatrixAt(n++, at[i].at); m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; } }   // each parked aircraft in the weight its distance asks for
 function populate() {
-  objects.clear(); crafts.length = 0; groundMeshes.clear(); gateMeshes.length = 0; fx.clear(); hud.clear();
+  objects.clear(); crafts.length = 0; gateMeshes.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac);
   flightLine();
-  for (const g of battle.ground) { if (g.parent) continue; const m = buildGroundUnit(g.kind, g.team); m.position.copy(g.pos); m.position.y -= g.kind === 'ship' ? 0 : 2; objects.add(m); groundMeshes.set(g, m); }
+  world.targets(battle.ground); world.trees.regrow(); holed(); solid.set(lined, hull);
   if (mission) mission.gates.forEach((g, i) => { // gates: glowing rings facing along the course
     const ring = new THREE.Mesh(new THREE.TorusGeometry(g.r * 0.88, g.r * 0.02, 8, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 0.6), fog: false, transparent: true, opacity: 0.9 }));
     ring.position.set(g.x, g.y, g.z); const prev = i ? mission.gates[i - 1] : { x: player.pos.x, y: g.y, z: player.pos.z }; ring.lookAt(prev.x, g.y, prev.z); objects.add(ring); gateMeshes.push(ring); });
@@ -311,7 +315,7 @@ function switches() { // key and button presses that toggle something: handled o
 function events() {
   for (const e of battle.events) {
     const d = e.pos ? e.pos.distanceTo(camera.position) : 0;
-    if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground); audio.explosion(d); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
+    if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground); audio.explosion(d); solid.blast(e.pos, e.size); const w = e.wreck; if (w && !e.water) fx.shatter(w.spec.model, w.spec.scale || 1, w.pos, w.quat, w.fling || w.vel.multiplyScalar(2), !!w.inside); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
     else if (e.type === 'gun') { const far = e.ac.pos.distanceTo(camera.position); if (far < 2500) fx.guns(e.ac, e.n || 1, far); if (e.ac === player) shake = Math.max(shake, 0.12); }
     else if (e.type === 'spark') { fx.spark(e.pos, e.on); if (e.on && e.on !== player && mode === 'fly' && d < 1500) audio.hit(); }
     else if (e.type === 'puff') fx.puff(e.pos, e.water);
@@ -329,18 +333,18 @@ function events() {
       else if (who) hud.say(v.team === player.team ? `${v.name} is down` : `${who === 'You' ? 'Splash one!' : who + ':'} ${v.spec.name} destroyed${e.how === 'missile' ? ' by missile' : ''}`, v.team === player.team ? '#ff9a4a' : who === 'You' ? '#ffe14a' : '#7cc4ff');
       else hud.say(`${v.name || v.spec.name} crashed`, '#ccc');
       if (e.by === player && !v.player && !net) { slowmo = save.killcam === 'off' ? 0 : 1.3; killCam = v; const w = battle.aircraft.find(o => o.alive && o.team === player.team && o !== player); if (w && Math.random() < 0.6) { radioT = 0; radio(w.name, ['Good kill, lead!', 'Splash one!', 'Nice shooting!'][Math.floor(Math.random() * 3)]); } } }
-    else if (e.type === 'groundkill') { const m = groundMeshes.get(e.g); if (m) burnOut(m); if (mode === 'fly' && e.by === player) hud.say(`${e.g.kind.toUpperCase()} destroyed`, '#ffe14a'); }
+    else if (e.type === 'groundkill') { if (mode === 'fly' && e.by === player) hud.say(`${e.g.kind.toUpperCase()} destroyed`, '#ffe14a'); }
   }
   battle.events.length = 0;
 }
 function sync(alpha, dt) {
   lineUp();
   for (const { ac, group } of crafts) { group.visible = !(ac.crashed && !ac.alive); group.position.copy(ac.pos).addScaledVector(ac.vel, ac.alive || !ac.crashed ? alpha : 0); group.quaternion.copy(ac.quat); animateAircraft(group, ac, dt, group.position.distanceToSquared(camera.position) > 1e5); }
-  for (const [g, m] of groundMeshes) { if (g.kind === 'truck' && g.alive) { m.position.copy(g.pos); m.position.y -= 2; m.rotation.y = -g.heading; } if (g.kind === 'aaa' && g.aim && g.alive) m.lookAt(g.aim.pos.x, m.position.y, g.aim.pos.z), m.rotateY(Math.PI); if (g.kind === 'radar' && g.alive) m.getObjectByName('dish').rotation.z += dt; }
+  world.strike(dt); solid.update(dt); world.deflect(!!player?.cat && player.onGround);
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 27, NEWS = ['Real 3D models in the town instead of shapes from code: about a hundred different houses, shops and works, and 13 kinds of car and van', 'New trees in every season: oaks, birches, maples, firs and palms', 'The air base laid out like a real one: aircraft on numbered stands, sunshades, hardened shelters, control tower, fire station, fuel store, fence and gate, with ground crew at work', 'Your jet starts on its stand for the walk-round, on real landing gear', 'Real scanned grass, concrete and tarmac near the ground'];
+const RELEASE = 28, NEWS = ['Whatever you fly into breaks, and so does your aircraft: walls cave in and show their burning rooms, masts and trees come down, parked jets blow up', 'A new aircraft carrier with two escorting destroyers', 'Every ground target is a real model, before and after you hit it: fuel tanks, bunkers, guns, missile and radar trucks, hangars and ships', 'Fires burn with real flames, and the sea no longer turns dark after an explosion', 'Wingmen and rivals steer clear of each other'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -516,7 +520,7 @@ function prefs(page, sub, redraw, flying) {
     if (user) { note(`Signed in as <b>${esc(user.email)}</b>${user.admin ? '. <b>Owner</b>: everything is unlocked.' : '.'}`); const row = group('Account'); press(row, 'Sign out', () => acct.out());
       press(row, resetArmed === 'acct' ? 'Press again to delete your account for good' : 'Delete account', async () => { if (resetArmed !== 'acct') { resetArmed = 'acct'; return redraw(); } try { await acct.remove(); } catch (e) { ui.status = WHY[e.code] ?? 'The account could not be deleted. Try again.'; redraw(); } }); }
     else if (acct === false) note('Sign-in is not available here, so your pilot record is kept on this device only.');
-    page.append(el('p', 'note', `${esc(BUILD)} Jet models: "F-16 Fighting Falcon" by k.botond431 and the shape of "Boeing F/A-18E/F Super Hornet" by andertan, both from Sketchfab, CC BY 4.0, changed for the game. Town, cars, airbase and trees: 65 models by Daniel Zhabotinsky, AleixoAlonso, LOLIPOP, Dari, Muhamad Mirza Arrafi, xFORTUNAx and 34 others, all from Sketchfab, CC BY 4.0, changed for the game; each is named with a link under Credits. Propeller fighters and pilot: generated with PicoBerry (Tripo), CC BY 4.0. Ground and grass photographs: Poly Haven and ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
+    page.append(el('p', 'note', `${esc(BUILD)} Jet models: "F-16 Fighting Falcon" by k.botond431 and the shape of "Boeing F/A-18E/F Super Hornet" by andertan, both from Sketchfab, CC BY 4.0, changed for the game. Town, cars, airbase, ships, targets and trees: 70 models by Daniel Zhabotinsky, AleixoAlonso, LOLIPOP, Dari, Muhamad Mirza Arrafi, xFORTUNAx and 37 others, all from Sketchfab, CC BY 4.0, changed for the game; each is named with a link under Credits. Propeller fighters and pilot: generated with PicoBerry (Tripo), CC BY 4.0. Ground and grass photographs: Poly Haven and ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
     note('<a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a> · © 2026 Sumaedh');
   }
 }
@@ -707,7 +711,7 @@ function frame(now) { if (save.rate === 'max' && !document.hidden) tickCh.port2.
 applySettings(); attract(); drawMenu(); $('menu').hidden = false; $('hud').hidden = true;
 $('loading').classList.add('done'); setTimeout(() => $('loading').remove(), 700);
 if (TEST) { // test hook: no draw loop. __fly starts a level, __adv steps it (auto = an AI flies your aircraft), __jpg draws one frame.
-  Object.assign(window, { __ui: ui, __save: save, __battle: battle, __events: EVENTS, __fly: (o = {}) => { if (o.aircraft) save.aircraft = o.aircraft; Object.assign(ui, o); fly(); return mission.def.title; }, __menu: toMenu, __view: v => { viewMode = v; }, __story: () => ({ cine: !!cine, lines: lines.length, photo: !!photo, view: viewMode }), __shoot: shoot, __three: { stage, scene, camera, world },
+  Object.assign(window, { __ui: ui, __save: save, __battle: battle, __events: EVENTS, __fly: (o = {}) => { if (o.aircraft) save.aircraft = o.aircraft; Object.assign(ui, o); fly(); return mission.def.title; }, __menu: toMenu, __view: v => { viewMode = v; }, __story: () => ({ cine: !!cine, lines: lines.length, photo: !!photo, view: viewMode }), __shoot: shoot, __world: world, __solid: solid, __three: { stage, scene, camera, world },
     __adv: (sec, auto = true) => { player.ai.mode = auto ? 'fighter' : 'player'; drawing = false; for (let t = 0; t < sec; t += STEP) advance(STEP); drawing = true; const p = player; return { mode, status: mission?.status, why: mission?.why, alive: p.alive, kt: +(p.ias * KT).toFixed(0), alt: +p.pos.y.toFixed(0), agl: +p.agl.toFixed(0), onGround: p.onGround, kills: battle.kills, obj: mission?.current, crash: p.crashWhy, time: +(mission?.time || 0).toFixed(1) }; },
     __online: (host, room) => { ui.room = room; return goOnline(host).then(() => ui.status || 'ok'); }, __net: () => ({ id: net?.id, me: { kills: player.kills, deaths, alive: player.alive, hp: player.hp }, peers: [...peers.values()].map(p => ({ n: p.name, k: p.kills, d: p.deaths, ac: !!p.ac, alive: p.ac?.alive, pos: p.ac?.pos.toArray().map(Math.round) })) }),
     __pad: thumb, __cur: cur, __scheme: scheme, __player: () => player, __mission: () => mission, __jpg: () => { advance(0); return view.toDataURL('image/jpeg', 0.9); }, __face: face, __pilot: () => pilotOK, __tick: dt => { advance(dt); const c = crafts.find(k => k.ac === player); return [...c.group.quaternion.toArray(), ...player.quat.toArray()]; }, __cloud: () => window.__doc, __signin: (u, doc) => { if (doc !== undefined) window.__doc = doc; acct = { load: async () => window.__doc ?? null, put: async j => { window.__doc = j; }, out: async () => onUser(null), check: async () => onUser({ ...user, verified: true }), resend: async () => {}, reset: async () => {}, remove: async () => onUser(null), signIn: async () => { throw { code: 'auth/invalid-credential' }; } }; onUser(u); }, __gate: () => $('enlistF').dataset.state, __ready: true });

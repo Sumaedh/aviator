@@ -80,7 +80,7 @@ vec3 lamplight(vec3 wp, vec3 n) {
     for (int i = 0; i < 2; i++) { vec3 d = vec3(262.0, 22.0, clamp(k0 + float(i), -5.0, 4.0) * 150.0 + 95.0) - q; float r2 = dot(d, d), r = sqrt(r2); L += vec3(1.0, 0.86, 0.66) * 7000.0 * max(dot(n, d / r), 0.0) * mix(0.07, 1.0, smoothstep(-0.05, 0.75, dot(d / r, vec3(0.74, 0.67, 0.0)))) / (r2 + 60.0); }        // floodlights along the apron
     vec3 e = vec3(q.x < 0.0 ? -29.0 : 29.0, 0.5, min(floor((q.z + B.w) / 60.0 + 0.5) * 60.0 - B.w, B.w)) - q; L += vec3(1.0, 0.82, 0.55) * 3.0 * max(n.y * 0.4 + dot(n, normalize(e)), 0.0) / (dot(e, e) + 1.5); }                                                                              // runway edge lamps
   vec2 t = wp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0); if (t.x > -20.0 && t.y > -20.0 && t.x < ${TOWN.nx * TOWN.px + 20}.0 && t.y < ${TOWN.nz * TOWN.pz + 20}.0) { vec2 g = (fract((t - vec2(${LAMP - 1.3}, 0.0)) / vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0) + 0.5) - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0); L += vec3(1.0, 0.68, 0.34) * 26.0 / (dot(g, g) + 50.0); }                                          // street lamps
-  vec3 c = vec3(${CARRIER.x + 21}.0, ${CARRIER.deck + 24}.0, ${CARRIER.z - 20}.0) - wp; float c2 = dot(c, c); if (c2 < 40000.0) L += vec3(1.0, 0.8, 0.58) * 900.0 * max(dot(n, c / sqrt(c2)), 0.0) / (c2 + 60.0);                                                                                        // the carrier's island
+  vec3 c = vec3(${CARRIER.x + 14}.0, ${CARRIER.deck + 24}.0, ${CARRIER.z + 92}.0) - wp; float c2 = dot(c, c); if (c2 < 40000.0) L += vec3(1.0, 0.8, 0.58) * 1500.0 * max(dot(n, c / sqrt(c2)), 0.0) / (c2 + 900.0);                                                                                        // the carrier's island
   return L * uLamps; }
 // The landing light, a cone out of the nose.
 vec3 beam(vec3 wp, vec3 n) { vec3 d = wp - uBeamP; float r = length(d); d /= r; return vec3(1.0, 0.95, 0.85) * uBeamD.w * smoothstep(0.955, 0.995, dot(d, uBeamD.xyz)) * max(-dot(n, d) + 0.05, 0.0) / (r * r + 40.0); }
@@ -192,7 +192,8 @@ export function createStage(canvas) {
   const ms = new THREE.Vector2(), scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xffffff, 1e-5); // only switches the shared air on
   const camera = new THREE.PerspectiveCamera(60, 1, 2, 160000);
 
-  const sky = new Sky(); sky.scale.setScalar(150000); sky.renderOrder = 9; sky.material.fragmentShader = sky.material.fragmentShader.replace('void main() {', 'uniform float uNight, uGrey;\nvoid main() {').replace(/}\s*$/, `
+  const sky = new Sky(); sky.scale.setScalar(150000); sky.renderOrder = 9; sky.geometry = new THREE.SphereGeometry(0.5, 32, 16);
+  sky.material.fragmentShader = sky.material.fragmentShader.replace('void main() {', 'uniform float uNight, uGrey;\nvoid main() {').replace(/}\s*$/, `
     if (uGrey > 0.0) { float l = dot(gl_FragColor.rgb, vec3(0.25, 0.6, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.92, 0.98, 1.06) * min(l, 0.9) * 0.62, uGrey); }   // bad weather: what shows between the clouds is more cloud, higher up
     if (uNight > 0.0) {   // after dark: deep blue over a paler horizon, stars, the band of the galaxy, and the moon with its halo
       vec3 d = direction; float y = max(d.y, 0.0), m = dot(d, vSunDirection); vec3 c = mix(vec3(0.021, 0.03, 0.046), vec3(0.0036, 0.0062, 0.0145), pow(y, 0.45)), q = d * 170.0, id = floor(q), h = fract(sin(vec3(dot(id, vec3(12.99, 78.23, 37.7)), dot(id, vec3(39.35, 11.13, 83.15)), dot(id, vec3(73.16, 52.24, 9.15)))) * 43758.5453);

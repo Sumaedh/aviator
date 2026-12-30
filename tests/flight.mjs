@@ -2,8 +2,9 @@
 // Prints a table; exits 1 if a hard requirement fails. Run: node tests/flight.mjs
 import { Vector3 } from 'three';
 import { SPECS, Aircraft, steer, KT, G } from '../sim.js';
+import { CARRIER as C, surface } from '../terrain.js';
 const runway = { surface: () => ({ h: 0, kind: 'runway' }) }, sea = { surface: () => ({ h: 0, kind: 'water' }) };
-const deck = { surface: (x, z) => Math.abs(z) < 150 && Math.abs(x) < 34 ? { h: 20, kind: 'deck' } : { h: 0, kind: 'water' } };
+const deck = { surface };   // the ship as the game has it: her deck's outline, her catapult, the lie of her landing strip
 const DT = 1 / 60, keys = ['peregrine', 'condor', 'swift', 'marlin'], fail = [], dir = new Vector3();
 const run = (a, env, secs, each) => { for (let i = 0; i < secs * 60 && a.alive; i++) { each && each(i * DT); a.step(DT, env); } };
 const need = (ok, what) => { if (!ok) fail.push(what); return ok ? '' : '  <-- FAIL'; };
@@ -39,11 +40,11 @@ for (const k of keys) { const s = SPECS[k]; let worst = 0, roll = 0, why = '';
   console.log(k.padEnd(10), 'takes up to', worst.toFixed(1), 'm/s (then:', why + '), stops in', roll.toFixed(0), 'm from a 2 m/s touchdown', need(worst >= s.sinkLimit - 0.6 && roll > 0 && roll < 1500, k + ' landing')); }
 
 console.log('\ncarrier: catapult launch, then a trap at 1.2 x stall with 3.5 m/s sink');
-for (const k of keys) { const s = SPECS[k], a = new Aircraft(s, 0).park(9, 20, 25, 0); a.cat = true; let low = 99;
+for (const k of keys) { const s = SPECS[k], a = new Aircraft(s, 0).park(C.x + C.cat[0], C.deck, C.z + C.cat[1], C.cat[2]); a.cat = true; let low = 99;
   run(a, deck, 25, t => { a.input.throttle = 1; a.input.pitch = a.onGround ? 0 : 0.3; if (!a.onGround) low = Math.min(low, a.pos.y); });
-  const b = new Aircraft(s, 0); b.gearDown = true; b.gear = 1; b.flapsDown = true; b.flaps = 1; const v = s.vStall * 1.2; b.place(0, 20 + s.restY + 2, 120, 0, v, -Math.asin(3.5 / v)); b.input.throttle = 0.3; let wire = false;
+  const b = new Aircraft(s, 0); b.gearDown = true; b.gear = 1; b.flapsDown = true; b.flaps = 1; const v = s.vStall * 1.2; b.place(C.x + C.strip(130), C.deck + s.restY + 2, C.z + 130, -Math.atan(0.155), v, -Math.asin(3.5 / v)); b.input.throttle = 0.3; let wire = false;
   run(b, deck, 12, () => { wire = wire || b.trapped; b.input.pitch = b.onGround ? 0 : Math.max(-0.4, Math.min(0.4, (-3.5 - b.vel.y) * 0.15)); if (b.onGround) b.input.throttle = 0; });
-  console.log(k.padEnd(10), 'launch: lowest', low.toFixed(1), 'm, height after 25 s', a.pos.y.toFixed(0), 'm', a.alive ? '' : a.crashWhy, '| trap: wire', wire, 'stopped', (b.vel.length() < 1), 'at z', b.pos.z.toFixed(0), b.alive ? '' : b.crashWhy, need(a.alive && a.pos.y > 60 && b.alive && wire && b.vel.length() < 1 && b.pos.z > -150, k + ' carrier')); }
+  console.log(k.padEnd(10), 'launch: lowest', low.toFixed(1), 'm, height after 25 s', a.pos.y.toFixed(0), 'm', a.alive ? '' : a.crashWhy, '| trap: wire', wire, 'stopped', (b.vel.length() < 1), 'at z', (b.pos.z - C.z).toFixed(0), b.alive ? '' : b.crashWhy, need(a.alive && a.pos.y > 60 && b.alive && wire && b.vel.length() < 1 && b.pos.z - C.z > -80, k + ' carrier')); }
 
 console.log('\nRealistic mode, Swift: stick hard back with full rudder at low speed must spin; centring and opposite rudder must recover');
 { const s = SPECS.swift, a = new Aircraft(s, 0).place(0, 3000, 0, 0, s.vStall * 1.15); a.realistic = true; a.assist = false; a.input.throttle = 0.2; let maxA = 0, turns = 0;

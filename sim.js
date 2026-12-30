@@ -148,7 +148,7 @@ export class Aircraft {
       if (this.crashed) return;
       const v = this.vel; v.y -= G * dt; v.multiplyScalar(1 - 0.15 * dt); this.pos.addScaledVector(v, dt);
       this.quat.multiply(dq.setFromAxisAngle(d.set(0.3, 0.1, 0.94).normalize(), 2.2 * dt));
-      const sf = env.surface(this.pos.x, this.pos.z);
+      const sf = env.surface(this.pos.x, this.pos.z, this.pos.y);
       if (this.pos.y < sf.h + 1) { this.crashed = sf.kind; this.pos.y = sf.h + 1; v.set(0, 0, 0); }
       return;
     }
@@ -298,7 +298,7 @@ export class Aircraft {
 
   // Wheels, deck and dirt. Each leg is a spring and damper with tyre friction; anything else that touches is a strike.
   ground(dt, env, V) {
-    const s = this.spec, q = this.quat, v = this.vel, m = this.mass, sf = env.surface(this.pos.x, this.pos.z), speed = v.length();
+    const s = this.spec, q = this.quat, v = this.vel, m = this.mass, sf = env.surface(this.pos.x, this.pos.z, this.pos.y), speed = v.length();
     this.agl = this.pos.y - sf.h;
     if (this.trapped) { if (speed < 1.5 || this.agl > 12) this.trapped = false; else Fw.addScaledVector(v, -m * 31 / speed); } // arrestor wire: about three g until it stops
     if (this.agl > 5 * s.scale + 3) { if (this.onGround) { this.onGround = false; this.cat = false; } this.wow = 0; this.airTime += dt; return; }

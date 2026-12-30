@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { AIR, air } from './gfx.js';
 import { loadPictures } from './stock.js';
-import { FLATS, terrainHeight, sfbm } from './terrain.js';
+import { FLATS, YARD, terrainHeight, sfbm } from './terrain.js';
 import { inTown, planting } from './town.js';
 
 // What each season does to the leaves. pic: another picture in place of the summer one. dye: [colour for a leaf of middling brightness, how much].  woods: who grows [low down, high up, by the shore], with weights; street: in town.
@@ -96,23 +96,30 @@ export function createTrees(scene, renderer, climate) {
   const pick = (weights, x) => { let sum = 0; for (const k in weights) sum += weights[k]; x *= sum; for (const k in weights) if ((x -= weights[k]) <= 0) return names.indexOf(k); return names.indexOf(Object.keys(weights)[0]); };
   function build(cx, cz) { const list = [], hot = land === 'tropic', dry = land === 'desert', low = hot ? 0.24 : 0.42, N = CELL / STEP;
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, forest = sm(low, low + 0.16, sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz) || (dry && hash(x, z) > 0.18)) continue;
-      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || inTown(x, z, 40)) continue;
+      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || inTown(x, z, 40) || (x - YARD.x) ** 2 + (z - YARD.z) ** 2 < YARD.r ** 2 || (felled.size && felled.has(name4(x, z)))) continue;
       if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > (hot ? 10 : 6.5)) continue;                                // too steep: rock
       const w = season.woods, high = h > 380 + 300 * hash(cx, cz) + 160 * (hash(x * 3, z * 7) - 0.5), who = pick(hot && h < 45 ? w[2] : high && w[1] ? w[1] : w[0], (hash(x * 1.3, z * 0.7) * 0.6 + sfbm(x / 70 + 40, z / 70) * 1.3 + 0.1) % 1);   // like stands with like: the pattern that picks the kind drifts slowly over the ground
       list.push([x, h - 0.3, z, 0.72 + hash(x, z) * 0.55, who, hash(z, x)]); }
-    for (const [x, z, s] of streets ??= planting()) if (Math.floor(x / CELL) === cx && Math.floor(z / CELL) === cz) { const who = pick(season.street, hash(x * 3, z)); list.push([x, terrainHeight(x, z) - 0.1, z, Math.min(1.1, 11.5 * s / SIZE[names[who]][1] + 0.12), who, 0]); }   // street trees are never thinned out
+    for (const [x, z, s] of streets ??= planting()) if (Math.floor(x / CELL) === cx && Math.floor(z / CELL) === cz && !felled.has(name4(x, z))) { const who = pick(season.street, hash(x * 3, z)); list.push([x, terrainHeight(x, z) - 0.1, z, Math.min(1.1, 11.5 * s / SIZE[names[who]][1] + 0.12), who, 0]); }   // street trees are never thinned out
     list.sort((a, b) => a[5] - b[5]); const n = list.length, p = new Float32Array(n * 4), q = new Uint8Array(n * 4); list.forEach(([x, y, z, s, who, rank], i) => { p.set([x, y, z, s], i * 4); q.set([who, hash(z + 1, x) * 256, rank * 255, hash(x + 1, z) * 256], i * 4); }); return { p, q, n }; }
 
   const look = new THREE.Vector3(), was = new THREE.Vector3(1e9, 0, 0), m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), sc = new THREE.Vector3(); let centre = '', dirty = false, facing = 9, tick = 0;
   /** The models: every tree within reach of the camera, picked again when it has moved eight metres. */
   function close(p, cx, cz) { const reach = HAND.value + 9, k = Math.ceil(reach / CELL); was.copy(p); for (const m of models) m.count = 0;
     for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) { const c = cells.get((cx + i) + ',' + (cz + j)); if (!c) continue; for (let t = 0; t < c.n; t++) { const x = c.p[t * 4], y = c.p[t * 4 + 1], z = c.p[t * 4 + 2]; if ((x - p.x) ** 2 + (y - p.y) ** 2 + (z - p.z) ** 2 > reach * reach) continue; const m = models[c.q[t * 4]], s = c.p[t * 4 + 3]; if (m.count >= POOL) continue; m.setMatrixAt(m.count++, m4.compose(at.set(x, y, z), quat.setFromAxisAngle(UP, c.q[t * 4 + 1] / 256 * Math.PI * 2), sc.set(s, s * (0.88 + c.q[t * 4 + 3] / 255 * 0.3), s))); } }
+    for (const d of down) { if ((d.x - p.x) ** 2 + (d.z - p.z) ** 2 > reach * reach) continue; const m = models[d.who], k = Math.min(1, d.t / d.secs); if (!m || m.count >= POOL) continue; m.setMatrixAt(m.count++, m4.compose(at.set(d.x, d.y, d.z), quat.setFromAxisAngle(UP, d.turn).premultiply(tilt.setFromAxisAngle(axis.set(d.dz, 0, -d.dx).normalize(), k * k * 1.5)), sc.set(d.s, d.s * d.tall, d.s))); }
     for (const m of models) { m.visible = m.count > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, m.count * 16); m.instanceMatrix.needsUpdate = true; } }
-  const reset = () => { cells.clear(); centre = ''; was.x = 1e9; };
-  return { grow(name, again) { if (again) streets = null; if (name) { const change = name !== land || !models.length; land = name; if (change && SHAPES.size) dress(); if (change || again) reset(); } },
+  // ---- broken trees: gone from where they stood, and a copy that falls
+  const felled = new Set(), down = [], name4 = (x, z) => Math.round(x * 4) + ',' + Math.round(z * 4), tilt = new THREE.Quaternion(), axis = new THREE.Vector3();
+  /** Every tree within r of a place: see(x, foot, z, height, width of the crown, take it down). */
+  function around(x, z, r, see) { for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) { const c = cells.get(i + ',' + j); if (!c) continue;
+    for (let t = 0; t < c.n; t++) { const o = t * 4, s = c.p[o + 3], tx = c.p[o], tz = c.p[o + 2]; if (s === 0 || (tx - x) ** 2 + (tz - z) ** 2 > r * r) continue; const who = c.q[o], tall = 0.88 + c.q[o + 3] / 255 * 0.3, S = SIZE[names[who]];
+      if (see(tx, c.p[o + 1], tz, S[1] * s * tall, S[0] * s, (dx, dz) => { c.p[o + 3] = 0; felled.add(name4(tx, tz)); down.push({ x: tx, y: c.p[o + 1], z: tz, s, tall, who, turn: c.q[o + 1] / 256 * Math.PI * 2, dx, dz, t: 0, secs: 1.6 + tall }); if (down.length > 240) down.shift(); dirty = true; was.x = 1e9; })) return; } } }
+  const reset = () => { cells.clear(); centre = ''; was.x = 1e9; down.length = 0; };
+  return { around, regrow() { if (felled.size) { felled.clear(); reset(); } }, grow(name, again) { if (again) streets = null; if (name) { const change = name !== land || !models.length; land = name; if (change && SHAPES.size) dress(); if (change || again) reset(); } },
     /** Once the models have loaded. */
     ready() { dress(); reset(); pictures.then(() => { due = true; }); },
-    update(p, agl, camera, hand) { if (!models.length) return; if (due || cap !== AIR.uCap.value.w) portraits(); if (agl > 5000) { for (const m of models) m.count = 0; card.instanceCount = 0; centre = ''; return; } if (hand !== HAND.value) { HAND.value = hand; was.x = 1e9; }
+    update(p, agl, camera, hand, dt = 0) { if (!models.length) return; for (const d of down) if (d.t < d.secs) { d.t += dt; was.x = 1e9; } if (due || cap !== AIR.uCap.value.w) portraits(); if (agl > 5000) { for (const m of models) m.count = 0; card.instanceCount = 0; centre = ''; return; } if (hand !== HAND.value) { HAND.value = hand; was.x = 1e9; }
       camera.getWorldDirection(look); const yaw = Math.atan2(look.x, look.z), wide = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.max(camera.aspect, 1)) + 0.5, all = Math.abs(look.y) > 0.6; if (all !== (facing === 7) || (!all && Math.abs(Math.atan2(Math.sin(yaw - facing), Math.cos(yaw - facing))) > 0.35)) { facing = all ? 7 : yaw; dirty = true; }   // only woods in front of the camera are handed over, chosen again when it has turned twenty degrees
       const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL), key = cx + ',' + cz;
       if (key !== centre) { centre = key; queue.length = 0; for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) if (i * i + j * j <= R * R && !cells.has((cx + i) + ',' + (cz + j))) queue.push([cx + i, cz + j, i * i + j * j]); queue.sort((a, b) => b[2] - a[2]); dirty = true;

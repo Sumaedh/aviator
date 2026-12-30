@@ -5,9 +5,9 @@ import { SPECS, Aircraft, steer, G, clamp, airDensity } from './sim.js';
 import { surface, terrainHeight } from './terrain.js';
 
 const MAXB = 3000;
-export const GROUND = { // hp, hit radius, and what it does
-  truck: { hp: 25, r: 7 }, aaa: { hp: 45, r: 8, range: 2700 }, sam: { hp: 50, r: 9, range: 9000 }, bunker: { hp: 110, r: 13 },
-  fuel: { hp: 40, r: 11 }, radar: { hp: 40, r: 9 }, hangar: { hp: 140, r: 20 }, ship: { hp: 520, r: 42 }
+export const GROUND = { // hp, hit radius (or half width, height and half depth of what stands there), and what it does
+  truck: { hp: 25, r: 7 }, aaa: { hp: 45, r: 8, range: 2700 }, sam: { hp: 50, r: 9, range: 9000 }, bunker: { hp: 110, r: 13, box: [11, 7, 11] },
+  fuel: { hp: 40, r: 11, box: [12, 17, 12] }, radar: { hp: 40, r: 9, box: [10, 20, 10] }, hangar: { hp: 140, r: 20, box: [46, 19, 32] }, ship: { hp: 520, r: 42, box: [12, 18, 78] }
 };
 export const SKILL = { rookie: { pull: 0.6, aim: 0.035, react: 1.4, burst: 0.5 }, veteran: { pull: 0.82, aim: 0.02, react: 0.7, burst: 0.8 }, ace: { pull: 1, aim: 0.011, react: 0.3, burst: 1.2 } };
 const WEAPON = {
@@ -16,6 +16,8 @@ const WEAPON = {
 };
 
 const a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3(), e = new Vector3(), f = new Vector3(), qi = new Quaternion();
+// How far a point is from a ground target: from its walls where it has any, otherwise from the middle of it.
+const gap = (g, x, y, z) => g.box ? Math.hypot(Math.max(0, Math.abs(x - g.pos.x) - g.box[0]), Math.max(0, y - g.base - g.box[1]), Math.max(0, Math.abs(z - g.pos.z) - g.box[2])) : Math.max(0, Math.hypot(x - g.pos.x, y - g.pos.y, z - g.pos.z) - g.r);
 const rnd = (s = 1) => (Math.random() * 2 - 1) * s, ZERO = new Vector3();
 
 // Where to point so that rounds fired now meet the target: bullets keep the shooter's velocity and drop with gravity.
@@ -47,7 +49,7 @@ export class Battle {
   }
   addGround(kind, team, x, z, opts = {}) {
     const g = { kind, team, ...GROUND[kind], pos: new Vector3(x, 0, z), alive: true, t: Math.random() * 3, burst: 0, heading: 0, ...opts };
-    g.maxHp = g.hp; g.pos.y = Math.max(0, terrainHeight(x, z)) + (kind === 'ship' ? 5 : 2);
+    g.maxHp = g.hp; g.base = Math.max(0, terrainHeight(x, z)); g.pos.y = g.base + (g.parent ? 12 : g.box ? g.box[1] * 0.4 : 2);
     this.ground.push(g); return g;
   }
   enemiesOf(team) { return this.aircraft.filter(x => x.alive && x.team !== team); }
@@ -57,13 +59,19 @@ export class Battle {
     for (const ac of this.aircraft) {
       if (ac.alive) { this.pilot(ac, dt); this.weapons(ac, dt); }
       const was = ac.alive; ac.step(dt, this.env);
+      if (this.solid && !ac.crashed && !ac.remote) this.solid.touch(ac, dt);                                // buildings, trees, masts, ships, vehicles (solid.js)
       if (was && !ac.alive) this.killed(ac, null, ac.crashWhy || 'crashed');
-      if (!ac.alive && ac.crashed && !ac.wreckDone) { ac.wreckDone = true; this.events.push({ type: 'explosion', pos: ac.pos.clone(), size: 26, water: ac.crashed === 'water', ground: ac.crashed !== 'water' }); }
+      if (!ac.alive && ac.crashed && !ac.wreckDone) { ac.wreckDone = true; this.events.push({ type: 'explosion', wreck: ac, pos: ac.pos.clone(), size: 26 * Math.sqrt(ac.spec.scale || 1), water: ac.crashed === 'water', ground: ac.crashed !== 'water' && ac.pos.y - Math.max(0, terrainHeight(ac.pos.x, ac.pos.z)) < 9 }); }
     }
+    this.midair(dt);
     this.stepBullets(dt); this.stepMissiles(dt); this.stepGround(dt);
     for (let i = this.flares.length - 1; i >= 0; i--) { const fl = this.flares[i]; fl.life -= dt; fl.age += dt; fl.vel.y -= 6 * dt; fl.vel.multiplyScalar(1 - 1.5 * dt); fl.pos.addScaledVector(fl.vel, dt); if (fl.life <= 0) this.flares.splice(i, 1); }
   }
 
+  // Two aircraft in the same place destroy each other. Pilots of one side who are not the player keep clear of each other by themselves.
+  midair(dt) { const A = this.aircraft; for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) { const p = A[i], q = A[j]; if (!p.alive || !q.alive || (p.remote && q.remote) || (p.team === q.team && !p.player && !q.player)) continue;
+    a.copy(q.pos).sub(p.pos); if (a.lengthSq() > 4e4) continue; b.copy(q.vel).sub(p.vel); const t = clamp(-a.dot(b) / Math.max(b.lengthSq(), 1), -dt, 0), R = (p.spec.radius + q.spec.radius) * 0.42; if (a.addScaledVector(b, t).lengthSq() > R * R) continue;
+    for (const x of [p, q]) if (!x.remote) { x.hp = 0; x.alive = false; x.crashWhy = 'mid-air collision'; this.killed(x, null, x.crashWhy); } } }
   killed(ac, by, how) {
     this.kills[1 - ac.team]++;
     if (by) by.kills++;
@@ -139,7 +147,7 @@ export class Battle {
         }
       }
       if (!dead && P[o + 1] < 3000) {
-        for (const g of this.ground) if (g.alive && g.team !== team && (P[o] - g.pos.x) ** 2 + (P[o + 1] - g.pos.y) ** 2 + (P[o + 2] - g.pos.z) ** 2 < g.r * g.r) { dead = true; this.hurtGround(g, B.dmg[i] * 0.6, this.aircraft[B.owner[i]]); this.events.push({ type: 'spark', pos: a.set(P[o], P[o + 1], P[o + 2]).clone() }); break; }
+        for (const g of this.ground) if (g.alive && g.team !== team && Math.abs(P[o] - g.pos.x) < 90 && Math.abs(P[o + 2] - g.pos.z) < 90 && gap(g, P[o], P[o + 1], P[o + 2]) === 0) { dead = true; this.hurtGround(g, B.dmg[i] * 0.6, this.aircraft[B.owner[i]]); this.events.push({ type: 'spark', pos: a.set(P[o], P[o + 1], P[o + 2]).clone() }); break; }
         if (!dead && (i + (this.time * 60 | 0)) % 3 === 0) { const h = Math.max(0, terrainHeight(P[o], P[o + 2])); if (P[o + 1] < h) { dead = true; this.events.push({ type: 'puff', pos: a.set(P[o], h, P[o + 2]).clone(), water: h === 0 }); } }
       }
       if (dead) { const l = --this.nb, lo = l * 3; P[o] = P[lo]; P[o + 1] = P[lo + 1]; P[o + 2] = P[lo + 2]; V[o] = V[lo]; V[o + 1] = V[lo + 1]; V[o + 2] = V[lo + 2]; B.life[i] = B.life[l]; B.dmg[i] = B.dmg[l]; B.team[i] = B.team[l]; B.owner[i] = B.owner[l]; B.born[i] = B.born[l]; B.glow[i] = B.glow[l]; }
@@ -172,10 +180,10 @@ export class Battle {
       if (m.burn > 0 && !(m.wait > 0)) m.vel.addScaledVector(dir, W.accel * dt);
       const rho = airDensity(m.pos.y) / 1.225;
       m.vel.multiplyScalar(1 - (m.kind === 'bomb' ? 0.00002 : 0.00007) * speed * rho * dt); m.vel.y -= G * dt * ((m.kind === 'aam' || m.kind === 'sam') && m.target && !(m.wait > 0) ? 0.1 : m.kind === 'aam' || m.kind === 'sam' ? 0.5 : 1);   // a guided missile holds itself up (above); one that has lost its target flies on, sinking
-      m.pos.addScaledVector(m.vel, dt);
-      let hit = m.life <= 0 || m.pos.y < Math.max(0, terrainHeight(m.pos.x, m.pos.z));
+      f.copy(m.pos); m.pos.addScaledVector(m.vel, dt); const land = Math.max(0, terrainHeight(m.pos.x, m.pos.z));
+      let hit = m.life <= 0 || m.pos.y < land; if (!hit && this.solid && m.age > 0.3 && m.pos.y - land < 130) hit = this.solid.wall(f, m.pos);
       if (!hit && W.splash) { // unguided: direct hits
-        for (const g of this.ground) if (g.alive && g.team !== m.team && m.pos.distanceToSquared(g.pos) < (g.r + 3) ** 2) hit = true;
+        for (const g of this.ground) if (g.alive && g.team !== m.team && gap(g, m.pos.x, m.pos.y, m.pos.z) < 3) hit = true;
         for (const ac of this.aircraft) if (ac.alive && ac.team !== m.team && m.pos.distanceToSquared(ac.pos) < ac.spec.radius ** 2) { hit = true; this.hurt(ac, W.dmg, m.owner, m.kind); }
       }
       if (hit) { if (W.splash && m.life > 0) this.splash(m, W); this.explode(m, W.splash ? W.splash * 0.6 : 9); }
@@ -183,7 +191,7 @@ export class Battle {
   }
   explode(m, size) { m.alive = false; this.missiles.splice(this.missiles.indexOf(m), 1); this.events.push({ type: 'explosion', pos: m.pos.clone(), size, water: m.pos.y < 1.5 && terrainHeight(m.pos.x, m.pos.z) <= 0, ground: m.pos.y - terrainHeight(m.pos.x, m.pos.z) < 4 && terrainHeight(m.pos.x, m.pos.z) > 0 }); }
   splash(m, W) {
-    for (const g of this.ground) { if (!g.alive || g.team === m.team) continue; const dd = Math.max(0, m.pos.distanceTo(g.pos) - g.r); if (dd < W.splash) this.hurtGround(g, W.dmg * (1 - dd / W.splash), m.owner); }
+    for (const g of this.ground) { if (!g.alive || g.team === m.team) continue; const dd = gap(g, m.pos.x, m.pos.y, m.pos.z); if (dd < W.splash) this.hurtGround(g, W.dmg * (1 - dd / W.splash), m.owner); }
     for (const ac of this.aircraft) if (ac.alive && ac.team !== m.team && ac.pos.distanceTo(m.pos) < W.splash * 0.6) this.hurt(ac, W.dmg * 0.5, m.owner, m.kind);
   }
   hurtGround(g, n, by) {
@@ -198,7 +206,7 @@ export class Battle {
       if (!g.alive) continue;
       if (g.kind === 'truck' && g.path) { // drive back and forth along a road
         const to = g.path[g.leg || 0]; a.set(to[0] - g.pos.x, 0, to[1] - g.pos.z); const dist = a.length();
-        if (dist < 15) g.leg = ((g.leg || 0) + 1) % g.path.length; else { a.divideScalar(dist); g.pos.addScaledVector(a, 11 * dt); g.heading = Math.atan2(a.x, -a.z); g.pos.y = Math.max(0, terrainHeight(g.pos.x, g.pos.z)) + 2; }
+        if (dist < 15) g.leg = ((g.leg || 0) + 1) % g.path.length; else { a.divideScalar(dist); g.pos.addScaledVector(a, 11 * dt); g.heading = Math.atan2(a.x, -a.z); g.pos.y = (g.base = Math.max(0, terrainHeight(g.pos.x, g.pos.z))) + 2; }
       }
       if (g.kind !== 'aaa' && g.kind !== 'sam') continue;
       g.t -= dt;
@@ -235,6 +243,9 @@ export class Battle {
     const margin = 170 + speed * 0.5;
     if (ac.pos.y - floor < margin) ai.avoid = 1.2;
     if (ai.avoid > 0) { d.set(fwdv.x, 0, fwdv.z).normalize().multiplyScalar(0.75); d.y = 0.7; steer(ac, d.normalize(), 1); return; }
+    for (const o of this.aircraft) if (o !== ac && o.alive && o.team === ac.team) {                            // about to meet a friend: get out of the way
+      a.copy(o.pos).sub(ac.pos); if (a.lengthSq() > 160000) continue; b.copy(o.vel).sub(ac.vel); const v2 = b.lengthSq(), t = -a.dot(b) / Math.max(v2, 1); if (v2 < 225 || t <= 0 || t > 2.2 || a.addScaledVector(b, t).lengthSq() > 2000) continue;
+      if (a.lengthSq() < 1) a.set(0, -1, 0); d.copy(fwdv).addScaledVector(a.normalize(), -0.9); steer(ac, d.normalize(), 1); return; }
     // 2. Do not stall.
     if (ac.ias < s.vStall * 1.22) { d.copy(ac.vel).normalize(); d.y -= 0.25; steer(ac, d.normalize(), 0.5); return; }
 

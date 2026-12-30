@@ -3,6 +3,7 @@
 // World space: metres, +x east, +y up, -z north. Heading 0 = north.
 
 export const BRIDGE = { ax: -6500, bx: -4300, z: -7800, deck: 78 }; // spans two headlands west of the home base
+export const YARD = { x: -3420, z: -7700, r: 45 };   // a house on the bridge's east headland: no trees or tall grass here
 export const LANDS = [ // cx, cz, radius, shore, relief: soft discs roughened by noise; shore = how far inland the mountains start (small = cliffs from the sea); relief scales mountain height
   [0, 9000, 15000, 0.14, 1],      // home island, with a coastal plain
   [4000, -42000, 11000, 0.03, 1], // enemy island: fjords and sea cliffs
@@ -21,7 +22,11 @@ export const LAMP = 4.6;   // the street lamps hang this far east of the middle 
 // What each block is: 0 the middle of town, 1 houses and gardens, 2 workshops (the airfield side), 3 a park, 4 the church and its green. The terrain paints the ground of a block by the same list.
 export function district(c, r) { if (c === 4 && r === 9) return 4; if ((c === 6 && r === 10) || (c === 8 && r === 4) || (c === 3 && r === 15)) return 3; if (c < 2) return 2; return ((c - 5) / 3.4) ** 2 + ((r - 9.5) / 4.6) ** 2 < 1 ? 0 : 1; }
 export const ENEMY_BASE = { x: 4000, z: -33500, elev: 22, halfLen: 1100 };
-export const CARRIER = { x: 7000, z: -15000, deck: 20, halfLen: 150, halfW: 34 }; // anchored, bow to the north
+export const CARRIER = { x: 7000, z: -15000, deck: 20, halfLen: 167, halfW: 42, cat: [18.6, -61, -0.072], wires: [118, 106, 94, 82],   // anchored, bow to the north. cat: where an aircraft waits on the starboard bow catapult, and its heading
+  // the flight deck's edges, [south of the middle, east of it] from bow to stern; the landing strip runs nine degrees to port of the ship
+  star: [[-166, 16.8], [-87, 24], [-66, 41.3], [152.4, 41.3], [152.5, 27.2], [163.6, 27.2], [167.5, 0.9]], port: [[-166, -8.2], [-88.3, -14.3], [-55.8, -38.9], [-30.8, -38.9], [-10.3, -33], [63, -33], [67.6, -35.7], [85.9, -35.7], [90.2, -33.5], [133.5, -33.5], [139, -29], [139.2, -13.6], [166, -11.5], [167.5, 0.9]],
+  strip: z => 8.8 - (166 - z) * 0.155 };   // the middle of the landing strip at a station z
+export const edge = (T, z) => { for (let i = 1; i < T.length; i++) if (z <= T[i][0]) { const [a, b] = [T[i - 1], T[i]]; return a[1] + (b[1] - a[1]) * (z - a[0]) / (b[0] - a[0]); } return T[T.length - 1][1]; };
 
 const imul = Math.imul;
 function hash(ix, iz) {
@@ -98,10 +103,10 @@ export function terrainHeight(x, z) {
   return RELIEF.data ? h + carve(x, z) : h;
 }
 
-// What an aircraft's wheels or belly would meet at (x, z): height and kind.
-export function surface(x, z) {
+// What an aircraft's wheels or belly would meet at (x, z): height and kind. y is where the aircraft is: beside the hull, under the deck's edge, it is the sea.
+export function surface(x, z, y = Infinity) {
   const C = CARRIER;
-  if (Math.abs(x - C.x) < C.halfW && Math.abs(z - C.z) < C.halfLen) return { h: C.deck, kind: 'deck' };
+  if (y > C.deck - 4 && Math.abs(x - C.x) < C.halfW && Math.abs(z - C.z) < C.halfLen && x - C.x < edge(C.star, z - C.z) && x - C.x > edge(C.port, z - C.z)) return { h: C.deck, kind: 'deck' };
   for (const B of [HOME, ENEMY_BASE]) {
     if (Math.abs(x - B.x) < 30 && Math.abs(z - B.z) < B.halfLen) return { h: B.elev, kind: 'runway' };
     if (x - B.x > 30 && x - B.x < 420 && Math.abs(z - B.z) < 700) return { h: B.elev, kind: 'runway' }; // taxiway and apron

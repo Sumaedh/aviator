@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { AIR, AIR_GLSL } from './gfx.js';
 import { late } from './post.js';
-import { HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, LAMP, terrainHeight } from './terrain.js';
+import { HOME, ENEMY_BASE, CARRIER, edge, BRIDGE, TOWN, LAMP, terrainHeight } from './terrain.js';
 
 const BOX = 46, DROPS = 9000, NAV = 32;
 export function createWeather(scene) {
@@ -27,7 +27,8 @@ export function createWeather(scene) {
     for (const s of [-1, 1]) { for (let x = -24; x <= 24; x += 6) { lamp(B.x + x, y + 0.4, B.z + s * (L + 2), 0.1, 1, 0.35, 0.8); lamp(B.x + x, y + 0.4, B.z + s * (L - 3), 1, 0.08, 0.04, 0.5); } for (let k = 1; k <= 7; k++) for (let x = -6; x <= 6; x += 4) { const z = B.z + s * (L + 45 * k); lamp(B.x + x, Math.max(0, terrainHeight(B.x + x, z)) + 1.5, z, 1, 0.92, 0.75, 1); } }
     for (let z = -690; z <= 690; z += 30) lamp(B.x + 58, y + 0.35, B.z + z, 0.08, 0.22, 1, 0.5);                                                               // taxiway: blue
     for (let z = -655; z <= 695; z += 150) lamp(B.x + 261, y + 21.5, B.z + z, 1, 0.9, 0.72, 3.4); for (let i = 0; i < 5; i++) for (const z of [-23, 0, 23]) lamp(B.x + 312, y + 10.6, B.z - 430 + i * 150 + z, 1, 0.8, 0.5, 1.4); lamp(B.x + 280, y + 50, B.z + 262, 1, 0.07, 0.03, 2, 1); lamp(B.x + 395, y + 21.2, B.z + 655, 1, 0.07, 0.03, 2, 1.3); }
-  { const K = CARRIER, y = K.deck + 0.5; for (let z = -148; z <= 148; z += 14.8) { lamp(K.x - (z > 60 ? 34 - (z - 60) * 0.22 : 33), y, K.z - z, 1, 0.75, 0.4, 0.55); lamp(K.x + (z > 70 ? 34 - (z - 70) * 0.15 : 33), y, K.z - z, 1, 0.75, 0.4, 0.55); } for (let z = -140; z < 60; z += 12) lamp(K.x - 9, y - 0.3, K.z - z, 1, 1, 1, 0.45); lamp(K.x + 21, K.deck + 24, K.z - 20, 1, 0.8, 0.58, 3); lamp(K.x + 26, K.deck + 34, K.z - 24, 1, 0.07, 0.03, 2, 1); }
+  { const K = CARRIER, y = K.deck + 0.3, on = (x, z, h, ...c) => lamp(K.x + x, y + h, K.z + z, ...c), warm = [1, 0.75, 0.4, 0.55], white = [1, 1, 1, 0.45]; for (let z = -160; z <= 160; z += 14.5) { on(edge(K.star, z) - 0.4, z, 0, ...warm); on(edge(K.port, z) + 0.4, z, 0, ...warm); }
+    for (let z = 158; z > -76; z -= 12) { on(K.strip(z), z, 0, ...white); if (z < 150) for (const s of [-1, 1]) on(K.strip(z) + 12.6 * s, z, 0, ...white); } on(20.5, 86, 20, 1, 0.8, 0.58, 3); on(23.2, 97, 20, 1, 0.8, 0.58, 3); on(30.5, 93, 44, 1, 0.07, 0.03, 2, 1); }
   for (let x = BRIDGE.ax - 100; x <= BRIDGE.bx + 100; x += 50) for (const z of [-12, 12]) lamp(x, BRIDGE.deck + 7, BRIDGE.z + z, 1, 0.68, 0.32, 1.5); for (const x of [BRIDGE.ax + 330, BRIDGE.bx - 330]) for (const z of [-15, 15]) lamp(x, 218, BRIDGE.z + z, 1, 0.07, 0.03, 3, 1.1);
   for (let c = 0; c <= TOWN.nx; c++) for (let r = 0; r <= TOWN.nz * 2; r++) { const x = TOWN.x + c * TOWN.px + LAMP - 1.3, z = TOWN.z + r * TOWN.pz / 2, y = terrainHeight(x, z); if (y > 2.5) lamp(x, y + 7, z, 1, 0.66, 0.3, 1.1); }
   const fixed = S.length / 2; for (let i = 0; i < NAV; i++) { lamp(0, -900, 0, 1, 0.05, 0.03, 0.26); lamp(0, -900, 0, 0.05, 1, 0.3, 0.26); lamp(0, -900, 0, 1, 1, 1, 0.45, 1.6 + i * 0.07); }
@@ -35,7 +36,7 @@ export function createWeather(scene) {
   const lamps = new THREE.Points(lg, new THREE.ShaderMaterial({ uniforms: { ...AIR, uPx: px }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,   // adds light, leaves the picture's alpha to the sky (see post.js)
     vertexShader: `attribute vec3 aCol; attribute vec2 aLamp; uniform float uPx, uTime, uHazeK, uLamps; varying vec3 vC;
       void main() { vec4 mv = viewMatrix * vec4(position, 1.0); float d = max(-mv.z, 1.0), s = aLamp.x * 2.6 / (d * uPx), on = aLamp.y > 0.0 ? smoothstep(0.75, 0.8, fract(uTime * aLamp.y * 0.7)) * smoothstep(1.0, 0.9, fract(uTime * aLamp.y * 0.7)) : 1.0;
-        gl_PointSize = clamp(s, 3.0, 120.0); vC = aCol * on * uLamps * exp(-uHazeK * d * 1.6) * mix(1.0, 0.35, smoothstep(2000.0, 15000.0, d)) * min(1.0, 0.45 + s * 0.2); gl_Position = projectionMatrix * mv; }`,
+        gl_PointSize = clamp(s, 3.0, 120.0); vC = aCol * on * uLamps * exp(-uHazeK * d * 1.6) * mix(1.0, 0.03, smoothstep(2500.0, 14000.0, d)) * min(1.0, 0.45 + s * 0.2); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec3 vC; void main() { vec2 p = gl_PointCoord * 2.0 - 1.0; float r = dot(p, p); if (r > 1.0) discard; float g = 1.0 - r; gl_FragColor = vec4(vC * (g * g * g * 0.5 + 3.5 * smoothstep(0.12, 0.0, r)), 0.0); }` }));
   lamps.frustumCulled = false; lamps.renderOrder = 11; lamps.visible = false; scene.add(late(lamps));
   const v = new THREE.Vector3();
