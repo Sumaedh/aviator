@@ -16,7 +16,10 @@ export const FLATS = [ // cx, cz, halfX, halfZ, elevation, margin: ground levell
   [4000, -33500, 800, 1700, 22, 1400]  // enemy base
 ];
 export const HOME = { x: 0, z: -3200, elev: 18, halfLen: 1250 };            // runway along z, centred here
-export const TOWN = { x: HOME.x + 1232, z: HOME.z + 476, nx: 11, nz: 20, px: 62, pz: 72 }; // the harbour town beside the home base: a grid of streets, one building to a block
+export const TOWN = { x: HOME.x + 1232, z: HOME.z + 476, nx: 11, nz: 20, px: 62, pz: 72 }; // the harbour town beside the home base: a grid of streets, 8 m wide, one block to a square
+export const LAMP = 4.6;   // the street lamps hang this far east of the middle of the road
+// What each block is: 0 the middle of town, 1 houses and gardens, 2 workshops (the airfield side), 3 a park, 4 the church and its green. The terrain paints the ground of a block by the same list.
+export function district(c, r) { if (c === 4 && r === 9) return 4; if ((c === 6 && r === 10) || (c === 8 && r === 4) || (c === 3 && r === 15)) return 3; if (c < 2) return 2; return ((c - 5) / 3.4) ** 2 + ((r - 9.5) / 4.6) ** 2 < 1 ? 0 : 1; }
 export const ENEMY_BASE = { x: 4000, z: -33500, elev: 22, halfLen: 1100 };
 export const CARRIER = { x: 7000, z: -15000, deck: 20, halfLen: 150, halfW: 34 }; // anchored, bow to the north
 

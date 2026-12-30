@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { AIR, AIR_GLSL } from './gfx.js';
 import { late } from './post.js';
-import { HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, terrainHeight } from './terrain.js';
+import { HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, LAMP, terrainHeight } from './terrain.js';
 
 const BOX = 46, DROPS = 9000, NAV = 32;
 export function createWeather(scene) {
@@ -29,7 +29,7 @@ export function createWeather(scene) {
     for (let z = -650; z <= 650; z += 130) lamp(B.x + 261, y + 21.5, B.z + z, 1, 0.9, 0.72, 3.4); for (let i = 0; i < 5; i++) for (const z of [-23, 0, 23]) lamp(B.x + 312, y + 10.6, B.z - 430 + i * 150 + z, 1, 0.8, 0.5, 1.4); lamp(B.x + 215, y + 40, B.z + 250, 1, 0.07, 0.03, 2, 1); lamp(B.x + 395, y + 32, B.z + 655, 1, 0.07, 0.03, 2, 1.3); }
   { const K = CARRIER, y = K.deck + 0.5; for (let z = -148; z <= 148; z += 14.8) { lamp(K.x - (z > 60 ? 34 - (z - 60) * 0.22 : 33), y, K.z - z, 1, 0.75, 0.4, 0.55); lamp(K.x + (z > 70 ? 34 - (z - 70) * 0.15 : 33), y, K.z - z, 1, 0.75, 0.4, 0.55); } for (let z = -140; z < 60; z += 12) lamp(K.x - 9, y - 0.3, K.z - z, 1, 1, 1, 0.45); lamp(K.x + 21, K.deck + 24, K.z - 20, 1, 0.8, 0.58, 3); lamp(K.x + 26, K.deck + 34, K.z - 24, 1, 0.07, 0.03, 2, 1); }
   for (let x = BRIDGE.ax - 100; x <= BRIDGE.bx + 100; x += 50) for (const z of [-12, 12]) lamp(x, BRIDGE.deck + 7, BRIDGE.z + z, 1, 0.68, 0.32, 1.5); for (const x of [BRIDGE.ax + 330, BRIDGE.bx - 330]) for (const z of [-15, 15]) lamp(x, 218, BRIDGE.z + z, 1, 0.07, 0.03, 3, 1.1);
-  for (let c = 0; c <= TOWN.nx; c++) for (let r = 0; r <= TOWN.nz * 2; r++) { const x = TOWN.x + c * TOWN.px, z = TOWN.z + r * TOWN.pz / 2, y = terrainHeight(x, z); if (y > 2.5) lamp(x, y + 7, z, 1, 0.66, 0.3, 1.1); }
+  for (let c = 0; c <= TOWN.nx; c++) for (let r = 0; r <= TOWN.nz * 2; r++) { const x = TOWN.x + c * TOWN.px + LAMP - 1.3, z = TOWN.z + r * TOWN.pz / 2, y = terrainHeight(x, z); if (y > 2.5) lamp(x, y + 7, z, 1, 0.66, 0.3, 1.1); }
   const fixed = S.length / 2; for (let i = 0; i < NAV; i++) { lamp(0, -900, 0, 1, 0.05, 0.03, 0.26); lamp(0, -900, 0, 0.05, 1, 0.3, 0.26); lamp(0, -900, 0, 1, 1, 1, 0.45, 1.6 + i * 0.07); }
   const lg = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array(P), 3); pos.setUsage(THREE.DynamicDrawUsage); lg.setAttribute('position', pos); lg.setAttribute('aCol', new THREE.Float32BufferAttribute(C, 3)); lg.setAttribute('aLamp', new THREE.Float32BufferAttribute(S, 2));
   const lamps = new THREE.Points(lg, new THREE.ShaderMaterial({ uniforms: { ...AIR, uPx: px }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,   // adds light, leaves the picture's alpha to the sky (see post.js)
