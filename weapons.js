@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { air } from './gfx.js';
 
-// k: which finish a part has. 0 paint, 1 bare metal, 2 glass. The merged weapon keeps one draw group per finish.
-const tint = (g, hex, k = 0) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); const o = g.index ? g.toNonIndexed() : g; o.userData.k = k; return o; };
+// k: which finish a part has. 0 paint, 1 bare metal, 2 glass. It travels in the texture coordinate, which nothing else here uses, so a whole weapon is one draw.
+const tint = (g, hex, k = 0) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2).fill(k), 2)); const o = g.index ? g.toNonIndexed() : g; o.userData.k = k; return o; };
 // a body of revolution from [radius, station] pairs along the weapon's axis
 const turn = (pts, hex, seg = 14, k = 0) => tint(new THREE.LatheGeometry(pts.map(([r, a]) => new THREE.Vector2(r, a)), seg).rotateX(Math.PI / 2), hex, k);
 // n fins from [station, radius] corners, set evenly round the body, with chamfered edges; `at` turns the set (45 degrees = an X when seen from behind)
@@ -40,20 +40,20 @@ const SHAPES = {
     ...fins([[0.3, 0.1], [0.45, 0.2], [0.75, 0.2], [0.75, 0.05]], 4, OLIVE, 0, 0.01), turn([[0.2, 0.55], [0.2, 0.75]], OLIVE, 4).rotateZ(Q), lug(0.18, -0.12), lug(0.18, 0.12)],
 };
 const made = {};
-export const weaponGeo = name => made[name] ??= (() => { const parts = SHAPES[name]().map(g => { g.deleteAttribute('uv'); return g; }).sort((a, b) => a.userData.k - b.userData.k), g = mergeGeometries(parts); let start = 0;
-  for (const k of [0, 1, 2]) { const n = parts.reduce((s, p) => s + (p.userData.k === k ? p.attributes.position.count : 0), 0); if (n) g.addGroup(start, n, k); start += n; } return g; })();
-let mats;
-export const weaponMats = () => mats ??= [{ roughness: 0.58, metalness: 0 }, { roughness: 0.34, metalness: 0.85 }, { roughness: 0.06, metalness: 0 }].map(o => air(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, ...o })));   // paint, bare metal, glass
-export const weaponMat = () => weaponMats()[0];
+export const weaponGeo = name => made[name] ??= mergeGeometries(SHAPES[name]());
+let mat;
+export const weaponMat = () => mat ??= air(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), sh => { const put = (s, a, b) => s.replace(a, a + b);   // paint, bare metal, glass
+  sh.vertexShader = put(put(sh.vertexShader, '#include <common>', '\nvarying float vFin;'), '#include <begin_vertex>', '\nvFin = uv.x;');
+  sh.fragmentShader = put(sh.fragmentShader, '#include <common>', '\nvarying float vFin;').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= vFin < 0.5 ? 0.58 : vFin < 1.5 ? 0.34 : 0.06;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFin > 0.5 && vFin < 1.5 ? 0.85 : 0.0;'); }, 'weapon');
 // which shape a kind of store takes on a jet or a propeller aircraft, how far under the wing its axis hangs, and its radius
 export const STORE_SHAPE = (kind, jet) => kind === 'aam' ? 'aam' : kind === 'bomb' ? (jet ? 'bomb' : 'bomb0') : jet ? 'pod' : 'rocket0';
 export const HANG = { aam: 0.2, bomb: 0.26, bomb0: 0.25, pod: 0.3, rocket0: 0.13 };
-// the fixed hardware a store hangs from: pylon and launch rail, ejector rack, or two stubs. Top face at y = 0 (the wing's underside).
+// the fixed hardware a store hangs from, as a shape: pylon and launch rail, ejector rack, or two stubs. Top face at y = 0 (the wing's underside).
 export function hardware(shape, tip) {
   const parts = shape === 'aam' ? [box(0.085, 0.07, 2.15, 0, -0.1, 0.05, STEEL), ...(tip ? [] : [tint(new THREE.ExtrudeGeometry(new THREE.Shape([[-0.8, 0.02], [0.55, 0.02], [0.45, -0.07], [-0.55, -0.07]].map(p => new THREE.Vector2(...p))), { depth: 0.06, bevelEnabled: false }).translate(0, 0, -0.03).rotateY(-Math.PI / 2), GREY)])]
     : shape === 'rocket0' ? [box(0.03, 0.08, 0.05, 0, -0.03, -0.3, STEEL), box(0.03, 0.08, 0.05, 0, -0.03, 0.4, STEEL)]
     : [tint(new THREE.ExtrudeGeometry(new THREE.Shape([[-0.85, 0.02], [0.6, 0.02], [0.5, -0.1], [-0.6, -0.1]].map(p => new THREE.Vector2(...p))), { depth: 0.07, bevelEnabled: false }).translate(0, 0, -0.035).rotateY(-Math.PI / 2), GREY)];
-  const m = new THREE.Mesh(mergeGeometries(parts.map(g => { g.deleteAttribute('uv'); return g; })), weaponMat()); m.castShadow = true; return m;
+  return mergeGeometries(parts);
 }
 
 // Smoke trails as ribbons: each trail is a strip of points laid down every few metres, widened toward the camera in the vertex shader, fading with age.

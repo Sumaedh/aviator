@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { createStage, loadRelief } from './gfx.js';
 import { createWorld, buildGroundUnit, burnOut, loadGround } from './world.js';
-import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress } from './models.js';
+import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail } from './models.js';
 import { portrait, loadPilot, look, cast, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
 import { createHud } from './hud.js';
@@ -28,7 +28,7 @@ const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringi
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
 stage.onPace = (k, s, l) => { try { localStorage.setItem('aviator.pace', JSON.stringify([k, s, l])); } catch { } };   // what Auto has settled on for this computer, so the next visit starts there instead of stuttering its way down again
 if (!TEST) try { stage.quality = 1; const [k, s, l] = JSON.parse(localStorage.getItem('aviator.pace')); if ([0, 1, 2].includes(k) && s >= 0.5 && s <= 1.2) { stage.quality = k; stage.scale = s; stage.lite = !!l; } } catch { }   // a first visit starts in the middle and works its way up
-function applySettings() { if (params.has('quality')) { const q = +params.get('quality'); stage.quality = Math.max(0, q); stage.lite = q < 0; stage.lockQuality = true; } else if (save.quality === 'auto') stage.lockQuality = false; else { stage.quality = { performance: 0, low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; stage.lite = save.quality === 'performance'; } audio.volume(save.volume / 12); audio.mute(!!save.mute); $('fps').hidden = !save.fps; $('hud').style.opacity = save.hudA ?? 1; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
+function applySettings() { if (params.has('quality')) { const q = +params.get('quality'); stage.quality = Math.max(0, q); stage.lite = q < 0; stage.lockQuality = true; } else if (save.quality === 'auto') { if (stage.lockQuality) stage.lite = false; stage.lockQuality = false; } else { stage.quality = { performance: 0, low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; stage.lite = save.quality === 'performance'; } audio.volume(save.volume / 12); audio.mute(!!save.mute); $('fps').hidden = !save.fps; $('hud').style.opacity = save.hudA ?? 1; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
 
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
@@ -64,7 +64,7 @@ function face(shot = 'bust', turn = shot === 'full' ? -0.5 : -0.3) { if (!pilotO
   if (!faces.has(k)) { if (faces.size > 48) faces.clear(); try { faces.set(k, portrait(stage.renderer, scene.environment, save.pilot, save.name, shot, turn)); } catch { return ''; } } return faces.get(k); }
 loadPilot().then(ok => { pilotOK = ok; if (ok && mode === 'menu') { record(); if (ui.tab === 'hangar') drawMenu(); } });
 const LINE = [[150, 395, 4.71], [150, 441, 4.71], [150, 487, 4.71], [296, 20, 4.5], [296, 170, 4.9], [296, -130, 4.71]];   // the flight line at home: [east, south, heading] of each parked aircraft, in front of the shelters and the hangars
-function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player, ac === player ? tag() : ac.remote && ac.name ? { name: ac.name } : null); objects.add(group); crafts.push({ ac, group }); }
+function addCraft(ac) { detail.lite = stage.lite; const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player, ac === player ? tag() : ac.remote && ac.name ? { name: ac.name } : null); objects.add(group); crafts.push({ ac, group }); }
 function flightLine() { objects.remove(...parked); parked.length = 0; LINE.forEach(([x, z, h], i) => { const key = (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin'])[i % 2], ac = new Aircraft(SPECS[key], 0).park(HOME.x + x, HOME.elev, HOME.z + z, h), g = buildParked(key, ac);   // shortcut: scenery only, cannot be hit or flown; make them battle ground units when a mission needs to strafe a flight line
   g.position.copy(ac.pos); g.quaternion.copy(ac.quat); objects.add(g); parked.push(g); }); }
 function populate() {

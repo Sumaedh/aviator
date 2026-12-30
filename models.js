@@ -6,7 +6,7 @@ import { SPECS } from './sim.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { weaponGeo, weaponMats, hardware, STORE_SHAPE, HANG } from './weapons.js';
+import { weaponGeo, weaponMat, hardware, STORE_SHAPE, HANG } from './weapons.js';
 
 // A skin stretched over cross-sections. Each station: z, width, height, y offset, e (2 = ellipse, higher = boxier).
 export function loft(stations, seg = 24, hole) { // hole = [z0, z1]: leave the top open between those stations, for a cockpit
@@ -276,7 +276,7 @@ function gradients() {
   puffTex = new THREE.CanvasTexture(e);
 }
 const mesh = (g, m, shadow = true) => { const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = shadow; return o; };
-const store = (kind, jet) => { const o = mesh(weaponGeo(STORE_SHAPE(kind, jet)), weaponMats()); o.userData.shape = STORE_SHAPE(kind, jet); return o; }; // what hangs under the wings (weapons.js)
+const store = (kind, jet) => { const o = mesh(weaponGeo(STORE_SHAPE(kind, jet)), weaponMat()); o.userData.shape = STORE_SHAPE(kind, jet); return o; }; // what hangs under the wings (weapons.js)
 // ---------------------------------------------------------------- modelled airframes
 // The four fighters are sculpted models (assets/<name>.glb, made with PicoBerry's Tripo text-to-3D, licence CC BY 4.0), drawn in place of the code-built
 // airframe once they have loaded. Each file holds the mesh twice: 'hi' for the aircraft you fly and 'lo', a fifth of the triangles, for everyone else.
@@ -304,18 +304,22 @@ function paint(key, team, scheme, src) { // one material per look: the model's o
   else if (team) m.color.setRGB(...(jet ? [0.6, 0.5, 0.47] : [0.95, 0.78, 0.6]));
   m.side = SKIN[key].open ? THREE.DoubleSide : THREE.FrontSide; paints.set(id, m); return m;
 }
+export const detail = { lite: false };   // Performance mode: your own aircraft uses the shape the others have (33,000 triangles in place of 166,000), from the next flight on
+const petalAt = new THREE.Matrix4(), petalTilt = new THREE.Matrix4();
 const clad = (P, m, scheme) => m.traverse(o => { if (o.isMesh && !o.userData.mark) o.material = paint(P.key, P.team, scheme, o.userData.src ||= o.material); });
 function applySkin(g) { const P = g.userData, S = SKIN[P.key], K = skins[P.key]; if (!S || !K || P.skin) return;
-  const m = (P.own ? K.hi : K.lo).clone(); clad(P, m, P.scheme); m.position.y += S.y; m.traverse(o => { o.castShadow = o.receiveShadow = !!o.isMesh; o.layers.mask = g.layers.mask; }); g.add(m);
+  P.hi = P.own && !detail.lite; const m = (P.hi ? K.hi : K.lo).clone(), rack = []; clad(P, m, P.scheme); m.position.y += S.y; m.traverse(o => { o.castShadow = o.receiveShadow = !!o.isMesh; o.layers.mask = g.layers.mask; }); g.add(m);
   P.skin = m; letter(g); m.visible = !P.inPit; P.frame.visible = !!P.inPit; if (P.spinner) P.spinner.visible = false; if (P.hub && S.prop) P.hub.position.z = S.prop;
   P.burners.forEach((b, i) => { const [x, y, z, r] = S.nozzles[i]; b.position.x = x; b.position.y = y; b.userData.z = z + r * 0.93; b.userData.len = r * 13; b.userData.wide = r * 3.6; const gl = P.glows[i];
-    const ring = new THREE.Group(), N = 14, len = r * 0.9; ring.position.set(x, y, z); ring.layers.mask = g.layers.mask; g.add(ring); (P.fine ||= []).push(ring);                // a variable nozzle on the end of the model's pipe: petals hinged at the front that close for dry thrust and open for reheat
-    for (let k = 0; k < N; k++) { const at = new THREE.Group(), h = new THREE.Group(), a = k / N * Math.PI * 2, m = new THREE.Mesh(new THREE.BoxGeometry(0.025, Math.PI * 2 * r / N * 1.12, len), P.pipes[1].material);
-      at.position.set(Math.cos(a) * r, Math.sin(a) * r, 0); at.rotation.z = a; m.position.z = len / 2; m.castShadow = true; h.add(m); at.add(h); ring.add(at); (P.petals ||= []).push(h); } g.add(gl); gl.position.set(x, y, z + (S.bore ?? 0.02)); gl.scale.setScalar(r * (S.throat ?? 0.8)); gl.layers.mask = g.layers.mask; });   // the flame and the view up the pipe move to the model's own nozzles
+    const N = 14, len = r * 0.9, ring = new THREE.InstancedMesh(new THREE.BoxGeometry(0.025, Math.PI * 2 * r / N * 1.12, len).translate(0, 0, len / 2), P.pipes[1].material, N); ring.position.set(x, y, z); ring.userData.r = r; (P.petals ||= []).push(ring); lay(ring, 0); ring.layers.mask = g.layers.mask; g.add(ring); (P.fine ||= []).push(ring);                // a variable nozzle on the end of the model's pipe: petals hinged at the front that close for dry thrust and open for reheat
+    g.add(gl); gl.position.set(x, y, z + (S.bore ?? 0.02)); gl.scale.setScalar(r * (S.throat ?? 0.8)); gl.layers.mask = g.layers.mask; });   // the flame and the view up the pipe move to the model's own nozzles
   P.tips[0].set(-S.tip[0], S.tip[1], S.tip[2]); P.tips[1].set(S.tip[0], S.tip[1], S.tip[2]);
   for (const kind of ['aam', 'bomb', 'rocket']) { let k = 0; for (const [x, y, z] of S.st[kind]) for (const side of x === 0 ? [1] : [1, -1]) { const w = P.stores[kind][k++]; if (!w) break; // weapons move to the model's own wing, each on its pylon, rail or stubs
-    const tip = kind === 'aam' && x === S.st.aam[0][0] && x > S.tip[0] - 0.4, h = hardware(w.userData.shape, tip); h.position.set(x * side, y + S.y, z); h.layers.mask = g.layers.mask; g.add(h); (P.fine ||= []).push(h); w.position.set(x * side, y + S.y - HANG[w.userData.shape], z); } }
+    const tip = kind === 'aam' && x === S.st.aam[0][0] && x > S.tip[0] - 0.4; rack.push(hardware(w.userData.shape, tip).translate(x * side, y + S.y, z)); w.castShadow = P.own; w.position.set(x * side, y + S.y - HANG[w.userData.shape], z); } }
+  if (rack.length) { const h = mesh(mergeGeometries(rack), weaponMat()); h.castShadow = P.own; h.layers.mask = g.layers.mask; g.add(h); (P.fine ||= []).push(h); }   // all the pylons are one draw; only your own aircraft's stores throw shadows, the rest are too small to see
 }
+function lay(ring, tilt) { const r = ring.userData.r; if (Math.abs((ring.userData.tilt ?? 9) - tilt) < 0.002) return; ring.userData.tilt = tilt;   // hinge each petal about the pipe's rim
+  petalTilt.makeRotationY(tilt).setPosition(r, 0, 0); for (let k = 0; k < ring.count; k++) ring.setMatrixAt(k, petalAt.makeRotationZ(k / ring.count * Math.PI * 2).multiply(petalTilt)); ring.instanceMatrix.needsUpdate = true; }
 // Lettering on the model (the pilot's callsign under the canopy; the fin numbers are part of the painted skins): a ribbon laid on the skin by casting rays at it from the side, so it follows the curve of the fuselage or the lean of a fin.
 const caster = new THREE.Raycaster(), strips = new Map(), inks = new Map(); caster.layers.enableAll();
 function strip(g, m, id, side, [y, z, len, h]) { // one ribbon per aircraft type, place and side, in the model's own coordinates; null where a ray found no skin
@@ -331,7 +335,7 @@ function ink(text, color, w, h, font) { const id = [text, color, w].join(); if (
 function letter(g) { const P = g.userData, S = SKIN[P.key], m = P.skin; if (!m) return; for (const d of P.marks || []) m.remove(d); P.marks = []; if (!P.tag || typeof document === 'undefined') return;
   const jet = !DESIGN[P.key].prop, top = new THREE.Color(SCHEMES[P.scheme]?.top || PAINT[jet ? 'jet0' : 'prop0'].top).convertLinearToSRGB(), col = top.r * 0.3 + top.g * 0.59 + top.b * 0.11 > 0.42 ? '#16191d' : '#d9dbd4';   // dark letters on light paint, light on dark
   const text = (P.tag.name || '').toUpperCase(); if (text && S.name) for (const side of [1, -1]) {
-    const geo = strip(g, m, [P.key, P.own ? 1 : 0, side].join(), side, S.name); if (!geo) continue; const d = new THREE.Mesh(geo, ink(text, col, 512, 64, '700 44px "B612 Mono", "Courier New", monospace')); d.layers.mask = m.layers.mask; d.renderOrder = 2; d.userData.mark = true; m.add(d); P.marks.push(d); }
+    const geo = strip(g, m, [P.key, P.hi ? 1 : 0, side].join(), side, S.name); if (!geo) continue; const d = new THREE.Mesh(geo, ink(text, col, 512, 64, '700 44px "B612 Mono", "Courier New", monospace')); d.layers.mask = m.layers.mask; d.renderOrder = 2; d.userData.mark = true; m.add(d); P.marks.push(d); }
 }
 export const retag = (g, tag) => { g.userData.tag = tag; letter(g); };   // new lettering on an aircraft already built
 export const dress = suit => { SUIT = suit; PIT?.suit.color.set(suit); };   // the flight suit seen from the cockpit
@@ -382,26 +386,29 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
   }
   parts.vapor = [1, -1].map(side => { const w = D.wings[0], v = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: puffTex, transparent: true, opacity: 0, depthWrite: false, fog: false, side: THREE.DoubleSide })); // cloud that forms over the wings in a hard pull
     v.rotation.x = -Math.PI / 2; v.position.set(side * (w.at[0] + w.span * 0.42), w.at[1] + 0.3, w.at[2] + w.sections[0].chord * 0.55); v.scale.set(w.span * 0.95, w.sections[0].chord * 0.85, 1); g.add(v); return v; });
-  g.add(gear); parts.gear = gear;
+  parts.gear = weld(gear); g.add(parts.gear);
   if (pit && D.nozzles.length) { const n = D.nozzles[0], lamp = new THREE.PointLight(0xffa066, 0, 40, 2); lamp.position.set(0, n[1], n[2] + 3); g.add(lamp); parts.lamp = lamp; }   // the flame lights the tail of your own aircraft
-  const frame = new THREE.Group(), stay = new Set([gear, parts.hub, parts.lamp, ...parts.burners, ...parts.vapor, ...parts.stores.aam, ...parts.stores.bomb, ...parts.stores.rocket]); for (const c of [...g.children]) if (!stay.has(c)) frame.add(c); g.add(frame); // everything a modelled airframe replaces
+  const frame = new THREE.Group(), stay = new Set([parts.gear, parts.hub, parts.lamp, ...parts.burners, ...parts.vapor, ...parts.stores.aam, ...parts.stores.bomb, ...parts.stores.rocket]); for (const c of [...g.children]) if (!stay.has(c)) frame.add(c); g.add(frame); // everything a modelled airframe replaces
   Object.assign(parts, { frame, key, team, scheme, own: pit, tag });
   g.scale.setScalar(scale); g.userData = parts; applySkin(g);
   return g;
 }
 // A parked aircraft: the same aircraft with nothing on it moving, welded into one mesh per material (some 100 draws become about 10). Welded once per type; the rest are copies.
-const still = new Map();
-export function buildParked(key, ac) {
-  if (still.has(key)) return still.get(key).clone();
-  const g = buildAircraft(key, 0); animateAircraft(g, ac, 0); if (!g.userData.skin) return g;                            // the model has not arrived yet: the code-built one stands in, whole
+const still = new Map(), place = new THREE.Matrix4();
+function weld(g) { // everything solid and visible in g as one mesh per material
   g.updateMatrixWorld(true); const by = new Map(), out = new THREE.Group();
   g.traverseVisible(o => { if (!o.isMesh) return; const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, mats = [].concat(o.material);
     for (const part of src.groups.length && mats.length > 1 ? src.groups : [{ start: 0, count: src.attributes.position.count, materialIndex: 0 }]) { const mat = mats[part.materialIndex]; if (mat.transparent || mat.isMeshBasicMaterial) continue;
       const k = new THREE.BufferGeometry(), n = Math.min(part.count, src.attributes.position.count - part.start);
       for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) { const a = src.attributes[name], f = new Float32Array(n * size); if (!a) { if (name === 'color' && mat.vertexColors) f.fill(1); else if (name === 'color' || (name === 'uv' && !mat.map)) continue; } else for (let i = 0; i < n; i++) for (let c = 0; c < size; c++) f[i * size + c] = a.getComponent(part.start + i, c); k.setAttribute(name, new THREE.BufferAttribute(f, size)); }
-      const list = by.get(mat) || by.set(mat, []).get(mat); k.applyMatrix4(o.matrixWorld); list.push(k); } });
+      const list = by.get(mat) || by.set(mat, []).get(mat); for (let i = 0; i < (o.isInstancedMesh ? o.count : 1); i++) { place.identity(); if (o.isInstancedMesh) o.getMatrixAt(i, place); list.push((o.isInstancedMesh ? k.clone() : k).applyMatrix4(place.premultiply(o.matrixWorld))); } } });
   for (const [mat, list] of by) { const shared = ['uv', 'color'].filter(n => list.every(k => k.attributes[n])); for (const k of list) for (const n of ['uv', 'color']) if (!shared.includes(n)) k.deleteAttribute(n); out.add(mesh(mergeGeometries(list), mat)); }
-  still.set(key, out); return out.clone();
+  return out;
+}
+export function buildParked(key, ac) {
+  if (still.has(key)) return still.get(key).clone();
+  const g = buildAircraft(key, 0); animateAircraft(g, ac, 0); if (!g.userData.skin) return g;                            // the model has not arrived yet: the code-built one stands in, whole
+  const out = weld(g); still.set(key, out); return out.clone();
 }
 // Called every frame: moving parts follow the aircraft's state.
 export function animateAircraft(g, ac, dt, far = false) { // far: too distant for nozzle petals and pylons to show
@@ -411,7 +418,7 @@ export function animateAircraft(g, ac, dt, far = false) { // far: too distant fo
   const ab = ac.alive ? ac.ab : 0, thr = ac.alive ? ac.thr : 0, open = 0.88 - 0.12 * thr + 0.2 * ab;
   p.kick = Math.max(0, (p.kick || 0) - dt * 3.5); if (ab > 0.04 && !(p.abWas > 0.04)) p.kick = 1; p.abWas = ab;                 // the reheat lights with a thump: a flash that dies away in a third of a second
   for (const b of p.burners) { const u = b.userData, U = b.material.uniforms, L = u.len * (0.45 + 0.55 * ab); b.visible = ab > 0.02; U.uPow.value = ab; U.uKick.value = p.kick; b.scale.set(u.wide, u.wide, L); U.uSize.value.copy(b.scale); b.position.z = u.z + L / 2; }
-  if (p.petals) { const tilt = Math.asin(Math.max(-0.45, Math.min(0.12, (open - 0.94) / 0.9))); for (const h of p.petals) h.rotation.y = tilt; }   // exit radius = hinge radius + petal length x sin(tilt)
+  if (p.petals) { const tilt = Math.asin(Math.max(-0.45, Math.min(0.12, (open - 0.94) / 0.9))); for (const ring of p.petals) lay(ring, tilt); }   // exit radius = hinge radius + petal length x sin(tilt)
   for (const gl of p.glows) { gl.material.uniforms.uThr.value = thr; gl.material.uniforms.uAb.value = ab; }
   if (p.lamp) p.lamp.intensity = ab * (260 + 500 * p.kick);
   for (const n of p.pipes) n.scale.set(open, 1, open);                                                                       // the nozzle closes down as power comes up and opens wide in afterburner

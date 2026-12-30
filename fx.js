@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { AIR, AIR_GLSL } from './gfx.js';
 import { terrainHeight } from './terrain.js';
-import { weaponGeo, weaponMats, Trails } from './weapons.js';
+import { weaponGeo, weaponMat, Trails } from './weapons.js';
 
 // Every particle is a lumpy puff, not a disc: its edge is eaten away by noise, more as it ages, and each has its own turn.
 // Smoke is lit like a ball by the sun and the sky. Fire cools as it ages: white-hot, yellow, orange, red, gone.
@@ -52,7 +52,7 @@ export function createFx(scene, camera, renderer) {
   const uScale = { value: 1 };
   const smoke = new Particles(scene, 7000, false, uScale), fire = new Particles(scene, 3500, true, uScale);
   const tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 1), new THREE.MeshBasicMaterial({ fog: false }), 3000); tracers.frustumCulled = false; tracers.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(tracers);
-  const rounds = {}, counts = {}; for (const k of ['aam', 'rocket', 'bomb', 'rocket0', 'bomb0']) { const r = rounds[k] = new THREE.InstancedMesh(weaponGeo(k), weaponMats(), 64); r.frustumCulled = false; r.count = 0; scene.add(r); } // each weapon flies as the same model that hung under the wing
+  const rounds = {}, counts = {}; for (const k of ['aam', 'rocket', 'bomb', 'rocket0', 'bomb0']) { const r = rounds[k] = new THREE.InstancedMesh(weaponGeo(k), weaponMat(), 64); r.frustumCulled = false; r.count = 0; scene.add(r); } // each weapon flies as the same model that hung under the wing
   const trails = new Trails(scene, 72);
   // the star a very bright point makes in a lens: one small picture, drawn on a few sprites that are handed to the flares in the air each frame
   const glintTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.globalCompositeOperation = 'lighter';
@@ -96,7 +96,7 @@ export function createFx(scene, camera, renderer) {
         trails.add(m, v2.copy(m.pos).addScaledVector(v1, 2.5), m.kind === 'rocket' ? 0.55 : 1, m.kind === 'rocket' ? 5 : m.kind === 'sam' ? 18 : 13); }
       else if (m.kind !== 'bomb' && !(m.wait > 0)) trails.add(m, m.pos, 0.22, 6, 14);                                                                           // burnt out: a thin haze
     }
-    for (const k in rounds) { rounds[k].count = counts[k]; rounds[k].instanceMatrix.needsUpdate = true; }
+    for (const k in rounds) { rounds[k].visible = (rounds[k].count = counts[k]) > 0; rounds[k].instanceMatrix.needsUpdate = true; }
     trails.update(battle.time, battle.air, col.copy(AIR.uSunCol.value).multiplyScalar(0.22).addScalar(0.62));
     let gi = 0, lit = 0;                                                                                  // flares: each a white-hot point with a lens star, sparks, lit smoke and a rope of white smoke; it flares up, flickers and gutters out
     for (const f of battle.flares) { const on = Math.min(1, f.age / 0.12) * Math.min(1, f.life / 0.8), k = on * (0.72 + Math.random() * 0.45), x = f.pos.x, y = f.pos.y, z = f.pos.z;
