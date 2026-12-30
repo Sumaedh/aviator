@@ -103,6 +103,9 @@ export function terrainHeight(x, z) {
   return RELIEF.data ? h + carve(x, z) : h;
 }
 
+// How far the land rises and falls round a place, in metres.
+export function tilt(x, z, r) { let lo = 1e9, hi = -1e9; for (let i = 0; i < 9; i++) { const a = i * 0.7854, k = i < 8 ? r : 0, h = Math.max(0, terrainHeight(x + Math.cos(a) * k, z + Math.sin(a) * k)); if (h < lo) lo = h; if (h > hi) hi = h; } return hi - lo; }
+
 // What an aircraft's wheels or belly would meet at (x, z): height and kind. y is where the aircraft is: beside the hull, under the deck's edge, it is the sea.
 export function surface(x, z, y = Infinity) {
   const C = CARRIER;

@@ -2,7 +2,7 @@
 // No drawing here. Things worth seeing or hearing are pushed to battle.events for the front end.
 import { Vector3, Quaternion } from 'three';
 import { SPECS, Aircraft, steer, G, clamp, airDensity } from './sim.js';
-import { surface, terrainHeight } from './terrain.js';
+import { surface, terrainHeight, tilt } from './terrain.js';
 
 const MAXB = 3000;
 export const GROUND = { // hp, hit radius (or half width, height and half depth of what stands there), and what it does
@@ -48,6 +48,7 @@ export class Battle {
     return ac;
   }
   addGround(kind, team, x, z, opts = {}) {
+    if (kind !== 'ship' && !opts.parent) { const size = kind === 'truck' || kind === 'aaa' ? 5 : 12, free = (px, pz) => terrainHeight(px, pz) > 3.5 && !this.ground.some(g => (g.pos.x - px) ** 2 + (g.pos.z - pz) ** 2 < size * size * 5); let least = free(x, z) ? tilt(x, z, size) : 1e9, bx = x, bz = z; for (let r = 15; r <= 150 && least > size * 0.16; r += 15) for (let a = 0; a < 6.28; a += 0.52) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, t = tilt(px, pz, size) + r / 60; if (t < least && free(px, pz)) { least = t; bx = px; bz = pz; } } x = bx; z = bz; }   // nobody builds on a slope: the most level spot close by
     const g = { kind, team, ...GROUND[kind], pos: new Vector3(x, 0, z), alive: true, t: Math.random() * 3, burst: 0, heading: 0, ...opts };
     g.maxHp = g.hp; g.base = Math.max(0, terrainHeight(x, z)); g.pos.y = g.base + (g.parent ? 12 : g.box ? g.box[1] * 0.4 : 2);
     this.ground.push(g); return g;
@@ -243,8 +244,8 @@ export class Battle {
     const margin = 170 + speed * 0.5;
     if (ac.pos.y - floor < margin) ai.avoid = 1.2;
     if (ai.avoid > 0) { d.set(fwdv.x, 0, fwdv.z).normalize().multiplyScalar(0.75); d.y = 0.7; steer(ac, d.normalize(), 1); return; }
-    for (const o of this.aircraft) if (o !== ac && o.alive && o.team === ac.team) {                            // about to meet a friend: get out of the way
-      a.copy(o.pos).sub(ac.pos); if (a.lengthSq() > 160000) continue; b.copy(o.vel).sub(ac.vel); const v2 = b.lengthSq(), t = -a.dot(b) / Math.max(v2, 1); if (v2 < 225 || t <= 0 || t > 2.2 || a.addScaledVector(b, t).lengthSq() > 2000) continue;
+    for (const o of this.aircraft) if (o !== ac && o.alive) { const foe = o.team !== ac.team;                  // about to meet a friend, or to ram a foe: get out of the way
+      a.copy(o.pos).sub(ac.pos); if (a.lengthSq() > 160000) continue; b.copy(o.vel).sub(ac.vel); const v2 = b.lengthSq(), t = -a.dot(b) / Math.max(v2, 1); if (v2 < 225 || t <= 0 || t > (foe ? 1.1 : 2.2) || a.addScaledVector(b, t).lengthSq() > (foe ? 900 : 2000)) continue;
       if (a.lengthSq() < 1) a.set(0, -1, 0); d.copy(fwdv).addScaledVector(a.normalize(), -0.9); steer(ac, d.normalize(), 1); return; }
     // 2. Do not stall.
     if (ac.ias < s.vStall * 1.22) { d.copy(ac.vel).normalize(); d.y -= 0.25; steer(ac, d.normalize(), 0.5); return; }

@@ -270,7 +270,7 @@ export function createStage(canvas) {
     const P = camera.position, wet = AIR.uWet.value > 0 && FIELDS.find(f => Math.abs(P.x - f[0]) < f[2] && Math.abs(P.z - f[1]) < f[3] && P.y > f[4] + 0.3 && P.y < f[4] + 130), Y = wet ? wet[4] : 0;   // in the rain near a runway or deck, the mirror is that wet surface
     const on = !lite && (wet || (quality >= 1 && P.y > 3 && P.y < 1500)); AIR.uReflectOn.value = 0; if (!on) return; cut[0].constant = -Y - (wet ? 0.06 : 0.4); AIR.uMirrorY.value = Y;
     seaMesh ??= scene.getObjectByName('sea'); { const k = [0.18, 0.22, 0.33, 0.4][quality] * Math.max(scale, 0.7); mirror.setSize(Math.max(4, ms.x * k | 0), Math.max(4, ms.y * k | 0)); }
-    vcam.copy(camera); vcam.layers.enable(2); if (camera.view?.enabled) { vcam.projectionMatrix.elements[8] *= -1; vcam.projectionMatrixInverse.copy(vcam.projectionMatrix).invert(); } vcam.position.y = 2 * Y - vcam.position.y;   // the mirror's picture is the other way round, so the menu's sideways shift of the view is too
+    vcam.copy(camera); vcam.layers.enable(2); vcam.layers.enable(3); if (camera.view?.enabled) { vcam.projectionMatrix.elements[8] *= -1; vcam.projectionMatrixInverse.copy(vcam.projectionMatrix).invert(); } vcam.position.y = 2 * Y - vcam.position.y;   // the mirror's picture is the other way round, so the menu's sideways shift of the view is too
     camera.getWorldDirection(mv).add(camera.position); mv.y = 2 * Y - mv.y; mu.set(0, 1, 0).applyQuaternion(camera.quaternion); mu.y *= -1; vcam.up.copy(mu); vcam.lookAt(mv); vcam.updateMatrixWorld();
     AIR.uReflectM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(vcam.projectionMatrix).multiply(vcam.matrixWorldInverse);
     const alpha = renderer.getClearAlpha(), drops = weather.fall.visible; const lawn = scene.getObjectByName('grass'); if (lawn) lawn.visible = false; if (seaMesh) seaMesh.visible = false; sky.visible = weather.fall.visible = false; AIR.uReflect.value = blank; renderer.clippingPlanes = cut; renderer.shadowMap.autoUpdate = false; renderer.setClearAlpha(0);
@@ -302,7 +302,7 @@ export function createStage(canvas) {
     want = Math.min(1, Math.max(0.3, want)); if (Math.abs(want - was) < 0.01) return;
     quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); wait = 0; avg = 1 / 58; gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
-  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, get time() { return time; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
+  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
   setTime('golden');
   return stage;
 }

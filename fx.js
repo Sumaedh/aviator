@@ -14,26 +14,28 @@ const VERT = `attribute vec3 aCol; attribute vec4 aSA; uniform float uScale; uni
 const FRAG = lit => `varying vec3 vCol, vWp, vSun, vP;\n${AIR_GLSL}
   void main(){ vec2 p = gl_PointCoord * 2.0 - 1.0; p.y = -p.y; float r2 = dot(p, p); if (r2 > 1.0) discard;   // vP: opacity, a number of its own, life left (1 new, 0 gone)
     float ang = vP.y * 6.283 + (1.0 - vP.z) * (vP.y - 0.5) * 2.5, cs = cos(ang), sn = sin(ang); vec2 uv = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) * 0.009 + vP.y * 7.3;
-    float n = texture2D(uNoise, uv).r * 0.62 + texture2D(uNoise, uv * 2.6 + 0.37).r * 0.38, body = (1.0 - r2) - (1.0 - n) * mix(0.5, 1.0, 1.0 - vP.z), a = smoothstep(0.0, 0.3, body) * vP.x;
+    float n = texture2D(uNoise, uv).r * 0.62 + texture2D(uNoise, uv * 2.6 + 0.37).r * 0.38, body = (1.0 - r2) - (1.0 - n) * mix(0.5, 1.0, 1.0 - vP.z), a = smoothstep(0.0, mix(0.7, 0.3, vP.z), body) * vP.x;
     ${lit ? `vec3 nrm = normalize(vec3(p + (vec2(n, texture2D(uNoise, uv * 1.9 + 0.61).r) - 0.5) * 1.5, sqrt(1.0 - r2) + 0.25)); float sun = max(dot(nrm, normalize(vSun)) * 0.62 + 0.38, 0.0) * (0.55 + 0.45 * n);
     float burn = vCol.b < 0.0 ? vCol.g : 0.0; vec3 c = (burn > 0.0 ? vec3(vCol.r) : vCol) * (uSunCol * sun * sunlit(vWp) + uZenith * 1.0 + uHaze * 0.3);   // blue below zero marks burning soot: red is how light the soot is, green how fiercely it burns
     if (burn > 0.0) { float h = clamp((vP.z - 0.5) * 2.1 + (0.55 - n) * 2.4 * vP.z - r2 * 0.35, 0.0, 1.0); c += burn * h * h * mix(vec3(1.0, 0.13, 0.015), vec3(1.0, 0.5, 0.13), h); }   // it glows in the cracks between the lumps, and the glow dies from the outside in
     gl_FragColor = vec4(applyAir(c, vWp), a);`
     : `if (vCol.b < 0.0) {   // blue below zero marks a tongue of flame: a flickering blade, broad and white-hot at the foot, torn and red at the tip
       float t = p.y * 0.5 + 0.5, s = vP.y * 7.3, up = (1.0 - vP.z) * vCol.g; float n1 = texture2D(uNoise, vec2(p.x * 0.004 + s, t * 0.009 - up * 0.02 + s)).r, n2 = texture2D(uNoise, vec2(p.x * 0.013 - s, t * 0.014 - up * 0.034 + s * 1.7)).r;
-      float w = 0.66 * smoothstep(0.0, 0.16, t) * pow(1.0 - t, 0.7), x = p.x + (n1 - 0.5) * 1.5 * t, f = 1.0 - abs(x) / max(w, 0.02) - (1.0 - n2) * (0.35 + 1.1 * t), b = smoothstep(0.0, 0.4, f) * vP.x, h = clamp(f * 0.75 + 0.62 - t * 0.85, 0.0, 1.0);
-      gl_FragColor = vec4(vCol.r * b * mix(mix(vec3(1.0, 0.1, 0.008), vec3(1.0, 0.34, 0.04), smoothstep(0.0, 0.45, h)), vec3(1.0, 0.72, 0.34), smoothstep(0.45, 1.0, h)) * (0.3 + 1.1 * h), 1.0); return; }
+      float n3 = texture2D(uNoise, vec2(p.x * 0.034 + s * 2.3 + n1 * 0.02, t * 0.024 - up * 0.055 - s)).r, foot = smoothstep(0.04, 0.34, t);   // no foot of its own: tongues grow out of one another
+      float w = 0.7 * pow(1.0 - t, 0.75), x = p.x + (n1 - 0.5) * 1.6 * t + (n3 - 0.5) * 0.22, f = 1.0 - abs(x) / max(w, 0.02) - (1.0 - n2) * (0.3 + 1.0 * t) - (1.0 - n3) * (0.12 + 0.5 * t), b = smoothstep(0.0, 0.3, f) * foot * vP.x, h = clamp(f * 0.8 + 0.5 - t * 0.75 + (n3 - 0.5) * 0.35, 0.0, 1.0);
+      gl_FragColor = vec4(vCol.r * b * mix(mix(vec3(1.0, 0.085, 0.006), vec3(1.0, 0.27, 0.025), smoothstep(0.0, 0.5, h)), vec3(1.0, 0.62, 0.22), smoothstep(0.5, 1.0, h)) * (0.25 + 1.15 * h), 1.0); return; }
     float heat = vP.z * (0.5 + 0.5 * n) + body * 0.35; vec3 c = mix(vec3(1.0, 0.1, 0.01), mix(vec3(1.0, 0.42, 0.05), vec3(1.0, 0.86, 0.6), smoothstep(0.5, 0.95, heat)), smoothstep(0.12, 0.55, heat));
     gl_FragColor = vec4(vCol * c * a * (0.35 + heat), 1.0);`} }`;
 class Particles {
   constructor(scene, max, additive, uScale) {
-    this.max = max; this.i = 0;
+    this.max = max; this.i = 0; this.warm = 3;   // drawn once at the start, so the shader is ready before the first explosion
     this.p = new Float32Array(max * 3); this.v = new Float32Array(max * 3); this.col = new Float32Array(max * 3); this.sa = new Float32Array(max * 4);
     this.life = new Float32Array(max); this.span = new Float32Array(max).fill(1); this.size = new Float32Array(max); this.grow = new Float32Array(max); this.drag = new Float32Array(max); this.grav = new Float32Array(max); this.alpha = new Float32Array(max);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', this.pa = new THREE.BufferAttribute(this.p, 3)); g.setAttribute('aCol', this.ca = new THREE.BufferAttribute(this.col, 3)); g.setAttribute('aSA', this.sat = new THREE.BufferAttribute(this.sa, 4));
     const m = new THREE.ShaderMaterial({ uniforms: { ...AIR, uScale }, vertexShader: VERT, fragmentShader: FRAG(!additive), transparent: true, depthWrite: false, ...(additive ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } : {}) });   // fire adds light and covers nothing, in the sea's mirror too
-    this.points = new THREE.Points(g, m); this.points.frustumCulled = false; this.points.renderOrder = additive ? 3 : 2; scene.add(late(this.points, additive ? 1.5 : 4));
+    this.points = new THREE.Points(g, m); this.points.frustumCulled = false; this.points.renderOrder = additive ? 3 : 2; scene.add(late(this.points, additive ? 1.5 : 4, 0, !additive));
+    this.points.onBeforeRender = (r, s, cam) => { uScale.value = (r.getRenderTarget()?.height || 1) * cam.projectionMatrix.elements[5] * 0.6; m.uniformsNeedUpdate = true; };   // a puff's size in pixels of whatever is being drawn: the world, its half-size smoke or the sea's mirror
   }
   emit(x, y, z, vx, vy, vz, size, life, r, g, b, grow = 2, drag = 1, grav = 0, alpha = 1) {
     const i = this.i++ % this.max, o = i * 3;
@@ -41,15 +43,15 @@ class Particles {
     this.life[i] = this.span[i] = life; this.sa[i * 4 + 2] = Math.random(); this.size[i] = size; this.grow[i] = grow; this.drag[i] = drag; this.grav[i] = grav; this.alpha[i] = alpha;
   }
   update(dt) {
-    const { p, v, sa, life, span } = this;
+    const { p, v, sa, life, span } = this; let any = false;
     for (let i = 0; i < this.max; i++) {
       if (life[i] <= 0) { sa[i * 4 + 1] = 0; continue; }
-      life[i] -= dt; const o = i * 3, a = Math.max(0, life[i] / span[i]), k = Math.max(0, 1 - this.drag[i] * dt);
+      any = true; life[i] -= dt; const o = i * 3, a = Math.max(0, life[i] / span[i]), k = Math.max(0, 1 - this.drag[i] * dt);
       v[o] *= k; v[o + 1] = v[o + 1] * k - this.grav[i] * dt; v[o + 2] *= k;
       p[o] += v[o] * dt; p[o + 1] += v[o + 1] * dt; p[o + 2] += v[o + 2] * dt;
       sa[i * 4] = this.size[i] * (1 + this.grow[i] * (1 - a)); sa[i * 4 + 1] = Math.min(1, a * 2.5) * Math.min(1, (1 - a) * 12) * this.alpha[i]; sa[i * 4 + 3] = a;
     }
-    this.pa.needsUpdate = this.sat.needsUpdate = this.ca.needsUpdate = true;
+    if (any || this.points.visible) this.pa.needsUpdate = this.sat.needsUpdate = this.ca.needsUpdate = true; this.points.visible = any || this.warm-- > 0;
   }
   clear() { this.life.fill(0); }
 }
@@ -57,7 +59,7 @@ class Particles {
 const R = (s = 1) => (Math.random() * 2 - 1) * s;
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
 
-export function createFx(scene, camera, renderer) {
+export function createFx(scene, camera, stage) {
   const uScale = { value: 1 };
   const smoke = new Particles(scene, 7000, false, uScale), fire = new Particles(scene, 3500, true, uScale);
   const guns = createGuns(scene);
@@ -112,7 +114,6 @@ export function createFx(scene, camera, renderer) {
       w.fire -= dt * (w.still ? 0.06 : 0.3); if (w.fire > 0 && dt > 0 && p.distanceToSquared(near) < 4e6 && Math.random() < 26 * dt) blaze(p.x, p.y, p.z, 2.4 * w.sc, 2.2 * w.sc, true); } }
   function update(dt, battle, crafts) {
     if (dt > 0) tumble(dt, battle.time);
-    uScale.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan(camera.fov * Math.PI / 360));
     // Missiles, rockets and bombs, with their smoke.
     for (const k in rounds) counts[k] = 0;
     for (const m of battle.missiles) {
@@ -126,7 +127,7 @@ export function createFx(scene, camera, renderer) {
       else if (m.kind !== 'bomb' && !(m.wait > 0)) trails.add(m, m.pos, 0.22, 6, 14);                                                                           // burnt out: a thin haze
     }
     for (const k in rounds) { rounds[k].visible = (rounds[k].count = counts[k]) > 0; rounds[k].instanceMatrix.needsUpdate = true; }
-    const gun = guns.update(dt, battle, camera, 1 / uScale.value);
+    const gun = guns.update(dt, battle, camera, 2 * Math.tan(camera.fov * Math.PI / 360) / stage.drawn);
     trails.update(battle.time, battle.air, col.copy(AIR.uSunCol.value).multiplyScalar(0.22).addScalar(0.62));
     for (let i = bits.length - 1; i >= 0; i--) { const f = bits[i]; f.t -= dt; if (f.t <= 0 || f.p.y < 0) { bits.splice(i, 1); continue; } f.v.y -= 9.8 * dt; f.v.multiplyScalar(1 - 0.35 * dt); f.p.addScaledVector(f.v, dt); trails.add(f, f.p, 0.2 * f.k, 3.5, 2.5); if (f.t > 0.5) fire.emit(f.p.x, f.p.y, f.p.z, f.v.x, f.v.y, f.v.z, 1.1 * f.k, 0.05, 7, 4.5, 2, 0, 0); }
     let gi = 0, lit = 0;                                                                                  // flares: each a white-hot point with a lens star, sparks, lit smoke and a rope of white smoke; it flares up, flickers and gutters out

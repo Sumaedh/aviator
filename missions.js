@@ -2,11 +2,11 @@
 // the player's aircraft decides whether the sky is full of jets or propeller fighters.
 // Four events of seven levels and a flight school of seven drills, each with bronze (finish), silver and gold (beat the clock).
 import { SPECS } from './sim.js';
-import { HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, surface } from './terrain.js';
+import { HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, surface, tilt } from './terrain.js';
 
 const FLEET = { jet: { light: 'peregrine', heavy: 'condor', bomber: 'jetBomber', speed: 230 }, prop: { light: 'swift', heavy: 'marlin', bomber: 'propBomber', speed: 115 } };
 export const NAMES = ['Rook', 'Sabre', 'Moose', 'Ghost', 'Dutch', 'Echo', 'Hawk', 'Lancer', 'Pike', 'Raven', 'Tango', 'Flint'];
-function land(x, z) { for (let r = 0; r < 4000; r += 150) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (terrainHeight(px, pz) > 6 && Math.abs(terrainHeight(px + 20, pz) - terrainHeight(px - 20, pz)) < 12) return [px, pz]; } return [x, z]; }
+function land(x, z) { let best = [x, z], least = 1e9; for (let r = 0; r < 4000 && least > 14; r += 150) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (terrainHeight(px, pz) < 5) continue; const t = tilt(px, pz, 90) + r / 100; if (t < least) { least = t; best = [px, pz]; } } return best; }   // the most level ground about, as near as may be: there is a whole site to build on it
 const E = ENEMY_BASE, C = CARRIER, PI = Math.PI;
 // Where an air battle is fought: the leader's place and heading. Everyone else stands where the level says, counted from him.
 const PLACES = { peak: [10000, 1700, -13000, 0.55], west: [-9000, 1500, -12000, -0.7], fjord: [4000, 2200, -24500, 0], home: [0, 1500, -7000, PI], ship: [2200, 1500, -8500, 0.65] };
@@ -27,7 +27,7 @@ const school = [
   { id: 'd4', title: 'Gunnery', time: 'golden', start: 'air', par: [170, 110], brief: 'Three target tugs are crossing the bay. They fly straight and do not shoot back. Put them in the water.',
     setup(m) { drones(m, 3); m.then('destroyAir', 'Shoot down the three target aircraft', 'drone'); } },
   { id: 'd5', title: 'Weapons Range', time: 'day', start: 'air', par: [200, 140], brief: 'Five old trucks are parked on the range island. R switches to rockets or bombs; right click or ENTER lets them go.',
-    setup(m) { const [x, z] = land(16000, -23000); for (let i = 0; i < 5; i++) m.ground('truck', x + i * 45, z + (i % 2) * 40, 'range'); m.then('destroyGround', 'Destroy the five targets', 'range'); } },
+    setup(m) { const [x, z] = land(18300, -18470); for (let i = 0; i < 5; i++) m.ground('truck', x - i * 45, z + i * 22 + (i % 2) * 15, 'range'); m.then('destroyGround', 'Destroy the five targets', 'range'); } },
   { id: 'd6', title: 'Carrier Qualification', time: 'golden', start: 'carrier', par: [260, 190], pk: 1.4, brief: 'Full power and the catapult throws you off the bow. Fly the gate ahead, come back around and trap: gear down, on speed, stern to bow.',
     setup(m) { m.course([[C.x, C.z - 6000, 400]]); m.then('takeoff', 'Launch from the carrier').then('gates', 'Fly the gate').then('land', 'Trap aboard the carrier', 'deck'); } },
   { id: 'd7', title: 'Check Ride', time: 'dusk', start: 'runway', par: [420, 320], brief: 'Everything at once: take off, run the gates, shoot down the target tug, and bring it home.',
@@ -51,14 +51,14 @@ const dogfight = [
 ];
 const strike = [
   { id: 's1', title: 'Convoy', time: 'day', start: 'air', par: [210, 150], brief: 'Trucks are moving on the eastern islet with one flak gun for cover. Rockets and cannon will do it.',
-    setup(m) { const [x, z] = land(16000, -23000), [ex, ez] = land(x + 900, z + 500); for (let i = 0; i < 5; i++) m.ground('truck', x + 150 + i * 40, z + 80, 'strike', { path: [[ex, ez], [x + 150, z + 80]] }); m.ground('aaa', x + 120, z - 150); m.then('destroyGround', 'Destroy the convoy', 'strike'); } },
+    setup(m) { const [x, z] = land(18300, -18470); for (let i = 0; i < 5; i++) m.ground('truck', x - 130 - i * 40, z + 65 + i * 20, 'strike', { path: [[x - 620, z + 275], [x - 130, z + 65]] }); m.ground('aaa', x + 100, z - 50); m.then('destroyGround', 'Destroy the convoy', 'strike'); } },
   { id: 's2', title: 'Fuel Depot', time: 'day', start: 'air', par: [250, 180], brief: 'The convoy was feeding a fuel depot. Burn the tanks, the bunker and whatever is still driving. Come in low and fast.',
-    setup(m) { const [x, z] = land(16000, -23000), [ex, ez] = land(x + 900, z + 500); m.ground('fuel', x, z, 'strike'); m.ground('fuel', x + 40, z + 30, 'strike'); m.ground('bunker', x - 60, z + 20, 'strike');
-      for (let i = 0; i < 4; i++) m.ground('truck', x + 150 + i * 40, z + 80, 'strike', { path: [[ex, ez], [x + 150, z + 80]] }); m.ground('aaa', x + 120, z - 150); m.ground('aaa', x - 200, z + 160); m.then('destroyGround', 'Destroy the depot and convoy', 'strike'); } },
+    setup(m) { const [x, z] = land(18300, -18470); m.ground('fuel', x, z, 'strike'); m.ground('fuel', x + 40, z + 30, 'strike'); m.ground('bunker', x - 60, z + 20, 'strike');
+      for (let i = 0; i < 4; i++) m.ground('truck', x - 130 - i * 40, z + 65 + i * 20, 'strike', { path: [[x - 620, z + 275], [x - 130, z + 65]] }); m.ground('aaa', x + 100, z - 50); m.ground('aaa', x - 90, z + 70); m.then('destroyGround', 'Destroy the depot and convoy', 'strike'); } },
   { id: 's3', title: 'Radar Station', time: 'golden', start: 'air', par: [290, 210], brief: 'Their early-warning radar sits on the coast below the fjord. Take it and its bunker out and they are blind.',
     setup(m) { const [x, z] = land(E.x - 2600, E.z + 3200); m.ground('radar', x, z, 'target'); m.ground('bunker', x + 70, z + 40, 'target'); m.ground('aaa', x - 150, z + 120); m.ground('aaa', x + 160, z - 140); m.then('destroyGround', 'Destroy the radar and its bunker', 'target'); } },
-  { id: 's4', title: 'Ship Strike', time: 'dusk', start: 'air', par: [260, 185], brief: 'A warship is steaming east of our carrier, throwing flak at anything that comes close. Bombs along the deck, or rockets from as far out as you can aim.',
-    setup(m) { const ship = m.ground('ship', C.x + 5500, C.z - 9000, 'target'); for (const dz of [38, -38]) m.ground('aaa', ship.pos.x, ship.pos.z + dz, null, { parent: ship, hp: 9999 }); m.then('destroyGround', 'Sink the warship', 'target'); } },
+  { id: 's4', title: 'Ship Strike', time: 'dusk', start: 'air', par: [260, 185], brief: 'A warship is steaming north of our carrier, throwing flak at anything that comes close. Bombs along the deck, or rockets from as far out as you can aim.',
+    setup(m) { const ship = m.ground('ship', C.x + 3000, C.z - 9000, 'target'); for (const dz of [38, -38]) m.ground('aaa', ship.pos.x, ship.pos.z + dz, null, { parent: ship, hp: 9999 }); m.then('destroyGround', 'Sink the warship', 'target'); } },
   { id: 's5', title: 'Missile Sites', time: 'night', start: 'air', par: [330, 240], brief: 'Two missile batteries and their radar guard the approach to the fjord. Flares on X when the launch warning sounds. One wingman.',
     setup(m) { m.ground('sam', E.x - 250, E.z + 900, 'target'); m.ground('sam', E.x + 505, E.z - 622, 'target'); m.ground('radar', E.x + 395, E.z + 655, 'target'); m.ground('aaa', E.x + 200, E.z + 1300); m.wingmen(1); m.then('destroyGround', 'Destroy both batteries and the radar', 'target'); } },
   { id: 's6', title: 'Airfield Strike', time: 'golden', start: 'air', par: [360, 260], brief: 'Hit their airfield while the fighters are still taxiing: both hangars and the fuel. Two of them are already airborne. Two wingmen.',
@@ -151,7 +151,7 @@ export const SANDBOX = {
   trap: { id: 'trap', title: 'Carrier Landing', time: 'dusk', start: 'air', land: 'temperate', weather: 'rain', brief: 'Find the carrier. Gear and flaps down, on speed, stern to bow. Catch a wire.',
     setup(m) { m.then('land', 'Trap aboard the carrier', 'deck'); } },
   range: { id: 'range', title: 'Bombing Range', time: 'golden', start: 'air', land: 'desert', brief: 'Eight trucks on the range island and all the rockets and bombs you carry. Nothing shoots back.',
-    setup(m) { const [x, z] = land(16000, -23000); for (let i = 0; i < 8; i++) m.ground('truck', x + (i % 4) * 45, z + (i >> 2) * 60, 'range'); m.then('destroyGround', 'Destroy the eight targets', 'range'); } },
+    setup(m) { const [x, z] = land(18300, -18470); for (let i = 0; i < 8; i++) m.ground('truck', x + (i % 4) * 45, z + (i >> 2) * 60, 'range'); m.then('destroyGround', 'Destroy the eight targets', 'range'); } },
   arena: { id: 'arena', title: 'Online Dogfight', time: 'day', start: 'air', land: 'tropic', brief: 'Everyone in the room, one piece of sky.', setup() {} }
 };
 // Where player number n enters an online fight: on a ring around the middle of the bay, facing in.
