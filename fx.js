@@ -63,7 +63,7 @@ export function createFx(scene, camera, renderer) {
     const ray = (w, h, a) => { const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)'); x.save(); x.translate(128, 128); x.scale(w, h); x.fillStyle = g; x.beginPath(); x.arc(0, 0, 1, 0, 6.283); x.fill(); x.restore(); };
     ray(22, 22, 1); ray(60, 60, 0.35); ray(128, 5, 0.9); ray(5, 70, 0.6); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   const glints = Array.from({ length: 16 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; s.renderOrder = 4; scene.add(late(s, 1)); return s; });
-  const glow = new THREE.PointLight(0xfff0d0, 0, 160, 1.6); glow.layers.enableAll(); scene.add(glow);                                // your own flares light your aircraft from below
+  const glow = new THREE.PointLight(0xfff0d0, 0, 160, 1.6); glow.name = 'glow'; glow.layers.enableAll(); scene.add(glow);                                // your own flares light your aircraft from below
   const bits = []; const blast = { t: 0, k: 0, pos: new THREE.Vector3() };                                          // burning pieces thrown out of a burst, each drawing its own thread of smoke; the light of the latest burst nearby
   const fires = []; // long-burning wrecks: { pos, until, size }
 

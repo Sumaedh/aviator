@@ -217,10 +217,11 @@ export function createStage(canvas) {
   // are not cut off, squeezed into the front of the depth buffer so it always lies in front of the world; and a shadow map tight enough for canopy frames.
   // Every light is on every layer: if two passes of a frame see a different number of lights, three.js looks up every material in the world again (4 ms a frame on the owner's laptop).
   const pitCam = new THREE.PerspectiveCamera(); pitCam.layers.set(1); sun.layers.enableAll(); const sc = sun.shadow.camera, sh = sun.shadow;
+  let glow, lit = 0;   // the light of guns and flares throws no shadow, so the cockpit walls have to be put between it and the panel by hand
   const pit = { enabled: false, get on() { return this.enabled; }, camera: pitCam, before() { const e = pitCam.projectionMatrix.elements;
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
-    sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; }, after() { sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.updateProjectionMatrix(); sh.normalBias = 0.08; } };
+    sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.updateProjectionMatrix(); sh.normalBias = 0.08; } };
   const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uCA: { value: 0.035 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit });
