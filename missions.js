@@ -40,7 +40,7 @@ const dogfight = [
     setup(m) { foes(m, [['light', 'rookie'], ['light', 'veteran']]); m.then('destroyAir', 'Shoot down both', 'foe'); } },
   { id: 'a4', title: 'Guns Only', time: 'golden', start: 'air', par: [170, 110], brief: 'No missiles, no rockets. One heavy fighter, your cannon, and whoever turns better.',
     setup(m) { m.gunsOnly(); foes(m, [['heavy', 'veteran']]); m.then('destroyAir', 'Shoot him down with guns', 'foe'); } },
-  { id: 'a5', title: 'Wing Pair', time: 'day', start: 'air', par: [230, 160], brief: 'Three bandits against you and your wingman. Call the fight and keep each other clear.',
+  { id: 'a5', title: 'Wing Pair', time: 'day', weather: 'rain', start: 'air', par: [230, 160], brief: 'Three bandits against you and your wingman. Call the fight and keep each other clear.',
     setup(m) { foes(m, [['light', 'veteran'], ['heavy', 'veteran'], ['light', 'rookie']]); m.wingmen(1); m.then('destroyAir', 'Clear the sky', 'foe'); } },
   { id: 'a6', title: 'Furball', time: 'day', start: 'air', par: [320, 220], brief: 'Six of theirs, six of ours, one piece of sky. Keep your speed up and check your tail.',
     setup(m) { foes(m, [['light', 'ace'], ['heavy', 'ace'], ['light', 'veteran'], ['heavy', 'veteran'], ['light', 'rookie'], ['heavy', 'rookie']]); m.wingmen(5); m.then('destroyAir', 'Clear the sky', 'foe'); } },
@@ -57,7 +57,7 @@ const strike = [
     setup(m) { const [x, z] = land(E.x - 2600, E.z + 3200); m.ground('radar', x, z, 'target'); m.ground('bunker', x + 70, z + 40, 'target'); m.ground('aaa', x - 150, z + 120); m.ground('aaa', x + 160, z - 140); m.then('destroyGround', 'Destroy the radar and its bunker', 'target'); } },
   { id: 's4', title: 'Ship Strike', time: 'dusk', start: 'air', par: [260, 185], brief: 'A warship is steaming east of our carrier, throwing flak at anything that comes close. Bombs along the deck, or rockets from as far out as you can aim.',
     setup(m) { const ship = m.ground('ship', C.x + 5500, C.z - 9000, 'target'); for (const dz of [38, -38]) m.ground('aaa', ship.pos.x, ship.pos.z + dz, null, { parent: ship, hp: 9999 }); m.then('destroyGround', 'Sink the warship', 'target'); } },
-  { id: 's5', title: 'Missile Sites', time: 'day', start: 'air', par: [330, 240], brief: 'Two missile batteries and their radar guard the approach to the fjord. Flares on X when the launch warning sounds. One wingman.',
+  { id: 's5', title: 'Missile Sites', time: 'night', start: 'air', par: [330, 240], brief: 'Two missile batteries and their radar guard the approach to the fjord. Flares on X when the launch warning sounds. One wingman.',
     setup(m) { m.ground('sam', E.x - 250, E.z + 900, 'target'); m.ground('sam', E.x + 500, E.z - 900, 'target'); m.ground('radar', E.x + 300, E.z - 330, 'target'); m.ground('aaa', E.x + 200, E.z + 1300); m.wingmen(1); m.then('destroyGround', 'Destroy both batteries and the radar', 'target'); } },
   { id: 's6', title: 'Airfield Strike', time: 'golden', start: 'air', par: [360, 260], brief: 'Hit their airfield while the fighters are still taxiing: both hangars and the fuel. Two of them are already airborne. Two wingmen.',
     setup(m) { m.ground('hangar', E.x + 385, E.z, 'target'); m.ground('hangar', E.x + 385, E.z + 220, 'target'); m.ground('fuel', E.x + 330, E.z - 260, 'target'); m.ground('fuel', E.x + 370, E.z - 300, 'target');
@@ -77,13 +77,13 @@ const intercept = [
     setup(m) { raid(m, 4, -41000, HOME); escorts(m, ['veteran', 'rookie'], -40000); m.wingmen(2); m.then('destroyAir', 'Shoot down all four bombers', 'raid'); guard(m, 'The bombers reached the base'); } },
   { id: 'i3', title: 'Fleet Defence', time: 'golden', start: 'carrier', par: [290, 215], brief: 'Three bombers are running in on the carrier and you are sitting on its catapult. Launch and break them up before they get within range.',
     setup(m) { raid(m, 3, -50000, { x: C.x, z: C.z }); escorts(m, ['veteran'], -49000, C.x); m.then('destroyAir', 'Shoot down all three bombers', 'raid'); guard(m, 'The bombers reached the carrier'); } },
-  { id: 'i4', title: 'Low Raiders', time: 'day', start: 'air', par: [240, 170], brief: 'Four fighter-bombers are coming in on the deck, under the radar. They are fast and they will not turn to fight. Catch them.',
+  { id: 'i4', title: 'Low Raiders', time: 'day', weather: 'snow', start: 'air', par: [240, 170], brief: 'Four fighter-bombers are coming in on the deck, under the radar. They are fast and they will not turn to fight. Catch them.',
     setup(m) { raid(m, 4, -40000, HOME, 450, 'heavy'); m.then('destroyAir', 'Shoot down all four raiders', 'raid'); guard(m, 'The raiders reached the base'); } },
   { id: 'i5', title: 'Storm Front', time: 'storm', start: 'air', par: [310, 225], brief: 'Three bombers are using the weather for cover, with two of their best flying escort. One wingman, bad light, rain on the canopy.',
     setup(m) { raid(m, 3, -42000, HOME); escorts(m, ['ace', 'ace'], -41000); m.wingmen(1); m.then('destroyAir', 'Shoot down all three bombers', 'raid'); guard(m, 'The bombers reached the base'); } },
-  { id: 'i6', title: 'Two Waves', time: 'golden', start: 'air', par: [340, 250], brief: 'Two bombers for the airfield and two for the carrier, at the same time. Send your wingmen one way and go the other.',
+  { id: 'i6', title: 'Two Waves', time: 'night', start: 'air', par: [340, 250], brief: 'Two bombers for the airfield and two for the carrier, at the same time. Send your wingmen one way and go the other.',
     setup(m) { raid(m, 2, -42000, HOME); raid(m, 2, -46000, { x: C.x, z: C.z }); escorts(m, ['veteran', 'veteran'], -43000, 3500); m.wingmen(2); m.then('destroyAir', 'Shoot down all four bombers', 'raid'); guard(m, 'The bombers got through'); } },
-  { id: 'i7', title: 'Last Stand', time: 'dusk', start: 'air', par: [440, 320], brief: 'Everything they have left: six bombers and four escorts, two of them aces. Three wingmen. Nothing gets past.',
+  { id: 'i7', title: 'Last Stand', time: 'dusk', weather: 'snow', start: 'air', par: [440, 320], brief: 'Everything they have left: six bombers and four escorts, two of them aces. Three wingmen. Nothing gets past.',
     setup(m) { raid(m, 6, -44000, HOME); escorts(m, ['ace', 'ace', 'veteran', 'veteran'], -43000); m.wingmen(3); m.then('destroyAir', 'Shoot down all six bombers', 'raid'); guard(m, 'The bombers reached the base'); } }
 ];
 const race = [
@@ -92,7 +92,7 @@ const race = [
   { id: 'r3', title: 'Bridge Run', time: 'day', brief: 'One of the gates is under the bridge. Wings level, 30 metres off the water, and do not look at the towers.', course: [[-2500, -10200, 200], [-5400, -9800, 110], UNDER, [-5400, -5800, 160], [-2500, -5200, 250], [0, -8500, 250]] },
   { id: 'r4', title: 'Carrier Loop', time: 'golden', brief: 'Down to the carrier, once around it at deck height, and back. The deck crew will be watching.', course: [[3500, -12000, 150], [7000, -13000, 80], [7900, -15000, 60], [7000, -17000, 80], [5000, -16000, 120], [2500, -13000, 200], [0, -9000, 250]] },
   { id: 'r5', title: 'Fjord Dash', time: 'dusk', brief: 'Up the bay and into their fjord at low level, past the airfield and out over the top.', course: [[1000, -14000, 300], [2500, -20000, 300], [3400, -26000, 250], [3400, -29500, 200], [4000, -32000, 150], [4000, -35500, 300]] },
-  { id: 'r6', title: 'Coast Run', time: 'day', brief: 'A lap of the home island, hugging the ground. The gates sit 150 metres above whatever is under them.', course: [[-3000, -9000, 200], [-6500, -4500, 200], [-9000, -500, 220], [-6000, 2500, 200], [-2000, 1500, 180], [1500, -1000, 200], [0, -7500, 250]] },
+  { id: 'r6', title: 'Coast Run', time: 'day', weather: 'rain', brief: 'A lap of the home island, hugging the ground. The gates sit 150 metres above whatever is under them.', course: [[-3000, -9000, 200], [-6500, -4500, 200], [-9000, -500, 220], [-6000, 2500, 200], [-2000, 1500, 180], [1500, -1000, 200], [0, -7500, 250]] },
   { id: 'r7', title: 'Grand Tour', time: 'golden', brief: 'The long one: bay, bridge, carrier, islet and home. Thirteen gates. Save some concentration for the last one.',
     course: [[0, -9500, 220], [-2500, -10200, 200], [-5400, -9800, 110], UNDER, [-5400, -5800, 160], [-1500, -6500, 260], [3500, -11500, 200], [7000, -13000, 90], [7900, -15000, 70], [10500, -19000, 300], [6000, -22000, 350], [1500, -17000, 250], [0, -10500, 250]] }
 ].map(r => ({ ...r, start: 'air', race: true, setup(m) { m.course(r.course); m.then('gates', 'Fly every gate'); } }));
@@ -142,7 +142,7 @@ export const SANDBOX = {
     setup(m) { m.enemy('light', 0, 2600, -19000, PI, { skill: 'ace', tag: 'foe' }); m.then('destroyAir', 'Shoot him down with the cannon', 'foe'); } },
   furball: { id: 'furball', title: 'Furball', time: 'golden', start: 'air', brief: 'Four against four. Stay with your wingmen and keep your head turning.',
     setup(m) { for (let i = 0; i < 4; i++) m.enemy(i === 3 ? 'heavy' : 'light', -1500 + i * 900, 2600 + (i % 3) * 250, -20000 - (i % 2) * 800, PI, { skill: 'veteran', tag: 'foe' }); m.wingmen(3); m.then('destroyAir', 'Win the fight', 'foe'); } },
-  survival: { id: 'survival', title: 'Survival', time: 'dusk', start: 'air', brief: 'Five waves, each bigger and better flown than the last. Nobody is coming to help.',
+  survival: { id: 'survival', title: 'Survival', time: 'night', start: 'air', brief: 'Five waves, each bigger and better flown than the last. Nobody is coming to help.',
     setup(m) { [[1, 'rookie'], [2, 'rookie'], [2, 'veteran'], [3, 'veteran'], [3, 'ace']].forEach(([n, skill], w) => { for (let i = 0; i < n; i++) m.enemy(i === 2 ? 'heavy' : 'light', -900 + i * 900, 2400 + i * 200, -20000 - w * 22000 - i * 400, PI, { skill, tag: 'w' + w }); m.then('destroyAir', `Wave ${w + 1} of 5`, 'w' + w); }); } },   // later waves start further out, so they arrive in turn
   circuit: { id: 'circuit', title: 'Bay Circuit', time: 'day', start: 'air', race: true, brief: 'Eight gates round the bay. Fly it clean, then fly it faster.',
     setup(m) { m.course([[0, -7000, 260], [2500, -10500, 320], [6500, -13500, 220], [10500, -11500, 300], [11500, -7000, 240], [8000, -3500, 280], [4000, -2500, 220], [1000, -4500, 200]]); m.then('gates', 'Fly through the gates'); } },

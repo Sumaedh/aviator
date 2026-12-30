@@ -41,12 +41,12 @@ const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT
 stage.onThunder = () => audio.thunder();
 const aim = { yaw: 0, pitch: 0 }, aimDir = new THREE.Vector3(0, 0, -1), camDir = new THREE.Vector3(0, 0, -1), camUp = new THREE.Vector3(0, 1, 0);
 const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), rp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), q0 = new THREE.Quaternion();
-const AIRS = { golden: { x: 1.5, z: 1, gust: 0.13 }, day: { x: 4.2, z: 1.8, gust: 0.28 }, dusk: { x: 2.5, z: -1, gust: 0.16 }, storm: { x: 9, z: 4, gust: 1 } };   // wind (m/s, the way the air moves) and rough air for each sky
+const AIRS = { golden: { x: 1.5, z: 1, gust: 0.13 }, day: { x: 4.2, z: 1.8, gust: 0.28 }, dusk: { x: 2.5, z: -1, gust: 0.16 }, night: { x: 1, z: 1, gust: 0.08 }, storm: { x: 9, z: 4, gust: 1 } };   // wind (m/s, the way the air moves) and rough air for each sky
 if (save.scheme && save.scheme !== 'standard' && !Object.keys(save.skins).length) for (const k of ['peregrine', 'condor', 'swift', 'marlin']) save.skins[k] = save.scheme;   // saves from before each aircraft had its own paint
 const skin = () => (SCHEMES[save.skins[save.aircraft]] ? save.skins[save.aircraft] : 'standard');
 save.pilot = look(save.pilot); dress(SUITS[save.pilot.suit][1]);
 const level = () => ui.tab === 'story' ? STORY[ui.chapter] : ui.tab === 'campaign' ? EVENTS[ui.event].levels[ui.level] : ui.tab === 'online' ? SANDBOX.arena : SANDBOX[ui.sub], fixed = () => ui.tab === 'campaign' || ui.tab === 'story', tell = s => s.replaceAll('{you}', save.name || 'Pilot');   // fixed: the level sets its own sky. tell: a story line with the player's callsign in it
-const LANDS = { strike: 'desert', intercept: 'winter' }, land = () => ui.tab === 'story' ? STORY[ui.chapter].story.land : ui.tab === 'campaign' ? LANDS[EVENTS[ui.event].id] || 'temperate' : ui.tab === 'online' ? 'temperate' : save.land || 'temperate';   // the same landforms in three climates: Strike is flown over desert, Intercept in winter, Free flight as chosen
+const LANDS = { strike: 'desert', intercept: 'winter' }, sky = () => fixed() ? level().weather || 'clear' : save.weather || 'clear', land = () => ui.tab === 'story' ? STORY[ui.chapter].story.land : ui.tab === 'campaign' ? LANDS[EVENTS[ui.event].id] || 'temperate' : ui.tab === 'online' ? 'temperate' : save.land || 'temperate';   // the same landforms in three climates: Strike is flown over desert, Intercept in winter, Free flight as chosen
 
 // ---------------------------------------------------------------- who is holding what: a mouse, a touchpad, thumbs on glass, keys, a gamepad
 // mouse = locked pointer, fly to where you point. pointer = no lock: the cursor's distance from the middle of the screen is the stick (good on touchpads). touch = on-screen stick. keys = keyboard only.
@@ -78,14 +78,14 @@ function populate() {
 }
 let duel = null, duelEnd = 0, sceneKey = '';
 function attract() { // behind the menu: two fighters of the same era flying a guns-only duel over the bay, filmed over each one's shoulder. In the hangar: your aircraft and two wingmen, flying steady so you can look at the paint
-  const hangar = ui.tab === 'hangar', key = [hangar, save.aircraft, skin(), fixed() ? level().time : ui.time, land()].join(); if (key === sceneKey && mode === 'menu' && player?.alive && battle.aircraft.includes(player) && !duelEnd) return; sceneKey = key; duelEnd = 0;   // nothing to rebuild: the fight goes on while you change page
+  const hangar = ui.tab === 'hangar', key = [hangar, save.aircraft, skin(), fixed() ? level().time : ui.time, land(), sky()].join(); if (key === sceneKey && mode === 'menu' && player?.alive && battle.aircraft.includes(player) && !duelEnd) return; sceneKey = key; duelEnd = 0;   // nothing to rebuild: the fight goes on while you change page
   battle.reset(); battle.net = null; mission = null; gen++; battle.era = SPECS[save.aircraft].era;
   const sp = battle.era === 'jet' ? 190 : 105, alt = hangar ? 520 : 1100, lead = battle.addAircraft(save.aircraft, 0, { mode: 'fighter', skill: hangar ? 'veteran' : 'ace' }).place(HOME.x + 2600, alt, HOME.z - 6500, 1.2, sp);
   lead.ai.patrol = { x: HOME.x + 1500, y: alt, z: HOME.z - 7500 }; duel = null;
   if (hangar) for (let i = 1; i <= 2; i++) { const w = battle.addAircraft(save.aircraft, 0, { mode: 'fighter' }).place(lead.pos.x - 40 * i, 515, lead.pos.z + (i % 2 ? 35 : -35) * i, 1.2, sp); w.ai.leader = lead; w.ai.slot = i; }
   else { duel = battle.addAircraft({ peregrine: 'condor', condor: 'peregrine', swift: 'marlin', marlin: 'swift' }[save.aircraft], 1, { mode: 'fighter', skill: 'ace' }).place(lead.pos.x + Math.sin(1.2) * 1700, alt + 120, lead.pos.z - Math.cos(1.2) * 1700, 1.2 + Math.PI, sp);
     for (const a of [lead, duel]) a.stores.aam = a.stores.rocket = a.stores.bomb = 0; }                       // guns only: the fight stays close and lasts
-  player = lead; stage.setTime(fixed() ? level().time : ui.time, land()); world.climate(land()); populate();
+  player = lead; stage.setTime(fixed() ? level().time : ui.time, land(), sky()); world.climate(land()); populate();
 }
 function fly(o = {}) {
   sceneKey = '';
@@ -95,7 +95,7 @@ function fly(o = {}) {
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
   if (def.guns) for (const a of battle.aircraft) a.stores.aam = 0;                                                  // a gun duel: nobody carries missiles
   player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;   // 'pilot' (hands-on) keeps the protections and takes the stick straight to the fly-by-wire: see control()
-  const sky = ui.tab === 'free' ? ui.time : def.time; stage.setTime(sky, land()); world.climate(land()); Object.assign(battle.air, AIRS[sky] || AIRS.day); populate();
+  const hour = ui.tab === 'free' ? ui.time : def.time; stage.setTime(hour, land(), sky()); world.climate(land()); Object.assign(battle.air, AIRS[hour] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
   duel = null; capOff(); lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); else cine = null;
@@ -327,7 +327,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 19, NEWS = ['The picture has been rebuilt to look better and run faster: towering clouds, natural light, true tarmac, soft shade where things meet', 'Motion blur follows real movement: the land streaks past, the aircraft you are chasing stays sharp. Full, half or off in Settings, Display', 'Low graphics now have the same light, clouds, shadows and glow as High, sharpened up to your screen', 'Auto graphics remember what runs smoothly on your computer', 'Mountains no longer show thin gaps, and the sea mirrors the land correctly behind the menu'];
+const RELEASE = 20, NEWS = ['Rain: it streaks past you at speed, beads on the canopy, and turns runways and the carrier deck into mirrors', 'Snow falls in winter storms and blows across the tarmac in drifts', 'Night: stars, a moon, lit runways and streets, lights on every wing tip, and a landing light when your wheels are down', 'Pick the hour and the weather yourself in Free Flight', 'Some sorties now fly at night, in rain or in snow, and big clouds have darker, rougher undersides'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -540,7 +540,7 @@ function drawMenu() {
     heading('Free', 'flight'); chips('Mode', () => ui.sub, v => { ui.sub = v; }, [['free', 'Free flight'], ['instant', 'Dogfight'], ['duel', 'Gun duel'], ['furball', 'Furball'], ['survival', 'Survival'], ['circuit', 'Bay circuit'], ['trap', 'Carrier landing'], ['range', 'Bombing range']]);
     if (ui.sub === 'instant') { stepper('Enemies', () => ui.enemies, v => { ui.enemies = v; }, 1, 8); stepper('Wingmen', () => ui.wingmen, v => { ui.wingmen = v; }, 0, 7); chips('Skill', () => ui.skill, v => { ui.skill = v; }, [['rookie', 'Rookie'], ['veteran', 'Veteran'], ['ace', 'Ace']]); }
     else chips('Start', () => ui.start, v => { ui.start = v; }, [['runway', 'Runway'], ['carrier', 'Carrier'], ['air', 'Over the bay'], ['approach', 'On final'], ['bridge', 'At the bridge'], ['peak', 'Under the peak']]);
-    chips('Sky', () => ui.time, v => { ui.time = v; }, [['golden', 'Golden hour'], ['day', 'Midday'], ['dusk', 'Dusk'], ['storm', 'Storm']]); chips('Land', () => save.land || 'temperate', v => { save.land = v; }, [['temperate', 'Green'], ['winter', 'Winter'], ['desert', 'Desert']]); planes(); const def = level(); drawMap(def); title = def.title; brief = def.brief;
+    chips('Sky', () => ui.time, v => { ui.time = v; }, [['golden', 'Golden hour'], ['day', 'Midday'], ['dusk', 'Dusk'], ['night', 'Night'], ['storm', 'Storm']]); chips('Weather', () => save.weather || 'clear', v => { save.weather = v; }, [['clear', 'Clear'], ['rain', 'Rain'], ['snow', 'Snow']]); chips('Land', () => save.land || 'temperate', v => { save.land = v; }, [['temperate', 'Green'], ['winter', 'Winter'], ['desert', 'Desert']]); planes(); const def = level(); drawMap(def); title = def.title; brief = def.brief;
   } else if (ui.tab === 'online') {
     heading('Online', 'dogfight'); const here = location.hostname === SITE.split('/')[0] || params.get('net') === 'local';
     page.append(el('p', 'note', `Fly against friends. One of you opens a room and shares its code; the others join with it. Up to about eight players. ${here ? '' : `<b>Online play only works on the website: <a href="https://${SITE}/" target="_blank" rel="noopener">${SITE}</a></b>`}`));
@@ -653,7 +653,7 @@ function advance(dt) {
   if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
   pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();
   const alpha = running ? acc : 0, p = player;
-  lead(alpha, true); events(); sync(alpha, dt); updateCamera(dt, alpha); world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock); fx.update(running ? dt : 0, battle, crafts);
+  lead(alpha, true); events(); sync(alpha, dt); updateCamera(dt, alpha); world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock); fx.update(running ? dt : 0, battle, crafts); stage.weather.nav(crafts, p);
   if (mode === 'fly' || mode === 'result') {
     const pullUp = p.alive && !p.onGround && !p.gearDown && p.pos.y + p.vel.y * 4 < Math.max(0, terrainHeight(p.pos.x + p.vel.x * 4, p.pos.z + p.vel.z * 4)) + 25;
     const stall = p.alive && !p.onGround && (p.ias < p.spec.vStall * 1.08 || p.alpha > p.spec.alphaStall * 0.93);

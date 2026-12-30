@@ -43,8 +43,9 @@ void main() {
     vec3 p = cameraPosition + rd * t; float d = cloudAt(p, t < 16000.0 ? 1.0 : 0.0);
     if (d > 0.004) {
       float h = (p.y - CLOUD_LO) / (CLOUD_HI - CLOUD_LO), od = cloudAt(p + uSunDir * 90.0, 0.0) * 1.0 + cloudAt(p + uSunDir * 260.0, 0.0) * 1.7 + cloudAt(p + uSunDir * 620.0, 0.0) * 2.4;
+      vec2 lq = p.xz + uTime * vec2(11.0, 5.0); float lid = textureLod(uVol, vec3(lq * 0.00013, 0.62), 0.0).r * 0.55 + textureLod(uVol, vec3(lq * 0.0007, p.y * 0.0005 + 0.17), 0.0).r * 0.45 + (textureLod(uVol, vec3(lq * 0.0034, p.y * 0.003 + 0.44), 0.0).r - 0.45) * 0.4;   // how much cloud lies overhead: the underside of a big cloud is light and dark in patches, not one grey
       float light = exp(-od * 1.5) * 0.75 + exp(-od * 0.38) * 0.32, powder = 1.0 - 0.55 * exp(-d * 5.0) * (1.0 - max(mu, 0.0));   // once straight through, once after bouncing about inside
-      vec3 c = uSunCol * light * powder * (0.35 + 0.65 * hg) * 1.25 + mix(uHaze * 0.5, uZenith * 0.95 + uHaze * 0.3, h) * (0.55 + 0.45 * h) * (0.6 + 0.6 * exp(-od * 0.6));
+      vec3 c = uSunCol * light * powder * (0.35 + 0.65 * hg) * 1.25 + mix(uHaze * 0.5, uZenith * 0.95 + uHaze * 0.3, h) * (0.55 + 0.45 * h) * (0.6 + 0.6 * exp(-od * 0.6)) * mix(1.0, mix(1.75, 0.35, smoothstep(0.22, 0.66, lid)), 1.0 - 0.7 * smoothstep(0.05, 0.4, h));
       float a = 1.0 - exp(-d * min(dt, 900.0) * 0.0085); acc += T * a * c; tm += T * a * t; T *= 1.0 - a;
     }
   }
@@ -82,7 +83,7 @@ void main() {
   vec2 f = (gl_FragCoord.xy - 0.5 - floor(uD * 0.5)) / uD, b = floor(f), k = f - b; bool before = z < 400.0 && texelFetch(tDist, clamp(p / D, ivec2(0), top), 0).g > z;                         // in front of all cloud
   for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), top); float zq = zAt(q * D + D / 2), zc = zq < 400.0 && texelFetch(tDist, q, 0).g > zq ? 1e9 : zq, w = (o.x == 1 ? k.x : 1.0 - k.x) * (o.y == 1 ? k.y : 1.0 - k.y) + 0.001, v = w / (0.02 + abs(zc - z) / min(zc, z)); w /= 0.02 + abs(zq - z) / min(zq, z);
     cl += texelFetch(tCloud, q, 0) * v; V += v; ao += texelFetch(tShade, q, 0).r * w; W += w; }
-  cl = before ? vec4(0.0, 0.0, 0.0, 1.0) : cl / V; ao /= W; float lum = dot(col, vec3(0.3, 0.6, 0.1)); ao = mix(ao, 1.0, 0.35 * smoothstep(0.6, 2.5, lum));                              // direct sunlight fills a corner that skylight does not reach
+  cl = before || (z < 1e8 && V < 0.003) ? vec4(0.0, 0.0, 0.0, 1.0) : cl / V; ao /= W; float lum = dot(col, vec3(0.3, 0.6, 0.1)); ao = mix(ao, 1.0, 0.35 * smoothstep(0.6, 2.5, lum));                              // direct sunlight fills a corner that skylight does not reach
   if (px.a > 0.01 && px.a < 0.99) {   // an edge against the sky, part something and part sky (the sky alone writes no alpha): each part gets the cloud that lies in front of it
     vec3 S = vec3(-1.0); vec4 C = vec4(0.0); float n = z;
     for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854; ivec2 q = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * 2.0)), ivec2(0), ivec2(uSize) - 1); float zq = zAt(q); n = min(n, zq); if (zq < 1e8 || S.r >= 0.0) continue; vec4 s = texelFetch(tDiffuse, q, 0); if (s.a > 0.01) continue; S = s.rgb; C = texelFetch(tCloud, clamp(q / D, ivec2(0), top), 0); }

@@ -16,6 +16,7 @@ export const FLATS = [ // cx, cz, halfX, halfZ, elevation, margin: ground levell
   [4000, -33500, 800, 1700, 22, 1400]  // enemy base
 ];
 export const HOME = { x: 0, z: -3200, elev: 18, halfLen: 1250 };            // runway along z, centred here
+export const TOWN = { x: HOME.x + 1232, z: HOME.z + 476, nx: 11, nz: 20, px: 62, pz: 72 }; // the harbour town beside the home base: a grid of streets, one building to a block
 export const ENEMY_BASE = { x: 4000, z: -33500, elev: 22, halfLen: 1100 };
 export const CARRIER = { x: 7000, z: -15000, deck: 20, halfLen: 150, halfW: 34 }; // anchored, bow to the north
 

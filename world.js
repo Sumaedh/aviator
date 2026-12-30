@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR, AIR_GLSL, air } from './gfx.js';
-import { TERRAIN_GLSL, HOME, ENEMY_BASE, CARRIER, BRIDGE, FLATS, terrainHeight, RELIEF, dotPixels, DOTS_GLSL, sfbm } from './terrain.js';
+import { TERRAIN_GLSL, TOWN, HOME, ENEMY_BASE, CARRIER, BRIDGE, FLATS, terrainHeight, RELIEF, dotPixels, DOTS_GLSL, sfbm } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const DOTS = { value: new THREE.DataTexture(dotPixels(), 512, 512) }; DOTS.value.needsUpdate = true;
@@ -16,7 +16,6 @@ export function loadGround(url, size = 1024) { const im = new Image(); im.onload
   for (let i = 0; i < GROUND_N; i++) { x.drawImage(im, (i % 2) * 1024, (i >> 1) * 1024, 1024, 1024, 0, 0, size, size); data.set(x.getImageData(0, 0, size, size).data, i * size * size * 4); }
   GROUND.value.dispose(); GROUND.value = groundArray(data, size); }; im.src = url; }
 
-const TOWN = { x: HOME.x + 1232, z: HOME.z + 476, nx: 11, nz: 20, px: 62, pz: 72 }; // the harbour town beside the home base: a grid of streets, one building to a block
 // ---------------------------------------------------------------- terrain: nested grids, heights computed in the vertex shader
 const N = 128, CELLS = [12, 48, 192, 768];
 function gridGeometry(gap = 0) { // gap: leave out the middle, this many cells each way, where a finer grid always lies. (N+1)^2 grid in -N/2..N/2
@@ -95,11 +94,11 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x);                                                              // winter: wind-blown ground shows through the thin places
         if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.8 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.55), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
-        float rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
+        float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
         if (h > 2.5 && tq.x > -6.0 && tq.x < ${TOWN.nx * TOWN.px + 6}.0 && tq.y > -6.0 && tq.y < ${TOWN.nz * TOWN.pz + 6}.0) { vec2 gs = abs(fract(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0) + 0.5) - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0);
-          col = mix(mix(col, vec3(0.15, 0.14, 0.12), 0.75), vec3(0.075, 0.074, 0.073) * (0.8 + 0.4 * nFine), 1.0 - smoothstep(3.6, 4.6, min(gs.x, gs.y))); trees = 0.0; }
-        if (abs(tq.y) < 4.2 && tq.x < 0.0 && tq.x > -${TOWN.x - HOME.x - 420}.0) col = vec3(0.075, 0.074, 0.073) * (0.8 + 0.4 * nFine);  // the road to the airfield
+          col = mix(mix(col, vec3(0.15, 0.14, 0.12), 0.75), vec3(0.075, 0.074, 0.073) * (0.8 + 0.4 * nFine), paved = 1.0 - smoothstep(3.6, 4.6, min(gs.x, gs.y))); trees = 0.0; }
+        if (abs(tq.y) < 4.2 && tq.x < 0.0 && tq.x > -${TOWN.x - HOME.x - 420}.0) { paved = 1.0; col = vec3(0.075, 0.074, 0.073) * (0.8 + 0.4 * nFine); }  // the road to the airfield
         // Airfields: asphalt runway with painted markings, concrete apron with joints.
         for (int b = 0; b < 2; b++) {
           vec2 q = vWp.xz - BASES[b].xy; float L = BASES[b].z;
@@ -112,20 +111,22 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
               + step(150.0, end) * step(end, 172.0) * step(8.0, ax) * step(ax, 14.0) + step(300.0, end) * step(end, 345.0) * step(7.0, ax) * step(ax, 15.0);
             col = mix(col, vec3(0.62), clamp(paint, 0.0, 1.0) * (0.55 + 0.45 * nFine));
             col *= 1.0 - 0.45 * smoothstep(12.0, 0.0, ax) * smoothstep(60.0, 320.0, end) * (1.0 - smoothstep(320.0, 700.0, end)) * sNoise(vWp.xz * vec2(0.9, 0.03)); // tyre rubber
-            rough = 0.8; trees = 0.0;
+            rough = 0.8; trees = 0.0; paved = 1.0;
           } else if (q.x > 30.0 && q.x < 420.0 && abs(q.y) < 700.0) {
             vec2 j = abs(fract(q / 7.5) - 0.5);
             col = vec3(0.21, 0.205, 0.195) * gnd(vWp.xz * 2.0, dpx.xz * 2.0, dpy.xz * 2.0, 5.0, kN, kF) * (1.0 - 0.35 * step(0.485, max(j.x, j.y)));
             if (q.x < 58.0 || (q.x < 260.0 && abs(abs(q.y) - 560.0) < 14.0)) col = mix(col, vec3(0.6, 0.5, 0.08), step(abs(q.x - 44.0), 0.3) + step(abs(abs(q.y) - 560.0), 0.3) * step(58.0, q.x));
-            rough = 0.85; trees = 0.0;
+            rough = 0.85; trees = 0.0; paved = 1.0;
           }
         }
+        if (uFlakes > 0.0 && paved > 0.0) { float drift = smoothstep(0.42, 0.75, sNoise(vWp.xz * vec2(0.05, 0.012) + nMid) * 0.65 + dB.x * 0.35); col = mix(col, vec3(0.8, 0.83, 0.88), paved * uFlakes * (0.12 + 0.75 * drift)); }   // snow blown across the tarmac in long drifts
+        if (uWet > 0.0) { col *= 1.0 - uWet * mix(0.22, 0.5, paved) * (1.0 - snow); rough = mix(rough, mix(0.6, mix(0.34, 0.05, puddle(vWp.xz)), paved), uWet * (1.0 - snow)); }                            // wet ground is darker, and wet tarmac shines
         diffuseColor.rgb = col * (0.42 + 0.58 * cloudShadow(vWp)) * (0.4 + 0.6 * skyVis);                                         // cloud shadows drift over the land`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(rough, 0.25, wet * 0.8);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = clamp(1.0 - dCam / 9000.0, 0.0, 1.0);
         vec2 bump = dA.yz * (0.25 * cliff + 0.12 + 0.3 * trees) * (1.0 - smoothstep(2500.0, 11000.0, dCam)) + dB.yz * 0.4 * near * nearK * (cliff + trees + 0.2);
-        normal = normalize(mat3(viewMatrix) * normalize(nGeo - vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.7)));`);
+        normal = normalize(mat3(viewMatrix) * normalize(nGeo - vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.7) * (1.0 - 0.94 * paved * uWet)));`);
   }, grid ? 'terrain' : 'terrain-formula');
 }
 export function createTerrain(scene, renderer) {
@@ -179,7 +180,7 @@ export function createSea(scene, renderer) { let relief = -1;
         skyc += sunlit(vWp) * uSunCol * (pow(sd, mix(900.0, 70.0, farK)) * mix(40.0, 3.5, farK) + pow(sd, 90.0) * 0.9 * (1.0 - farK) + pow(sd, 12.0) * 0.14); // the sun's glitter path: sharp sparkles close by, a broad sheen far off
         float shallow = 1.0 - smoothstep(0.0, 30.0, vDepth);
         float cs = cloudShadow(vWp), sl = sunlit(vWp); skyc *= 0.55 + 0.45 * cs;
-        vec4 rc = uReflectM * vec4(vWp.x + n.x * 16.0, 0.0, vWp.z + n.z * 16.0, 1.0); vec4 rs = texture2D(uReflect, rc.xy / max(rc.w, 0.001)); skyc = mix(skyc, rs.rgb, clamp(rs.a, 0.0, 1.0) * uReflectOn * step(0.0, rc.w));   // land, ships and aircraft mirrored in the water, bent by the waves
+        vec4 rc = uReflectM * vec4(vWp.x + n.x * 16.0, 0.0, vWp.z + n.z * 16.0, 1.0); vec4 rs = texture2D(uReflect, rc.xy / max(rc.w, 0.001)); skyc = mix(skyc, skyc * (1.0 - min(rs.a, 1.0)) + rs.rgb, uReflectOn * step(0.0, rc.w) * step(abs(uMirrorY), 0.5));   // land, ships and aircraft mirrored in the water, bent by the waves
         vec3 light = uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9;
         vec3 body = mix(vec3(0.006, 0.028, 0.045), vec3(0.03, 0.2, 0.19), shallow) * light;
         body += vec3(0.0, 0.09, 0.07) * uSunCol * 0.3 * smoothstep(0.3, 1.0, crest + 0.5) * pow(max(dot(-v, uSunDir), 0.0), 3.0); // light through wave tops
@@ -391,7 +392,7 @@ export function createWorld(scene, renderer) {
   const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene), town = buildTown();
   scene.add(buildBase(HOME), buildBase(ENEMY_BASE), buildCarrier(), buildBridge(), town);
   const lamp = town.getObjectByName('lamp');
-  return { update(camera, agl, clock) { const camPos = camera.position; terrain.update(camPos); sea.update(camPos); trees.update(camPos, agl, camera); lamp.visible = Math.sin(clock * 1.6) > 0.55; },
+  return { update(camera, agl, clock) { const camPos = camera.position; terrain.update(camPos); sea.update(camPos); trees.update(camPos, agl, camera); lamp.visible = Math.sin(clock * 1.6) > 0.55; const on = AIR.uLamps.value; MATS.flood.emissiveIntensity = 0.2 + 5.8 * on; MATS.wall.emissiveIntensity = 1.6 * on; },
     climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.set(c[0], c[1]); trees.show(!c[1], !c[0] && !c[1]); } };   // winter keeps the spruce and loses the leaf trees; the desert has neither
 }
 export { MATS, box, cyl, fuse };
