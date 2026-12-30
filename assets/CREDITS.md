@@ -98,3 +98,12 @@ Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is d
 - "Realistic fir trees pack (LODS, gameready)" by LOLIPOP, https://sketchfab.com/3d-models/realistic-fir-trees-pack-lods-gameready-f58e8b6d733e4b0586e5b7db847b89e7
 - "Realistic Palm Tree Low Poly" by Free Models., https://sketchfab.com/3d-models/realistic-palm-tree-low-poly-dc894acc16544bc69630e9a5232cf74c
 - "Various Forest Assets Pack" by Dari, https://sketchfab.com/3d-models/various-forest-assets-pack-cf138b8eb2d340cda643ed59f824989c
+
+### The home and its people
+
+- Everyone in the story scenes, and how they move: Microsoft Rocketbox Avatar Library, https://github.com/microsoft/Microsoft-Rocketbox, MIT licence, copyright (c) Microsoft Corporation. Changed: resized textures, lighter copies for a distance, clothes and hair recoloured, movements converted (`tools/people.py`, `tools/people.mjs`)
+- Furniture, fittings, stone, wood and plaster in the cottage at Skerry Point: Poly Haven, https://polyhaven.com, CC0. The room, its light, the outside of the cottage and the lighthouse were built for this game (`tools/home.py`, `tools/skerry.py`)
+- Photographs and the sea chart on the walls: rendered from the game itself (`tools/photos/`)
+- Voices in the scenes at home: spoken by Kokoro-82M, https://huggingface.co/hexgrad/Kokoro-82M, Apache 2.0 licence, from lines written for this game (`tools/voices.py`)
+
+MIT licence of the Rocketbox library: Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
