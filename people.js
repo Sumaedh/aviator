@@ -1,0 +1,29 @@
+// People: rigged figures with motion-captured movements (assets/people, packed by tools/people.py and tools/people.mjs from Microsoft Rocketbox, MIT). One set of clips fits every figure.
+// person(name) resolves to an actor { root, play, talk, look, hand, tick }: feet at the root's origin, facing +z. Near, about 7,000 triangles; beyond FAR metres, about 2,000.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+
+const CAST = { pilot: 'm', hale: 'm', rook: 'm', nell: 'f' }, FAR = 30, JAW = 0.15, LID = 1.1, files = new Map();   // the clips a figure uses: men's or women's
+const file = (n, base) => { let f = files.get(n); if (!f) files.set(n, f = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${base}people/${n}.glb`)); return f; };
+const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler(), Z = new THREE.Vector3(0, 0, 1);
+export async function person(name, { base = 'assets/', dress = m => { m.fog = false; } } = {}) { // dress(material) once per material: outdoors pass gfx.js's air
+  const [g, moves] = await Promise.all([file(name, base), file('moves_' + CAST[name], base)]);
+  if (!g.dressed) { g.dressed = true; g.scene.traverse(o => { if (!o.isMesh) return; const m = o.material; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; m.envMapIntensity = 0.7; if (m.alphaTest) { m.alphaToCoverage = true; o.castShadow = o.receiveShadow = false; } dress(m); }); }
+  const root = new THREE.Group(), fig = clone(g.scene), mixer = new THREE.AnimationMixer(fig), bone = n => fig.getObjectByName(n), B = { head: bone('Bip01_Head'), neck: bone('Bip01_Neck'), jaw: bone('Bip01_MJaw'), lids: ['REyeBlinkTop', 'LEyeBlinkTop'].map(n => bone('Bip01_' + n)), L: bone('Bip01_L_Hand'), R: bone('Bip01_R_Hand') }, jaw0 = B.jaw.quaternion.clone(), lid0 = B.lids.map(b => b.position.clone()), down = B.lids.map(b => new THREE.Vector3(-LID, 0, 0).applyQuaternion(b.quaternion));   // a lid is a point that slides down over the eye, in the figure's own centimetres
+  root.add(fig); const hi = [], lo = []; fig.traverse(o => { if (o.isSkinnedMesh) (o.name.startsWith('lo') || o.parent.name === 'lo' ? lo : hi).push(o); }); for (const o of lo) o.visible = false;
+  let now = null, base0 = null, target = null, speak = 0, open = 0, t = Math.random() * 9, blink = 2, yaw = 0, pitch = 0;
+  const act = n => { const c = THREE.AnimationClip.findByName(moves.animations, n); if (!c) throw new Error('no movement ' + n); return mixer.clipAction(c); };
+  mixer.addEventListener('finished', () => base0 && P.play(base0, 0.6));
+  const P = { name, root, bone,
+    play(n, fade = 0.5, { once = false, from = 0 } = {}) { const a = act(n); if (a === now) return P; a.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = true; a.time = from; a.play(); if (now && fade) now.crossFadeTo(a, fade, false); else now?.stop(); now = a; if (!once) base0 = n; return P; },   // a movement played once hands back to the one before it
+    talk(on) { speak = on ? 1 : 0; }, look(at) { target = at; }, hand: s => B[s],
+    tick(dt, dist = 0) { const far = dist > FAR; for (const o of hi) o.visible = !far; for (const o of lo) o.visible = far; mixer.update(dt); if (far) return; t += dt;
+      if (target) { root.updateWorldMatrix(true, true); B.head.getWorldPosition(v); w.copy(target).sub(v); root.getWorldQuaternion(q).invert(); w.applyQuaternion(q); } else w.set(0, 0, 1);   // turn the neck and the head, each by its share, toward what is looked at
+      const k = 1 - Math.exp(-dt * 3.2), ty = target ? THREE.MathUtils.clamp(Math.atan2(w.x, w.z), -1.05, 1.05) : 0, tp = target ? THREE.MathUtils.clamp(-Math.atan2(w.y, Math.hypot(w.x, w.z)), -0.45, 0.5) : 0; yaw += (ty - yaw) * k; pitch += (tp - pitch) * k;
+      if (Math.abs(yaw) + Math.abs(pitch) > 1e-3) for (const [b, s] of [[B.neck, 0.4], [B.head, 0.6]]) { b.parent.getWorldQuaternion(q); root.getWorldQuaternion(q2); q.invert().multiply(q2); e.set(pitch * s, yaw * s, 0, 'YXZ'); q2.setFromEuler(e); q2.premultiply(q).multiply(q.invert()); b.quaternion.premultiply(q2); b.updateWorldMatrix(false, false); }
+      open += ((speak ? Math.max(0, 0.35 + 0.4 * Math.sin(t * 17) * Math.sin(t * 6.3 + 1) + 0.25 * Math.sin(t * 27)) : 0) - open) * (1 - Math.exp(-dt * 22)); B.jaw.quaternion.copy(jaw0).multiply(q.setFromAxisAngle(Z, open * JAW));
+      if ((blink -= dt) < -0.14) blink = 1.8 + Math.random() * 3.6; const shut = blink < 0 ? Math.sin(-blink / 0.14 * Math.PI) : 0; B.lids.forEach((b, i) => b.position.copy(lid0[i]).addScaledVector(down[i], 0.12 + 0.88 * shut)); } };
+  return P;
+}
