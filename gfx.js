@@ -215,7 +215,8 @@ export function createStage(canvas) {
 
   // The player's own aircraft seen from its cockpit is drawn in a second pass (layer 1): its own depth range, so parts a hand's width from the eye
   // are not cut off, squeezed into the front of the depth buffer so it always lies in front of the world; and a shadow map tight enough for canopy frames.
-  const pitCam = new THREE.PerspectiveCamera(); pitCam.layers.set(1); sun.layers.enable(1); const sc = sun.shadow.camera, sh = sun.shadow;
+  // Every light is on every layer: if two passes of a frame see a different number of lights, three.js looks up every material in the world again (4 ms a frame on the owner's laptop).
+  const pitCam = new THREE.PerspectiveCamera(); pitCam.layers.set(1); sun.layers.enableAll(); const sc = sun.shadow.camera, sh = sun.shadow;
   const pit = { enabled: false, get on() { return this.enabled; }, camera: pitCam, before() { const e = pitCam.projectionMatrix.elements;
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();

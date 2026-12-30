@@ -388,7 +388,7 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
   parts.vapor = [1, -1].map(side => { const w = D.wings[0], v = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: puffTex, transparent: true, opacity: 0, depthWrite: false, fog: false, side: THREE.DoubleSide })); // cloud that forms over the wings in a hard pull
     v.rotation.x = -Math.PI / 2; v.position.set(side * (w.at[0] + w.span * 0.42), w.at[1] + 0.3, w.at[2] + w.sections[0].chord * 0.55); v.scale.set(w.span * 0.95, w.sections[0].chord * 0.85, 1); g.add(v); return v; });
   parts.gear = weld(gear); g.add(parts.gear);
-  if (pit && D.nozzles.length) { const n = D.nozzles[0], lamp = new THREE.PointLight(0xffa066, 0, 40, 2); lamp.position.set(0, n[1], n[2] + 3); g.add(lamp); parts.lamp = lamp; }   // the flame lights the tail of your own aircraft
+  if (pit && D.nozzles.length) { const n = D.nozzles[0], lamp = new THREE.PointLight(0xffa066, 0, 40, 2); lamp.position.set(0, n[1], n[2] + 3); lamp.layers.enableAll(); g.add(lamp); parts.lamp = lamp; }   // the flame lights the tail of your own aircraft
   const frame = new THREE.Group(), stay = new Set([parts.gear, parts.hub, parts.lamp, ...parts.burners, ...parts.vapor, ...parts.stores.aam, ...parts.stores.bomb, ...parts.stores.rocket]); for (const c of [...g.children]) if (!stay.has(c)) frame.add(c); g.add(frame); // everything a modelled airframe replaces
   Object.assign(parts, { frame, key, team, scheme, own: pit, tag });
   g.scale.setScalar(scale); g.userData = parts; applySkin(g);
