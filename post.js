@@ -132,7 +132,7 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
   Object.assign(lensU, D, { tDiffuse: { value: lit.texture }, tBloom: { value: null }, tBeam: { value: beam.texture }, uBack: back, uMov: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4(0, 0, 0, -1)) }, uMovD: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4()) }, uMovG: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4(0, 1, 0, 1e9)) } });
   M.lens = pass(lensFrag.replace('//DEPTH', DEPTH + `uniform sampler2D tBloom, tBeam; uniform mat4 uBack; uniform vec4 uMov[${MOVERS}], uMovD[${MOVERS}], uMovG[${MOVERS}];`), lensU);
   const draw = (m, to) => { quad.material = m; renderer.setRenderTarget(to); quad.render(renderer); };
-  const wasVP = new THREE.Matrix4(), wasPos = new THREE.Vector3(), wasDir = new THREE.Vector3(), dir = new THREE.Vector3(), v = new THREE.Vector3(), tag = new Map(), near = []; let flip = 0, frame = 0, fresh = true, shafts = false;
+  const was = new THREE.Color(), wasVP = new THREE.Matrix4(), wasPos = new THREE.Vector3(), wasDir = new THREE.Vector3(), dir = new THREE.Vector3(), v = new THREE.Vector3(), tag = new Map(), near = []; let flip = 0, frame = 0, fresh = true, shafts = false, plain = false;
   function movers(list, dt) {   // where each nearby aircraft was a frame ago: it is blurred by its own motion across the picture, and one that flies along with the camera stays sharp
     near.length = 0; for (const m of list) { const r = m.r; m.d = m.pos.distanceTo(camera.position) - r; if (m.d < 4000) near.push(m); } near.sort((a, b) => a.d - b.d);
     for (let i = 0; i < MOVERS; i++) { const m = near[i], a = lensU.uMov.value[i]; if (!m) { a.w = -1; continue; } const b = lensU.uMovD.value[i], was = tag.get(m.key); v.copy(m.pos).applyMatrix4(camera.matrixWorldInverse); a.set(v.x, v.y, v.z, m.r);
@@ -142,9 +142,10 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
   }
   return {
     cloudU, get samples() { return samples; },
-    setSize(w, h, outW, outH, q) {   // w, h: pixels the world is drawn at; outW, outH: pixels on the screen
-      const s = [2, 2, 4, 4][q], d = [4, 3, 2, 2][q]; if (!world || s !== samples) { world?.dispose(); samples = s; world = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }); M.lay.uniforms.tDiffuse.value = world.texture; D.tDepth.value = world.depthTexture; }
-      size.set(w, h); sizeOut.set(outW, outH); D.uD.value = d; cloudU.uSteps.value = [16, 20, 26, 40][q]; world.setSize(w, h); lit.setSize(w, h); flat.setSize(w, h); const lw = Math.ceil(w / d), lh = Math.ceil(h / d); for (const t of [now, ...old, ...shade]) t.setSize(lw, lh);
+    setSize(w, h, outW, outH, q, lite) {   // w, h: pixels the world is drawn at; outW, outH: pixels on the screen
+      const s = [2, 2, 4, 4][q], d = lite ? 5 : [4, 4, 4, 3][q]; plain = lite;   // measured on Intel graphics: clouds at a half size cost more than everything else together, at a quarter they look the same
+      if (!world || s !== samples) { world?.dispose(); samples = s; world = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }); M.lay.uniforms.tDiffuse.value = world.texture; D.tDepth.value = world.depthTexture; }
+      size.set(w, h); sizeOut.set(outW, outH); D.uD.value = d; cloudU.uSteps.value = lite ? 12 : [16, 18, 20, 32][q]; world.setSize(w, h); lit.setSize(w, h); flat.setSize(w, h); const lw = Math.ceil(w / d), lh = Math.ceil(h / d); for (const t of [now, ...old, ...shade]) t.setSize(lw, lh);
       down.forEach((t, i) => t.setSize(Math.max(2, w >> i + 1), Math.max(2, h >> i + 1))); up.forEach((t, i) => t.setSize(down[i].width, down[i].height)); beam.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); fresh = true;
     },
     render(dt, list) {
@@ -154,11 +155,11 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
       if (fresh) wasVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); back.value.multiplyMatrices(wasVP, camera.matrixWorld);
       lensU.uShutter.value = fresh || dt <= 0 ? 0 : Math.min(1, 0.011 / dt); movers(list, dt);                                   // the shutter is open for a ninetieth of a second, whatever the frame rate
       cloudU.uCamWorld.value.copy(camera.matrixWorld); cloudU.uCamPos.value.copy(camera.position); cloudU.uFrame.value = frame = (frame + 1) % 512; keep.value = fresh ? 0 : 0.88;
-      draw(M.cloud, now); flip ^= 1; M.gather.uniforms.tOld.value = old[flip ^ 1].texture; draw(M.gather, old[flip]); draw(M.shade, shade[0]); draw(M.soften, shade[1]);
+      draw(M.cloud, now); flip ^= 1; M.gather.uniforms.tOld.value = old[flip ^ 1].texture; draw(M.gather, old[flip]); if (!plain) { draw(M.shade, shade[0]); draw(M.soften, shade[1]); } else if (fresh) { renderer.getClearColor(was); const a = renderer.getClearAlpha(); renderer.setClearColor(0xffffff, 1); renderer.setRenderTarget(shade[1]); renderer.clear(); renderer.setClearColor(was, a); }   // Performance: no contact shade
       M.lay.uniforms.tCloud.value = old[flip].texture; draw(M.lay, lit);
       down.forEach((t, i) => { const u = M.down.uniforms, src = i ? down[i - 1] : lit; u.tDiffuse.value = src.texture; u.uPx.value.set(0.5 / src.width, 0.5 / src.height); u.uFirst.value = i ? 0 : 1; draw(M.down, t); });
       let low = down[4]; for (let i = 3; i >= 0; i--) { const u = M.up.uniforms; u.tDiffuse.value = low.texture; u.tSharp.value = down[i].texture; u.uPx.value.set(1 / low.width, 1 / low.height); u.uMix.value = 0.9; draw(M.up, up[i]); low = up[i]; } lensU.tBloom.value = low.texture;
-      if (lensU.uSunVis.value > 0.001) { draw(M.shaft, beam); shafts = true; } else if (shafts) { renderer.setRenderTarget(beam); renderer.clear(); shafts = false; }
+      if (lensU.uSunVis.value > 0.001 && !plain) { draw(M.shaft, beam); shafts = true; } else if (shafts) { renderer.setRenderTarget(beam); renderer.clear(); shafts = false; }
       const grow = sizeOut.x > size.x, g = lensU.uGrain.value; if (grow) { M.enlarge.uniforms.uGrain.value = g; lensU.uGrain.value = 0; draw(M.lens, flat); lensU.uGrain.value = g; draw(M.enlarge, null); } else draw(M.lens, null);
       wasVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); wasPos.copy(camera.position); wasDir.copy(dir); fresh = false;
     }

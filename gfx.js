@@ -224,10 +224,10 @@ export function createStage(canvas) {
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit });
 
-  let quality = 2, scale = 1, drawnH = 1; const sunScreen = new THREE.Vector3();
+  let quality = 2, scale = 1, drawnH = 1, lite = false; const sunScreen = new THREE.Vector3();
   function resize() {   // the canvas always has the screen's own pixels; the world is drawn at a share of them and enlarged (Ultra: at more of them, and averaged down by the browser)
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = devicePixelRatio || 1, out = quality > 2 ? Math.min(Math.max(dpr, 1.5), 2) : Math.min(dpr, 1.25), k = [0.55, 0.75, 1, 1][quality] * scale;
-    renderer.setPixelRatio(out); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(ms); drawnH = ms.y * k; post.setSize(Math.max(8, Math.round(ms.x * k)), Math.max(8, Math.round(ms.y * k)), ms.x, ms.y, quality);
+    renderer.setPixelRatio(out); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(ms); drawnH = ms.y * k; post.setSize(Math.max(8, Math.round(ms.x * k)), Math.max(8, Math.round(ms.y * k)), ms.x, ms.y, quality, lite);
     camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { sun.shadow.mapSize.set(px, px); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   }
   new ResizeObserver(resize).observe(canvas); resize();
@@ -265,7 +265,7 @@ export function createStage(canvas) {
   AIR.uReflect.value = mirror.texture;
   function reflect() {
     const P = camera.position, wet = AIR.uWet.value > 0 && FIELDS.find(f => Math.abs(P.x - f[0]) < f[2] && Math.abs(P.z - f[1]) < f[3] && P.y > f[4] + 0.3 && P.y < f[4] + 130), Y = wet ? wet[4] : 0;   // in the rain near a runway or deck, the mirror is that wet surface
-    const on = wet || (quality >= 1 && P.y > 3 && P.y < 1500); AIR.uReflectOn.value = 0; if (!on) return; cut[0].constant = -Y - (wet ? 0.06 : 0.4); AIR.uMirrorY.value = Y;
+    const on = !lite && (wet || (quality >= 1 && P.y > 3 && P.y < 1500)); AIR.uReflectOn.value = 0; if (!on) return; cut[0].constant = -Y - (wet ? 0.06 : 0.4); AIR.uMirrorY.value = Y;
     seaMesh ??= scene.getObjectByName('sea'); { const k = [0.18, 0.22, 0.33, 0.4][quality] * Math.max(scale, 0.7); mirror.setSize(Math.max(4, ms.x * k | 0), Math.max(4, ms.y * k | 0)); }
     vcam.copy(camera); if (camera.view?.enabled) { vcam.projectionMatrix.elements[8] *= -1; vcam.projectionMatrixInverse.copy(vcam.projectionMatrix).invert(); } vcam.position.y = 2 * Y - vcam.position.y;   // the mirror's picture is the other way round, so the menu's sideways shift of the view is too
     camera.getWorldDirection(mv).add(camera.position); mv.y = 2 * Y - mv.y; mu.set(0, 1, 0).applyQuaternion(camera.quaternion); mu.y *= -1; vcam.up.copy(mu); vcam.lookAt(mv); vcam.updateMatrixWorld();
@@ -290,14 +290,16 @@ export function createStage(canvas) {
   const gl = renderer.getContext(), clock = gl.getExtension('EXT_disjoint_timer_query_webgl2'); let q = null, asked = false, gpu = 0, avg = 1 / 60, wait = 0, calm = 0, patience = 6;
   function timed(draw) { const run = clock && !q; if (run) { q = gl.createQuery(); gl.beginQuery(clock.TIME_ELAPSED_EXT, q); } draw(); if (run) { gl.endQuery(clock.TIME_ELAPSED_EXT); asked = true; }
     else if (asked && gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) { if (!gl.getParameter(clock.GPU_DISJOINT_EXT)) { const s = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e9; gpu = gpu ? gpu + (s - gpu) * 0.2 : s; } gl.deleteQuery(q); q = null; asked = false; } }
+  const SHARE = [0.55, 0.75, 1];
   function pace(dt) {
-    if (stage.lockQuality || dt <= 0) return; avg += (dt - avg) * 0.06; wait += dt; if (wait < 1.5) return;                    // a new size gets a moment to settle before it is judged
-    const late = avg > 1 / 52 && (!gpu || gpu > avg * 0.55), spare = avg < 1 / 50 && (gpu ? gpu < 0.0105 : true); calm = spare ? calm + dt : 0; let s = scale, k = quality;
-    if (late) { s *= Math.max(0.78, 0.94 / 60 / avg); if (s < 0.5) { if (k > 0) { k--; s = 0.75; } else s = 0.5; } if (calm === 0 && wait < 8) patience = Math.min(60, patience * 2); }
-    else if (calm > (gpu ? 2 : patience)) { s *= 1.1; if (s > 1) { if (k < 2) { k++; s = 0.7; } else s = 1; } calm = 0; }
-    if (Math.abs(s - scale) > 0.01 || k !== quality) { scale = s; quality = k; wait = 0; avg = 1 / 58; gpu = 0; resize(); stage.onPace?.(k, s); }
+    if (stage.lockQuality || dt <= 0) return; avg += (dt - avg) * 0.06; wait += dt; if (wait < (gpu > 0.025 ? 0.7 : 1.5)) return;                    // a new size gets a moment to settle before it is judged
+    const late = avg > 1 / 52 && (!gpu || gpu > avg * 0.55), spare = avg < 1 / 50 && (gpu ? gpu < 0.0105 : true), was = SHARE[quality] * scale; calm = spare ? calm + dt : 0; let want = was;
+    if (late) { want *= gpu ? Math.min(0.94, Math.max(0.55, Math.sqrt(0.0125 / gpu))) : Math.max(0.78, 0.94 / 60 / avg); if (calm === 0 && wait < 8) patience = Math.min(60, patience * 2); }   // timed graphics: straight to the size that fits, not a step at a time
+    else if (calm > (gpu ? 2 : patience)) { want *= gpu ? Math.min(1.25, Math.sqrt(0.0125 / gpu)) : 1.1; calm = 0; }
+    want = Math.min(1, Math.max(0.3, want)); if (Math.abs(want - was) < 0.01) return;
+    quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); wait = 0; avg = 1 / 58; gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
-  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, get time() { return time; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get gpu() { return gpu; }, lockQuality: false };
+  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, get time() { return time; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
   setTime('golden');
   return stage;
 }

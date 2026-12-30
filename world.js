@@ -417,9 +417,9 @@ function createTrees(scene) {
     }
     return out.map(o => new Float32Array(o));
   }
-  const NEAR = 2, look = new THREE.Vector3(); let centre = '', dirty = false, facing = 9;
-  return { grow(name) { if (name !== land) { land = name; cells.clear(); centre = ''; } }, update(p, agl, camera) {
-    if (agl > 3200) { for (const m of meshes) m.count = 0; centre = ''; return; }
+  const look = new THREE.Vector3(); let centre = '', dirty = false, facing = 9;
+  return { grow(name) { if (name !== land) { land = name; cells.clear(); centre = ''; } }, update(p, agl, camera, lite) {
+    const NEAR = lite ? 1 : 2; if (agl > 3200) { for (const m of meshes) m.count = 0; centre = ''; return; }
     camera.getWorldDirection(look); const yaw = Math.atan2(look.x, look.z), wide = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.max(camera.aspect, 1)) + 0.5, all = Math.abs(look.y) > 0.6; if (all !== (facing === 7) || (!all && Math.abs(Math.atan2(Math.sin(yaw - facing), Math.cos(yaw - facing))) > 0.35)) { facing = all ? 7 : yaw; dirty = true; }   // only woods in front of the camera are handed over, chosen again when it has turned twenty degrees
     const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL), key = cx + ',' + cz;
     if (key !== centre) { centre = key; queue.length = 0; for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) if (i * i + j * j <= R * R && !cells.has((cx + i) + ',' + (cz + j))) queue.push([cx + i, cz + j, i * i + j * j]); queue.sort((a, b) => b[2] - a[2]); dirty = true;
@@ -443,7 +443,7 @@ export function createWorld(scene, renderer) {
   const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene), town = buildTown();
   scene.add(buildBase(HOME), buildBase(ENEMY_BASE), buildCarrier(), buildBridge(), town);
   const lamp = town.getObjectByName('lamp');
-  return { update(camera, agl, clock) { const camPos = camera.position; terrain.update(camPos); sea.update(camPos); trees.update(camPos, agl, camera); lamp.visible = Math.sin(clock * 1.6) > 0.55; const on = AIR.uLamps.value; MATS.flood.emissiveIntensity = 0.2 + 5.8 * on; MATS.wall.emissiveIntensity = 1.6 * on; },
+  return { update(camera, agl, clock, lite) { const camPos = camera.position; terrain.update(camPos); sea.update(camPos); trees.update(camPos, agl, camera, lite); lamp.visible = Math.sin(clock * 1.6) > 0.55; const on = AIR.uLamps.value; MATS.flood.emissiveIntensity = 0.2 + 5.8 * on; MATS.wall.emissiveIntensity = 1.6 * on; },
     climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; sea.tone(c); TOWNMAT.color.setRGB(...(c.town || [1, 1, 1])); trees.grow(name); } };
 }
 export { MATS, box, cyl, fuse };
