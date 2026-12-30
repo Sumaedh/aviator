@@ -33,7 +33,7 @@ const HEIGHTS = `uniform float uCell; uniform vec2 uCentre;\n${TERRAIN_GLSL}
 function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or nothing where the graphics cannot draw into one so exact
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   return air(m, sh => {
-    Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole }, uGround: GROUND, uClimate: CLIMATE, uDots: DOTS, uGrid: { value: grid?.texture ?? null } });
+    Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole }, uGround: GROUND, uClimate: CLIMATE, uTropic: TROPIC, uDepth: DEPTH, uDots: DOTS, uGrid: { value: grid?.texture ?? null } });
     sh.vertexShader = `uniform float uCell; uniform vec2 uCentre; varying vec3 vWp; varying vec3 vWn;\n${grid ? 'uniform highp sampler2D uGrid;' : TERRAIN_GLSL}\n` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `
         vec2 wxz = position.xz * uCell + uCentre; float e = uCell * 0.6;
@@ -42,7 +42,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           if (k > 0.0) { vec2 a = sideways ? vec2(position.x, c0) : vec2(c0, position.z), b = sideways ? vec2(position.x, c0 + 4.0) : vec2(c0 + 4.0, position.z); hC = mix(${grid ? `texelFetch(uGrid, ivec2(a + ${N / 2}.5), 0).x, texelFetch(uGrid, ivec2(b + ${N / 2}.5), 0).x` : 'terrainH(a * uCell + uCentre), terrainH(b * uCell + uCentre)'}, k); } }
         vec3 objectNormal = normalize(vec3(ht.y, 2.0 * e, ht.z)); vWn = objectNormal;`)
       .replace('#include <begin_vertex>', `vec3 transformed = vec3(wxz.x, (hC < 0.0 ? hC * 2.0 - 1.0 : hC), wxz.y); vWp = vec3(wxz.x, hC, wxz.y);`);
-    sh.fragmentShader = `uniform vec4 uHole; uniform vec2 uClimate; uniform highp sampler2DArray uGround; varying vec3 vWp; varying vec3 vWn;\nuniform sampler2D uReliefN; uniform vec4 uReliefBox; uniform float uReliefOn;\n${HASH_GLSL}\n${DOTS_GLSL}\n${BASES_GLSL}
+    sh.fragmentShader = `uniform vec4 uHole; uniform vec4 uClimate; uniform float uTropic; uniform sampler2D uDepth; uniform highp sampler2DArray uGround; varying vec3 vWp; varying vec3 vWn;\nuniform sampler2D uReliefN; uniform vec4 uReliefBox; uniform float uReliefOn;\n${HASH_GLSL}\n${DOTS_GLSL}\n${BASES_GLSL}
       // A photograph of the ground (layer L of the sheet) at three sizes, each far larger than life: this land is seen from a cockpit, and true-size grain would blur away.
       // One tile every 60 m close to the ground, every 420 m from a few hundred metres up, every 2.6 km from high up.
       // The result is a detail layer around 1 that multiplies the terrain's own colours. Explicit gradients, because it is called inside branches.
@@ -54,6 +54,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vWp.x - uHole.x) < uHole.z && abs(vWp.z - uHole.y) < uHole.z) discard;         // a finer grid draws this part
         if (vWp.y < -4.0) discard;                                                                                         // sea bed: the sea lies over it
+        if (vWp.y < 9.0 && distance(vWp, cameraPosition) > 500.0 && textureLod(uDepth, (vWp.xz - uReliefBox.xy) * uReliefBox.zw, 0.0).r < -0.1) discard;     // far off the mesh is too coarse to follow the coast: what is really water is left to the sea
         vec4 rl = texture2D(uReliefN, (vWp.xz - uReliefBox.xy) * uReliefBox.zw); vec3 nMap = vec3(rl.r * 2.0 - 1.0, 0.0, rl.g * 2.0 - 1.0); nMap.y = sqrt(max(1.0 - dot(nMap.xz, nMap.xz), 0.01));   // the baked normal carries gullies the far mesh is too coarse to hold
         float skyVis = mix(1.0, rl.b, uReliefOn);
         vec3 nGeo = normalize(mix(normalize(vWn), nMap, uReliefOn)); float slope = 1.0 - nGeo.y, h = vWp.y, dCam = distance(vWp, cameraPosition), nearK = 1.0 - smoothstep(350.0, 2200.0, dCam); // fine grain is dropped with distance, before it turns to shimmer
@@ -63,34 +64,45 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         // Ground cover: lush where it is wet and low, dry and brown toward the heights, never one flat green.
         vec3 grass = mix(vec3(0.2, 0.17, 0.07), vec3(0.07, 0.12, 0.034), smoothstep(0.36, 0.6, moist));
         grass = mix(grass, vec3(0.135, 0.112, 0.066), smoothstep(420.0, 1150.0, h + dA.x * 220.0)) * (0.86 + 0.28 * nFine);
-        grass = mix(grass, vec3(0.3, 0.235, 0.14) * (0.8 + 0.4 * nFine), uClimate.y * 0.92);                                                               // uClimate: x winter, y desert. The land keeps its shape; its cover changes
-        vec3 forest = mix(vec3(0.022, 0.052, 0.022), vec3(0.075, 0.08, 0.04), uClimate.y) * (0.6 + 0.8 * dB.x);
-        vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
-        vec3 sand = vec3(0.55, 0.49, 0.36) * (0.85 + 0.3 * nFine);
-        float trees = smoothstep(0.42, 0.58, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y);
+        grass = mix(grass, vec3(0.3, 0.235, 0.14) * (0.8 + 0.4 * nFine), uClimate.y * 0.92);                                                               // uClimate: x winter, y desert, z autumn, w spring; uTropic: a hot, wet coast. The land keeps its shape; its cover changes
+        vec3 forest = mix(vec3(0.022, 0.052, 0.022), vec3(0.075, 0.08, 0.04), uClimate.y);
+        if (uClimate.z + uClimate.w + uTropic > 0.0) {
+          float leafy = 1.0 - smoothstep(420.0, 950.0, h + dA.x * 240.0), tone = sNoise(vWp.xz / 38.0 + 7.3) * 0.6 + dB.x * 0.4;                                       // broadleaf woods low down, spruce above: only the leaves turn with the year
+          grass = mix(grass, mix(vec3(0.27, 0.185, 0.06), vec3(0.17, 0.135, 0.042), smoothstep(0.36, 0.6, moist)) * (0.86 + 0.28 * nFine), uClimate.z * 0.85);
+          grass = mix(grass, vec3(0.105, 0.195, 0.034) * (0.86 + 0.28 * nFine), uClimate.w * 0.75 * (1.0 - smoothstep(650.0, 1200.0, h)));
+          grass = mix(grass, vec3(0.055, 0.13, 0.026) * (0.86 + 0.28 * nFine), uTropic * 0.9);
+          forest = mix(forest, mix(mix(vec3(0.2, 0.04, 0.012), vec3(0.33, 0.16, 0.018), smoothstep(0.3, 0.62, tone)), vec3(0.06, 0.075, 0.02), smoothstep(0.72, 0.85, nMid)), uClimate.z * leafy);
+          forest = mix(forest, mix(vec3(0.075, 0.135, 0.022), vec3(0.6, 0.36, 0.42), smoothstep(0.6, 0.72, tone) * 0.8), uClimate.w * leafy);                         // spring: new leaves, and wild cherry in flower
+          forest = mix(forest, vec3(0.02, 0.066, 0.014), uTropic); }
+        forest *= 0.6 + 0.8 * dB.x;
+        vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * mix(vec3(1.0), vec3(0.5, 0.53, 0.46), uTropic) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
+        vec3 sand = mix(mix(vec3(0.55, 0.49, 0.36), vec3(0.6, 0.43, 0.25), uClimate.y), vec3(0.86, 0.8, 0.66), uTropic) * (0.85 + 0.3 * nFine);
+        float trees = smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y);
         float lush = smoothstep(0.36, 0.6, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
         if (trees < 0.99) { if (lush > 0.01) turf = gnd(vWp.xz, dpx.xz, dpy.xz, 0.0, kN, kF); if (lush < 0.99) turf = mix(gnd(vWp.xz, dpx.xz, dpy.xz, 1.0, kN, kF), turf, lush); if (uClimate.y > 0.5) turf = gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF); grass *= turf; }
         if (trees > 0.01) forest *= gnd(vWp.xz, dpx.xz, dpy.xz, 6.0, kN, kF);                                                             // tree crowns from above
-        if (h < 12.0) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
+        if (h < 12.0 + 12.0 * uTropic) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
         vec3 col = mix(grass, forest, trees);
         // Farmland on the low, level ground: fields of pasture, stubble, plough and crop, with hedges between them.
-        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y);
+        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic);
         if (farm > 0.01) { vec2 fp = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z) / vec2(150.0, 95.0) + vec2(nBig, moist) * 3.0, fi = floor(fp), ff = fract(fp);
           float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0);
           vec3 crop = fr < 0.3 ? vec3(0.08, 0.135, 0.04) : fr < 0.55 ? vec3(0.23, 0.2, 0.085) : fr < 0.75 ? vec3(0.125, 0.092, 0.058) : vec3(0.055, 0.105, 0.042);
+          crop = mix(crop, fr < 0.45 ? vec3(0.36, 0.25, 0.085) : fr < 0.85 ? vec3(0.105, 0.07, 0.042) : vec3(0.1, 0.12, 0.04), uClimate.z);                 // autumn: stubble and plough
+          crop = mix(crop, fr < 0.3 ? vec3(0.09, 0.19, 0.035) : fr < 0.55 ? vec3(0.5, 0.4, 0.015) : fr < 0.75 ? vec3(0.11, 0.17, 0.05) : vec3(0.07, 0.16, 0.035), uClimate.w);   // spring: rape in flower between young corn
           vec2 fm = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z), fdx = vec2(0.8 * dpx.x - 0.6 * dpx.z, 0.6 * dpx.x + 0.8 * dpx.z), fdy = vec2(0.8 * dpy.x - 0.6 * dpy.z, 0.6 * dpy.x + 0.8 * dpy.z);
           bool along = fr > 0.5; vec3 rowsT = textureGrad(uGround, vec3((along ? fm : fm.yx) / 90.0, 7.0), (along ? fdx : fdx.yx) / 90.0, (along ? fdy : fdy.yx) / 90.0).rgb * 4.0;     // crop rows, lying along each field
           crop *= (fr < 0.3 ? rowsT : fr < 0.55 || fr >= 0.75 ? turf : vec3(dot(rowsT, vec3(0.333)))) * (0.9 + 0.2 * nFine);                              // crop, stubble or pasture, and bare furrows
           col = mix(col, mix(vec3(0.028, 0.055, 0.024), crop, smoothstep(2.0, 5.5, edge)), farm); }
-        col = mix(sand, col, smoothstep(1.5, 8.0, h + nFine * 3.0));
-        float cliff = smoothstep(0.2, 0.38, slope + (nMid - 0.5) * 0.14);
+        col = mix(sand, col, smoothstep(1.5, 8.0 + 9.0 * uTropic, h + nFine * 3.0));
+        float cliff = smoothstep(0.2 + 0.2 * uTropic, 0.38 + 0.24 * uTropic, slope + (nMid - 0.5) * 0.14);
         if (cliff > 0.01) rock *= 0.8 + 0.4 * mix(0.5, sNoise(vec2((vWp.x + vWp.z) * 0.045, h * 0.006)), 1.0 - smoothstep(900.0, 3200.0, dCam)); // streaks running down the face
         if (cliff > 0.01) { vec3 an = abs(nGeo); float wall = smoothstep(0.3, 0.55, slope);                                                               // rock faces are seen from the side: the photograph goes on the wall, so its layers lie level
           vec3 rt = gnd(vWp.xz * 1.6, dpx.xz * 1.6, dpy.xz * 1.6, 2.0, kN, kF);
           if (wall > 0.01) rt = mix(rt, mix(gnd(vWp.xy * 1.6, dpx.xy * 1.6, dpy.xy * 1.6, 2.0, kN, kF), gnd(vWp.zy * 1.6, dpx.zy * 1.6, dpy.zy * 1.6, 2.0, kN, kF), an.x / (an.x + an.z + 0.001)), wall);
           rock *= rt; }
         col = mix(col, rock, cliff);
-        float snowLine = mix(1650.0 + nBig * 500.0, -260.0, uClimate.x) + uClimate.y * 5000.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6, 0.36, slope) * (1.0 - 0.55 * trees * uClimate.x) * mix(1.0, smoothstep(1.0, 5.0, h), uClimate.x);   // winter: snow down to the shore, thinner under the trees
+        float snowLine = mix(1650.0 + nBig * 500.0, -260.0, uClimate.x) + (uClimate.y + uTropic) * 5000.0 - uClimate.w * 700.0 - uClimate.z * 250.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6, 0.36, slope) * (1.0 - 0.55 * trees * uClimate.x) * mix(1.0, smoothstep(1.0, 5.0, h), uClimate.x);   // winter: snow down to the shore, thinner under the trees
         snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x);                                                              // winter: wind-blown ground shows through the thin places
         if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.8 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.55), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
@@ -157,16 +169,16 @@ export function createSea(scene, renderer) { let relief = -1;
   for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) pos.push(warp(i), 0, warp(j));
   for (let j = 0; j < 2 * R; j++) for (let i = 0; i < 2 * R; i++) { const a = j * n + i; idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
-  const mat = new THREE.ShaderMaterial({ uniforms: { ...AIR, uDots: DOTS, uDepth: DEPTH, uOrigin: { value: new THREE.Vector2() } },
-    vertexShader: `uniform vec2 uOrigin; uniform float uTime; uniform sampler2D uDepth; uniform vec4 uReliefBox; varying vec3 vWp; varying float vDepth;\n${WATER_COMMON}
+  const mat = new THREE.ShaderMaterial({ uniforms: { ...AIR, uDots: DOTS, uDepth: DEPTH, uOrigin: { value: new THREE.Vector2() }, uShoal: { value: new THREE.Vector4(0.03, 0.2, 0.19, 30) }, uDeep: { value: new THREE.Color(0.006, 0.028, 0.045) }, uSand: { value: new THREE.Color(0.5, 0.45, 0.33) }, uIce: { value: 0 } },
+    vertexShader: `uniform vec2 uOrigin; uniform float uTime; varying vec3 vWp;\n${WATER_COMMON}
       void main() {
         vec2 p = position.xz + uOrigin; float d = length(position.xz), fade = 1.0 - smoothstep(600.0, 2600.0, d); vec3 w = vec3(p.x, 0.0, p.y);
         for (int i = 0; i < 4; i++) { float ph = dot(WV[i].xy, p) - WV[i].z * uTime, A = WV[i].w * fade; w.y += A * sin(ph); w.xz -= normalize(WV[i].xy) * A * 0.7 * cos(ph); }
-        vDepth = -textureLod(uDepth, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).r; vWp = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+        vWp = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
-    fragmentShader: `varying vec3 vWp; varying float vDepth;\n${AIR_GLSL}\n${DOTS_GLSL}\n${WATER_COMMON}
+    fragmentShader: `varying vec3 vWp; uniform sampler2D uDepth; uniform vec4 uReliefBox; uniform vec4 uShoal; uniform vec3 uDeep, uSand; uniform float uIce;\n${AIR_GLSL}\n${DOTS_GLSL}\n${WATER_COMMON}
       void main() {
-        vec3 v = cameraPosition - vWp; float dist = length(v); v /= dist;
+        vec3 v = cameraPosition - vWp; float dist = length(v); v /= dist; float vDepth = -textureLod(uDepth, (vWp.xz - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
         vec2 g = vec2(0.0); float crest = 0.0;
         for (int i = 0; i < 6; i++) { float L = 6.2832 / length(WV[i].xy), amp = WV[i].w * (1.0 - smoothstep(L * 10.0, L * 45.0, dist)), ph = dot(WV[i].xy, vWp.xz) - WV[i].z * uTime + 2.5 * sNoise(vWp.xz * 0.011 + float(i)); g += WV[i].xy * cos(ph) * amp * 0.75; crest += sin(ph) * amp; } // each wave fades out before it gets smaller than a pixel, or the sea turns to moire
         float f1 = 1.0 - smoothstep(50.0, 240.0, dist), f2 = 1.0 - smoothstep(250.0, 1300.0, dist), f3 = 1.0 - smoothstep(2000.0, 9000.0, dist), farK = smoothstep(300.0, 6000.0, dist);
@@ -178,25 +190,37 @@ export function createSea(scene, renderer) { let relief = -1;
         vec3 skyc = mix(uHaze, uZenith, pow(r.y, 0.55));
         float sd = max(dot(r, uSunDir), 0.0);
         skyc += sunlit(vWp) * uSunCol * (pow(sd, mix(900.0, 70.0, farK)) * mix(40.0, 3.5, farK) + pow(sd, 90.0) * 0.9 * (1.0 - farK) + pow(sd, 12.0) * 0.14); // the sun's glitter path: sharp sparkles close by, a broad sheen far off
-        float shallow = 1.0 - smoothstep(0.0, 30.0, vDepth);
+        float shallow = 1.0 - smoothstep(0.0, uShoal.w, vDepth);
         float cs = cloudShadow(vWp), sl = sunlit(vWp); skyc *= 0.55 + 0.45 * cs;
         vec4 rc = uReflectM * vec4(vWp.x + n.x * 16.0, 0.0, vWp.z + n.z * 16.0, 1.0); vec4 rs = texture2D(uReflect, rc.xy / max(rc.w, 0.001)); skyc = mix(skyc, skyc * (1.0 - min(rs.a, 1.0)) + rs.rgb, uReflectOn * step(0.0, rc.w) * step(abs(uMirrorY), 0.5));   // land, ships and aircraft mirrored in the water, bent by the waves
         vec3 light = uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9;
-        vec3 body = mix(vec3(0.006, 0.028, 0.045), vec3(0.03, 0.2, 0.19), shallow) * light;
+        vec3 body = mix(uDeep, uShoal.rgb, shallow) * light;
         body += vec3(0.0, 0.09, 0.07) * uSunCol * 0.3 * smoothstep(0.3, 1.0, crest + 0.5) * pow(max(dot(-v, uSunDir), 0.0), 3.0); // light through wave tops
         vec3 col = mix(body, skyc, fres);
         float fn = sNoise(vWp.xz * 0.35 + uTime * vec2(0.3, 0.1)) * sNoise(vWp.xz * 1.7 - uTime * 0.2);
         float shore = smoothstep(3.5, 0.0, vDepth + sin(uTime * 0.8 + vWp.x * 0.05 + vWp.z * 0.04) * 0.8) * smoothstep(-1.5, 0.3, vDepth);
         float foam = clamp(shore * (0.5 + 1.6 * fn), 0.0, 1.0);
         col = mix(col, vec3(0.9) * light * 0.6, foam);
+        if (uIce > 0.0) { // winter: the shallows are frozen over, and beyond them the ice has broken into floes that thin out to sea
+          float pack = clamp(1.5 - vDepth / 26.0, 0.0, 1.0), D = clamp(pack + smoothstep(0.34, 0.62, sNoise(vWp.xz * 0.0004 + 4.7) * 0.65 + sNoise(vWp.xz * 0.0017) * 0.35) * 0.9, 0.0, 1.0);
+          vec2 q = vWp.xz / 52.0 + (r3.yz + r4.yz) * 0.35, c0 = floor(q); float d1 = 9.0, d2 = 9.0, id = 0.0;
+          if (dist < 7000.0) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = c0 + vec2(float(i), float(j)); vec3 h = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9)))) * 43758.5453); float d = length(c + 0.15 + 0.7 * h.xy - q); if (d < d1) { d2 = d1; d1 = d; id = h.z; } else d2 = min(d2, d); }
+          float px = dist / 52000.0, gap = mix(0.42, 0.03, D), rim = d2 - d1 - gap, floe = smoothstep(-px, px + 0.015, rim) * step(id, D * 1.15), ice = mix(floe, D * D * 0.85, smoothstep(2500.0, 7000.0, dist)) * uIce;
+          vec3 snowy = mix(vec3(0.3, 0.52, 0.6), vec3(0.78, 0.83, 0.88) * (0.86 + 0.28 * sNoise(vWp.xz * 0.13)), max(smoothstep(0.0, 0.09, rim), smoothstep(1500.0, 4000.0, dist)));   // blue at the edge where the sea washes it, snow on top
+          col = mix(col, snowy * (uSunCol * max(uSunDir.y, 0.05) * cs * sl * 0.95 + uZenith * 0.75 + uHaze * 0.12), ice); }
+        if (vDepth < 0.0) col = mix(col, uSand * (uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9) * 0.9, smoothstep(0.0, 1.5, -vDepth) * smoothstep(300.0, 700.0, dist));   // and what is really beach, though the coarse far mesh dips under the water there, is painted as beach
         gl_FragColor = vec4(applyAir(col, vWp), 1.0);
       }` });
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.name = 'sea'; mesh.renderOrder = 6; scene.add(mesh);
-  return { update(p) { if (relief !== AIR.uReliefOn.value) { relief = AIR.uReliefOn.value; sound(renderer); } mat.uniforms.uOrigin.value.set(p.x, p.z); } };
+  return { tone(c) { const u = mat.uniforms; u.uShoal.value.fromArray(c.shoal); u.uDeep.value.setRGB(...c.deep); u.uSand.value.setRGB(...(c.ice ? [0.72, 0.76, 0.82] : c.hot ? [0.8, 0.74, 0.6] : c.mix[1] ? [0.55, 0.4, 0.24] : [0.48, 0.43, 0.32])); u.uIce.value = c.ice || 0; }, update(p) { if (relief !== AIR.uReliefOn.value) { relief = AIR.uReliefOn.value; sound(renderer); } mat.uniforms.uOrigin.value.set(p.x, p.z); } };
 }
 
 // ---------------------------------------------------------------- built things
-const M = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, ...o }));
+// What the season leaves on level surfaces: snow in winter, dust in the desert (uCap: its colour, and how much of it).
+const CAP = `#include <normal_fragment_maps>
+  if (uCap.w > 0.0) { vec3 up_c = inverseTransformDirection(normal, viewMatrix); float lie = uCap.w * smoothstep(0.35, 0.75, up_c.y + 0.25 * (texture2D(uNoise, vFogWorld.xz / 700.0).r - 0.5)); diffuseColor.rgb = mix(diffuseColor.rgb, uCap.rgb, lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie; }`;
+const capped = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', CAP); };
+const M = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, ...o }), color === 0x202326 || o.emissive ? null : capped, 'capped');   // not the carrier's deck: its crew sweeps it
 const MATS = { concrete: M(0x8d8c86), steel: M(0x565b62, { metalness: 0.6, roughness: 0.5 }), dark: M(0x1c1e21), roof: M(0x3d4a52, { metalness: 0.5, roughness: 0.55 }), white: M(0xd8d8d2), red: M(0x9c2b20), olive: M(0x3a4028), sandc: M(0x8a7a58),
   glass: M(0x16323c, { metalness: 0.9, roughness: 0.1 }), navy: M(0x4a5058, { metalness: 0.4, roughness: 0.6 }), deck: M(0x202326, { roughness: 0.85 }), rust: M(0x5a3a28), lamp: M(0xfff0c0, { emissive: 0xffd890, emissiveIntensity: 3 }), fire: M(0x110a06, { emissive: 0xff5a10, emissiveIntensity: 3 }) };
 const box = (w, h, d, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; return m; };
@@ -315,11 +339,12 @@ function buildBridge() {
   g.add(new THREE.Mesh(mergeGeometries(hangers), paint)); g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   return g;
 }
+let TOWNMAT;
 function buildTown() { // a harbour town beside the home base, and a lighthouse on the bridge headland
   const g = new THREE.Group(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), rnd = i => { const v = Math.sin(i * 127.1) * 43758.5453; return v - Math.floor(v); }, walls = [0xd9d2c2, 0xc9b9a0, 0xe6e1d6, 0xb9a48c, 0xa9b2b8, 0xd2c0a8];
   const paint = (geo, c) => { geo = geo.index ? geo.toNonIndexed() : geo; geo.deleteAttribute('uv'); const n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) col.set(c).toArray(a, i * 3); geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); geo.computeVertexNormals(); return geo; };
   const roof = new THREE.BufferGeometry(), A = [-0.56, 1, -0.56], B = [0.56, 1, -0.56], C = [0, 1.5, -0.56], D = [-0.56, 1, 0.56], E = [0.56, 1, 0.56], F = [0, 1.5, 0.56]; roof.setAttribute('position', new THREE.Float32BufferAttribute([A, C, B, D, E, F, A, D, F, A, F, C, B, C, F, B, F, E].flat(), 3)); // two slopes and two gables
-  const cube = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  const cube = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat = TOWNMAT = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), sh => { capped(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
     vec3 wn = inverseTransformDirection(normal, viewMatrix);                                                   // windows, set out in world measure so every building has them the same size
     if (abs(wn.y) < 0.4) { float u = dot(vFogWorld.xz, vec2(-wn.z, wn.x)) / 3.3, v = vFogWorld.y / 3.0, win = step(0.24, fract(u)) * step(fract(u), 0.76) * step(0.34, fract(v)) * step(fract(v), 0.82);
       float lamp = step(0.78, fract(sin(dot(floor(vec2(u, v)), vec2(12.9898, 78.233))) * 43758.5453)) * clamp(1.4 - uSunCol.g * 1.1, 0.0, 1.0);     // some windows are lit once the sun is low
@@ -350,29 +375,50 @@ function createTrees(scene) {
   for (const [x, y, z, r] of [[0, 7.2, 0, 3.4], [2.1, 6.2, 0.6, 2.5], [-1.8, 6.5, 1.3, 2.6], [0.4, 6.0, -2.2, 2.4], [-0.9, 8.8, -0.5, 2.3], [1.2, 8.4, 1.2, 2.0]]) { const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const k = 0.82 + 0.3 * rr(Math.round(p.getX(i) * 7) + Math.round(p.getY(i) * 13) * 3 + Math.round(p.getZ(i) * 5) * 7 + r * 100); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k); }
     oak.push(crown(tint(g.translate(x, y, z), 0x0a1a07, 0x2b4517), 7)); }
-  const mat = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), sh => { sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  // a palm: a leaning trunk and a crown of fronds, each folded along its rib and hanging at the tip
+  const frond = (n, seg, wide) => Array.from({ length: n }, (_, f) => { const g = new THREE.PlaneGeometry(2, 1, 2, seg), p = g.attributes.position, up = 0.55 + 0.5 * rr(f * 17 + n), L = 4.3 + 1.2 * rr(f * 5 + 3);
+    for (let i = 0; i < p.count; i++) { const t = p.getY(i) + 0.5, s = p.getX(i) * wide * Math.sin(Math.min(1, t * 1.15 + 0.12) * Math.PI * 0.92); p.setXYZ(i, s, 9.1 + up * 2.2 * t - 3.6 * t * t - Math.abs(s) * 0.55, t * L); }
+    return crown(tint(g.rotateY(f / n * 6.283 + 0.4 * rr(f)).translate(1.5, 0, 0), 0x1a3a0c, 0x3f6a1c), 7); });
+  const bole = (r, seg) => { const g = new THREE.CylinderGeometry(0.17, 0.3, 9.4, r, seg, true).translate(0, 4.7, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + (p.getY(i) / 9.4) ** 2 * 1.5); return tint(g, 0x4a3a28, 0x6a5840); };
+  const palm = [bole(6, 4), ...frond(11, 5, 0.62)], palm2 = [bole(3, 1), ...frond(6, 2, 0.85)];
+  const mat = (leaf, close) => air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: leaf === 2 ? THREE.DoubleSide : THREE.FrontSide }), sh => { sh.uniforms.uClimate = CLIMATE; sh.uniforms.uTropic = TROPIC;
+    if (close) sh.fragmentShader = 'varying vec4 vTree;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+ float leaves = 0.5; if (vTree.w > 0.5) { vec4 L = texture(uVol, vTree.xyz * ${leaf ? '0.17' : '0.21'}), K = texture(uVol, vTree.zxy * 0.47 + 0.3); leaves = L.g * 0.45 + K.b * 0.55;                  // close by, a crown is made of leaves: light and dark sprays, holes in its rim where the sky shows
+  float face = abs(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))).z), much = smoothstep(420.0, 120.0, vViewPosition.z); if (leaves < (0.62 - face * 1.1) * much + 0.16) discard; diffuseColor.rgb *= mix(1.0, 0.25 + 1.5 * leaves, 0.4 + 0.6 * much); }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+ ${close ? 'normal = normalize(normal + (leaves - 0.5) * 0.9 * vec3(0.3, 1.0, 0.3));' : ''}
+ if (uCap.w > 0.0 && uCap.b > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, uCap.rgb, uCap.w * 0.9 * ${close ? 'smoothstep(0.3, 0.6, leaves) *' : '0.8 *'} smoothstep(0.3, 0.8, inverseTransformDirection(normal, viewMatrix).y));   // snow on the boughs`);
+    sh.vertexShader = 'uniform float uTime, uTropic; uniform vec4 uClimate; varying vec4 vTree;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+ vTree = vec4(position + instanceMatrix[3].xyz * 0.37, step(vColor.r, vColor.g));
  transformed *= 1.0 - smoothstep(${(CELL * R * 0.7).toFixed(1)}, ${(CELL * R * 0.98).toFixed(1)}, distance(instanceMatrix[3].xyz, cameraPosition)); // shrink into the distance instead of popping
+ float own = fract(sin(dot(instanceMatrix[3].xz, vec2(39.35, 11.13))) * 24634.63);
+ ${leaf === 1 ? `if (vColor.g > vColor.r) { float lum = dot(vColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.042;                                                                 // the crown, not the trunk: leaves take the colour of the season, each tree its own
+  vColor.rgb = mix(vColor.rgb, lum * (own < 0.22 ? vec3(0.34, 0.045, 0.012) : own < 0.62 ? vec3(0.44, 0.15, 0.014) : own < 0.9 ? vec3(0.5, 0.3, 0.025) : vec3(0.07, 0.1, 0.02)), uClimate.z);
+  vColor.rgb = mix(vColor.rgb, lum * (own < 0.24 ? vec3(0.78, 0.5, 0.56) : own < 0.32 ? vec3(0.8, 0.76, 0.7) : vec3(0.1, 0.19, 0.03)), uClimate.w);
+  vColor.rgb = mix(vColor.rgb, lum * vec3(0.03, 0.095, 0.014), uTropic); }` : ''}
  vColor.rgb *= 0.65 + 0.6 * fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
- transformed.xz += (transformed.y * transformed.y) * 0.0025 * vec2(sin(uTime * 1.3 + instanceMatrix[3].x * 0.05), cos(uTime * 1.1 + instanceMatrix[3].z * 0.05)); // the tops sway                     // no two trees the same green`); }, 'trees');
+ transformed.xz += (transformed.y * transformed.y) * 0.0025 * vec2(sin(uTime * 1.3 + instanceMatrix[3].x * 0.05), cos(uTime * 1.1 + instanceMatrix[3].z * 0.05)); // the tops sway                     // no two trees the same green`); }, 'trees' + leaf + !!close);
+  const mats = [mat(0, true), mat(1, true), mat(2, true), mat(0), mat(1), mat(2)];
   // the same two trees for the distance, a tenth of the work: two plain cones, and two rough balls
   const lump = (x, y, z, r, d) => { const g = new THREE.IcosahedronGeometry(r, d), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.85 + 0.3 * rr(Math.round(p.getX(i) * 7) + Math.round(p.getY(i) * 13) * 3 + Math.round(p.getZ(i) * 5) * 7); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k); } return crown(tint(g.translate(x, y, z), 0x0a1a07, 0x2b4517), 7); };
   const fir2 = [[2.9, 6.5, 4.6], [1.9, 6.5, 9.4]].map(([r, h, y]) => crown(tint(new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y, 0), 0x071407, 0x1f4424), 6)), oak2 = [lump(0.4, 6.6, 0, 3.9, 0), lump(-0.6, 8.2, 0.6, 2.8, 0)];
-  const meshes = [fir, oak, fir2, oak2].map((parts, k) => { const mesh = new THREE.InstancedMesh(mergeGeometries(parts.map(g => { g.deleteAttribute('uv'); return g; })), mat, MAX); mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = k < 2; scene.add(mesh); return mesh; });
+  const meshes = [fir, oak, palm, fir2, oak2, palm2].map((parts, k) => { const mesh = new THREE.InstancedMesh(mergeGeometries(parts.map(g => { g.deleteAttribute('uv'); return g; })), mats[k], MAX); mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = k < 3; scene.add(mesh); return mesh; });
   const cells = new Map(), queue = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), yAxis = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3(), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const hash = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
+  let land = 'temperate';
   function build(cx, cz) {
-    const out = [[], []];
+    const out = [[], [], []], hot = land === 'tropic', dry = land === 'desert', low = hot ? 0.24 : 0.42;
     for (let i = 0; i < CELL / STEP; i++) for (let j = 0; j < CELL / STEP; j++) {
       const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, h = terrainHeight(x, z);
-      if (h < 9 || h > 1450 || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || (x > TOWN.x - 40 && x < TOWN.x + TOWN.nx * TOWN.px + 40 && z > TOWN.z - 40 && z < TOWN.z + TOWN.nz * TOWN.pz + 40)) continue;
-      const forest = sm(0.42, 0.58, sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz)) continue;
-      if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > 5) continue; // too steep: rock
-      const s = 0.7 + hash(x, z) * 1.1; m.compose(v.set(x, h - 0.4, z), q.setFromAxisAngle(yAxis, hash(z, x) * 6.28), sc.set(s, s * (0.9 + hash(x + 1, z) * 0.5), s)); out[h < 520 + 300 * hash(cx, cz) && hash(x * 3, z * 7) < (h < 200 ? 0.75 : 0.4) ? 1 : 0].push(...m.elements);   // broadleaf woods low down, spruce higher up
+      if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || (x > TOWN.x - 40 && x < TOWN.x + TOWN.nx * TOWN.px + 40 && z > TOWN.z - 40 && z < TOWN.z + TOWN.nz * TOWN.pz + 40)) continue;
+      const forest = sm(low, low + 0.16, sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz) || (dry && hash(x, z) > 0.3)) continue;
+      if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > (hot ? 10 : 5)) continue; // too steep: rock
+      const s = 0.7 + hash(x, z) * 1.1; m.compose(v.set(x, h - 0.4, z), q.setFromAxisAngle(yAxis, hash(z, x) * 6.28), sc.set(s, s * (0.9 + hash(x + 1, z) * 0.5), s)); out[dry || (hot && hash(x * 3, z * 7) < (h < 60 ? 0.75 : 0.12)) ? 2 : hot || (land !== 'winter' && h < 520 + 300 * hash(cx, cz) && hash(x * 3, z * 7) < (h < 200 ? 0.75 : 0.4)) ? 1 : 0].push(...m.elements);   // broadleaf woods low down, spruce higher up; all spruce in winter; palms on a hot shore
     }
     return out.map(o => new Float32Array(o));
   }
   const NEAR = 2, look = new THREE.Vector3(); let centre = '', dirty = false, facing = 9;
-  return { show(fir, oak) { meshes[0].visible = meshes[2].visible = fir; meshes[1].visible = meshes[3].visible = oak; }, update(p, agl, camera) {
+  return { grow(name) { if (name !== land) { land = name; cells.clear(); centre = ''; } }, update(p, agl, camera) {
     if (agl > 3200) { for (const m of meshes) m.count = 0; centre = ''; return; }
     camera.getWorldDirection(look); const yaw = Math.atan2(look.x, look.z), wide = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.max(camera.aspect, 1)) + 0.5, all = Math.abs(look.y) > 0.6; if (all !== (facing === 7) || (!all && Math.abs(Math.atan2(Math.sin(yaw - facing), Math.cos(yaw - facing))) > 0.35)) { facing = all ? 7 : yaw; dirty = true; }   // only woods in front of the camera are handed over, chosen again when it has turned twenty degrees
     const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL), key = cx + ',' + cz;
@@ -380,19 +426,24 @@ function createTrees(scene) {
       if (cells.size > 700) for (const k of cells.keys()) { const [a, b] = k.split(',').map(Number); if ((a - cx) ** 2 + (b - cz) ** 2 > (R + 3) ** 2) cells.delete(k); } }
     for (let n = 0; n < 5 && queue.length; n++) { const [a, b] = queue.pop(); cells.set(a + ',' + b, build(a, b)); dirty = true; }
     if (!dirty) return; dirty = false;
-    meshes.forEach((mesh, s) => { let n = 0; const arr = mesh.instanceMatrix.array, close = s < 2;
-      for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const d = i * i + j * j; if (d > R * R || (d <= NEAR * NEAR) !== close) continue; const c = cells.get((cx + i) + ',' + (cz + j))?.[s & 1]; if (!c?.length || n + c.length > MAX * 16) continue;
+    meshes.forEach((mesh, s) => { let n = 0; const arr = mesh.instanceMatrix.array, close = s < 3;
+      for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const d = i * i + j * j; if (d > R * R || (d <= NEAR * NEAR) !== close) continue; const c = cells.get((cx + i) + ',' + (cz + j))?.[s % 3]; if (!c?.length || n + c.length > MAX * 16) continue;
         if (!all && d > 4 && Math.abs(Math.atan2(Math.sin(Math.atan2(i, j) - facing), Math.cos(Math.atan2(i, j) - facing))) > wide + 0.9 / Math.sqrt(d)) continue; arr.set(c, n); n += c.length; }
       mesh.count = n / 16; mesh.instanceMatrix.clearUpdateRanges(); mesh.instanceMatrix.addUpdateRange(0, n); mesh.instanceMatrix.needsUpdate = true; });
   } };
 }
 
-const CLIMATE = { value: new THREE.Vector2() }; export const CLIMATES = { temperate: [0, 0], winter: [1, 0], desert: [0, 1] };
+// The seasons and places the same islands are seen in. mix: winter, desert, autumn, spring; hot: the tropics; shoal: colour of shallow water and the depth it reaches to; deep; town: a wash over its walls.
+const CLIMATE = { value: new THREE.Vector4() }, TROPIC = { value: 0 };
+export const CLIMATES = {
+  temperate: { mix: [0, 0, 0, 0], shoal: [0.03, 0.2, 0.19, 30], deep: [0.006, 0.028, 0.045] }, autumn: { mix: [0, 0, 1, 0], shoal: [0.035, 0.12, 0.1, 24], deep: [0.008, 0.022, 0.03] },
+  winter: { mix: [1, 0, 0, 0], shoal: [0.03, 0.11, 0.14, 20], deep: [0.006, 0.016, 0.026], ice: 1 }, spring: { mix: [0, 0, 0, 1], shoal: [0.03, 0.24, 0.2, 30], deep: [0.006, 0.034, 0.05] },
+  desert: { mix: [0, 1, 0, 0], shoal: [0.05, 0.34, 0.3, 45], deep: [0.005, 0.045, 0.07], town: [1.05, 0.8, 0.55] }, tropic: { mix: [0, 0, 0, 0], hot: 1, shoal: [0.07, 0.52, 0.46, 75], deep: [0.003, 0.055, 0.09], town: [1.15, 1.12, 1.05] } };
 export function createWorld(scene, renderer) {
   const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene), town = buildTown();
   scene.add(buildBase(HOME), buildBase(ENEMY_BASE), buildCarrier(), buildBridge(), town);
   const lamp = town.getObjectByName('lamp');
   return { update(camera, agl, clock) { const camPos = camera.position; terrain.update(camPos); sea.update(camPos); trees.update(camPos, agl, camera); lamp.visible = Math.sin(clock * 1.6) > 0.55; const on = AIR.uLamps.value; MATS.flood.emissiveIntensity = 0.2 + 5.8 * on; MATS.wall.emissiveIntensity = 1.6 * on; },
-    climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.set(c[0], c[1]); trees.show(!c[1], !c[0] && !c[1]); } };   // winter keeps the spruce and loses the leaf trees; the desert has neither
+    climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; sea.tone(c); TOWNMAT.color.setRGB(...(c.town || [1, 1, 1])); trees.grow(name); } };
 }
 export { MATS, box, cyl, fuse };

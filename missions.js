@@ -8,6 +8,8 @@ const FLEET = { jet: { light: 'peregrine', heavy: 'condor', bomber: 'jetBomber',
 export const NAMES = ['Rook', 'Sabre', 'Moose', 'Ghost', 'Dutch', 'Echo', 'Hawk', 'Lancer', 'Pike', 'Raven', 'Tango', 'Flint'];
 function land(x, z) { for (let r = 0; r < 4000; r += 150) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (terrainHeight(px, pz) > 6 && Math.abs(terrainHeight(px + 20, pz) - terrainHeight(px - 20, pz)) < 12) return [px, pz]; } return [x, z]; }
 const E = ENEMY_BASE, C = CARRIER, PI = Math.PI;
+// Where an air battle is fought: the leader's place and heading. Everyone else stands where the level says, counted from him.
+const PLACES = { peak: [10000, 1700, -13000, 0.55], west: [-9000, 1500, -12000, -0.7], fjord: [4000, 2200, -24500, 0], home: [0, 1500, -7000, PI], ship: [2200, 1500, -8500, 0.65] };
 const drones = (m, n) => { for (let i = 0; i < n; i++) { const d = m.enemy('bomber', -6000 + i * 2500, 1500 + i * 300, -17000 - i * 1500, PI / 2, { mode: 'cruise', tag: 'drone' }); d.ai.waypoint = { x: 90000, y: 1500 + i * 300, z: -17000 - i * 1500 }; d.ai.noGuns = true; } };
 const foes = (m, list) => list.forEach(([kind, skill], i) => m.enemy(kind, -1500 + i * 1100, 2600 + (i % 3) * 250, -20000 - (i % 2) * 900, PI, { skill, tag: 'foe' }));
 const raid = (m, n, z0, target, alt = 3400, kind = 'bomber') => { for (let i = 0; i < n; i++) { const x = target.x - (n - 1) * 300 + i * 600, z = z0 - (i % 2) * 500, b = m.enemy(kind, x, Math.max(alt, terrainHeight(x, z) + 400, terrainHeight(x, z + 2500) + 400), z, PI, { mode: 'cruise', tag: 'raid' }); b.ai.waypoint = { x: target.x, y: Math.max(300, alt - 800), z: target.z }; } };
@@ -32,15 +34,15 @@ const school = [
     setup(m) { m.course([[0, -7500, 260], [3800, -10500, 420], [0, -13500, 600]]); drones(m, 1); m.then('takeoff', 'Take off').then('gates', 'Fly through the gates').then('destroyAir', 'Shoot down the target tug', 'drone').then('land', 'Land at home base', 'home'); } }
 ];
 const dogfight = [
-  { id: 'a1', title: 'Bounce', time: 'day', start: 'air', par: [100, 65], brief: 'One enemy fighter, flown by a beginner. Get behind him and finish it.',
+  { id: 'a1', title: 'Bounce', time: 'day', start: 'air', at: PLACES.peak, par: [100, 65], brief: 'One enemy fighter, flown by a beginner. Get behind him and finish it.',
     setup(m) { foes(m, [['light', 'rookie']]); m.then('destroyAir', 'Shoot him down', 'foe'); } },
-  { id: 'a2', title: 'Duel', time: 'golden', start: 'air', par: [130, 80], brief: 'One enemy fighter, one of you. He is a veteran and he has seen you.',
+  { id: 'a2', title: 'Duel', time: 'golden', start: 'air', at: PLACES.west, par: [130, 80], brief: 'One enemy fighter, one of you. He is a veteran and he has seen you.',
     setup(m) { foes(m, [['light', 'veteran']]); m.then('destroyAir', 'Win the dogfight', 'foe'); } },
-  { id: 'a3', title: 'Two Bandits', time: 'day', start: 'air', par: [190, 125], brief: 'Two of them, and they work as a pair. Never chase one in a straight line while the other is behind you.',
+  { id: 'a3', title: 'Two Bandits', time: 'day', start: 'air', at: PLACES.fjord, par: [190, 125], brief: 'Two of them, and they work as a pair. Never chase one in a straight line while the other is behind you.',
     setup(m) { foes(m, [['light', 'rookie'], ['light', 'veteran']]); m.then('destroyAir', 'Shoot down both', 'foe'); } },
-  { id: 'a4', title: 'Guns Only', time: 'golden', start: 'air', par: [170, 110], brief: 'No missiles, no rockets. One heavy fighter, your cannon, and whoever turns better.',
+  { id: 'a4', title: 'Guns Only', time: 'dusk', start: 'air', at: PLACES.home, par: [170, 110], brief: 'No missiles, no rockets. One heavy fighter, your cannon, and whoever turns better.',
     setup(m) { m.gunsOnly(); foes(m, [['heavy', 'veteran']]); m.then('destroyAir', 'Shoot him down with guns', 'foe'); } },
-  { id: 'a5', title: 'Wing Pair', time: 'day', weather: 'rain', start: 'air', par: [230, 160], brief: 'Three bandits against you and your wingman. Call the fight and keep each other clear.',
+  { id: 'a5', title: 'Wing Pair', time: 'day', weather: 'rain', start: 'air', at: PLACES.ship, par: [230, 160], brief: 'Three bandits against you and your wingman. Call the fight and keep each other clear.',
     setup(m) { foes(m, [['light', 'veteran'], ['heavy', 'veteran'], ['light', 'rookie']]); m.wingmen(1); m.then('destroyAir', 'Clear the sky', 'foe'); } },
   { id: 'a6', title: 'Furball', time: 'day', start: 'air', par: [320, 220], brief: 'Six of theirs, six of ours, one piece of sky. Keep your speed up and check your tail.',
     setup(m) { foes(m, [['light', 'ace'], ['heavy', 'ace'], ['light', 'veteran'], ['heavy', 'veteran'], ['light', 'rookie'], ['heavy', 'rookie']]); m.wingmen(5); m.then('destroyAir', 'Clear the sky', 'foe'); } },
@@ -98,59 +100,59 @@ const race = [
 ].map(r => ({ ...r, start: 'air', race: true, setup(m) { m.course(r.course); m.then('gates', 'Fly every gate'); } }));
 
 export const EVENTS = [
-  { id: 'school', name: 'Flight School', blurb: 'Seven drills. Everything you need before anyone shoots back.', levels: school },
-  { id: 'dogfight', name: 'Dogfight', blurb: 'Air-to-air, from one beginner to their best.', levels: dogfight },
-  { id: 'strike', name: 'Strike', blurb: 'Trucks, fuel, radar, ships, and the flak that guards them.', levels: strike },
-  { id: 'intercept', name: 'Intercept', blurb: 'Bombers are coming. They must not arrive.', levels: intercept },
-  { id: 'race', name: 'Air Race', blurb: 'Gates, a stopwatch and nothing else.', levels: race }
+  { id: 'school', land: 'spring', name: 'Flight School', blurb: 'Seven drills. Everything you need before anyone shoots back.', levels: school },
+  { id: 'dogfight', land: 'autumn', name: 'Dogfight', blurb: 'Air-to-air, from one beginner to their best.', levels: dogfight },
+  { id: 'strike', land: 'desert', name: 'Strike', blurb: 'Trucks, fuel, radar, ships, and the flak that guards them.', levels: strike },
+  { id: 'intercept', land: 'winter', name: 'Intercept', blurb: 'Bombers are coming. They must not arrive.', levels: intercept },
+  { id: 'race', land: 'tropic', name: 'Air Race', blurb: 'Gates, a stopwatch and nothing else.', levels: race }
 ];
 // Story: eleven chapters told over the levels above. A chapter takes a level's set-up and gives it a place in the tale: an opening read over a slow turn round your
 // aircraft, radio lines as it unfolds (after a number of seconds, or 'o0' when the first objective is done), and a closing line. {you} is the player's callsign.
 // Every name in it is invented.
 const lv = id => EVENTS.flatMap(e => e.levels).find(l => l.id === id);
-const ch = (id, from, title, place, land, intro, radio, outro) => ({ ...lv(from), id, title, par: null, story: { place, land, intro, radio, outro } });   // no par: a chapter is told, not raced
+const ch = (id, from, title, place, when, intro, radio, outro, [land, time = lv(from).time] = when.split(' ')) => ({ ...lv(from), id, title, par: null, time, story: { place, land, intro, radio, outro } });   // no par: a chapter is told, not raced
 export const STORY = [
-  ch('n1', 'd1', 'First Light', 'Kestrel Field, Calder Islands. 06:40', 'temperate', ['You came in on the night ferry with a kit bag and a logbook. Seven Squadron has four aircraft that fly, and one of them is yours.', 'Wing Commander Hale wants to see you take it off the ground before breakfast.'],
+  ch('n1', 'd1', 'First Light', 'Kestrel Field, Calder Islands. 06:40', 'spring golden', ['You came in on the night ferry with a kit bag and a logbook. Seven Squadron has four aircraft that fly, and one of them is yours.', 'Wing Commander Hale wants to see you take it off the ground before breakfast.'],
     [[1.5, 'Tower', '{you}, Kestrel Tower. The runway is yours. Full power when you are ready.'], ['o0', 'Tower', 'Wheels up. Two gates over the bay, then you have earned your tea.']], 'Hale signs your logbook without looking up. "You will do. Briefing at noon."'),
-  ch('n2', 'd4', 'Target Tugs', 'Over Calder Bay. 17:20', 'temperate', ['Gunnery. Three radio-controlled tugs are crossing the bay, and Rook, who has been here longest, is flying your wing to watch.', 'Out past the north cape there are ships that were not there yesterday. Nobody says so.'],
+  ch('n2', 'd4', 'Target Tugs', 'Over Calder Bay. 17:20', 'spring', ['Gunnery. Three radio-controlled tugs are crossing the bay, and Rook, who has been here longest, is flying your wing to watch.', 'Out past the north cape there are ships that were not there yesterday. Nobody says so.'],
     [[2, 'Rook', 'Lead them, {you}. Shoot at where they will be, not where they are.'], [40, 'Rook', 'Closer than you think. Fill the windscreen, then fire.']], 'Rook buys the first round. The ships off the north cape have gone by morning.'),
   ch('n3', 'i1', 'Scramble', 'Kestrel Field. 11:02', 'temperate', ['The siren goes at two minutes past eleven. Radar has a formation coming down from the north: no flight plan, no answer on any channel.', 'You are strapped in before the second ring.'],
     [[1.5, 'Lighthouse', 'All Kestrels, scramble. Bombers inbound for the field. Get up and get among them.'], ['o0', 'Lighthouse', 'Vector north, {you}. They must not reach the runway.']], 'The Ostrand ambassador calls it an exercise that lost its way. Nobody at Kestrel Field believes him.'),
   ch('n4', 'a3', 'Two Bandits', 'North of the islands. 14:10', 'temperate', ['Their fighters come next, a pair at a time, feeling for the edge of the defence.', 'Hale sends one aircraft to meet them. He does not say why it is the new pilot.'],
     [[2, 'Lighthouse', 'Two contacts, high, coming south. You are cleared to engage.'], [30, 'Rook', 'I am ten minutes out, {you}. Until then they are both yours.']], 'Two columns of smoke on the water. In the mess that night somebody has chalked a second tick beside your name.'),
-  ch('n5', 'i3', 'Fleet Defence', 'Carrier Resolute, east of the islands. 18:05', 'temperate', ['The convoy that feeds the islands sails behind one carrier, and the bombers know it.', 'You are on the catapult with the shuttle taking the strain, and the deck officer is looking at you.'],
+  ch('n5', 'i3', 'Fleet Defence', 'Carrier Resolute, east of the islands. 18:05', 'autumn', ['The convoy that feeds the islands sails behind one carrier, and the bombers know it.', 'You are on the catapult with the shuttle taking the strain, and the deck officer is looking at you.'],
     [[1.5, 'Resolute', 'Deck is clear. Full power, {you}. The catapult will do the rest.'], ['o0', 'Resolute', 'Raid bearing north, low. Keep them off the ship.']], 'Resolute signals by lamp as you pass down her side: THANK YOU. The convoy docks at dawn.'),
   ch('n6', 's1', 'The Coast Road', 'Sarn Islands, far to the south. 09:30', 'desert', ['Ostrand troops came ashore on the Sarn Islands in the night. Seven Squadron is sent south, to a strip of sand with a windsock.', 'Their supplies are moving up the coast road in daylight. They do not expect you.'],
     [[2, 'Lighthouse', 'Trucks on the coast road, {you}. Rockets or bombs, your choice. Watch for flak.']], 'The road is closed. On the map in the operations tent somebody moves a pin one inch back.'),
-  ch('n7', 's3', 'Blind Eye', 'Sarn Islands. 19:15', 'desert', ['Their radar on the ridge sees every take-off you make. Tonight it stops seeing.', 'Go in low, with the sun behind you.'],
+  ch('n7', 's3', 'Blind Eye', 'Sarn Islands. 19:15', 'desert dusk', ['Their radar on the ridge sees every take-off you make. Tonight it stops seeing.', 'Go in low, with the sun behind you.'],
     [[2, 'Rook', 'Keep below the ridge line until the last moment. It cannot shoot what it cannot see.'], ['o0', 'Lighthouse', 'Their screens have gone dark. Come home, {you}.']], 'For the first time in a week the squadron takes off without being counted.'),
   ch('n8', 'i5', 'Storm Front', 'The northern approaches. 15:40', 'winter', ['North, into the weather. They are coming under the storm because they think nobody will fly in it.', 'Lighthouse cannot see them, and neither can you. Yet.'],
     [[2, 'Lighthouse', 'I have nothing on the scope, {you}. They are in there somewhere. Good hunting.'], [45, 'Rook', 'Lightning is not flak. Lightning is not flak. I keep telling myself.']], 'You land with ice on the leading edges. Hale is waiting on the apron in the sleet, and he is nearly smiling.'),
-  ch('n9', 's6', 'Ten Names', 'Ostrand forward airfield. 17:50', 'winter', ['Every raid has come from one airfield. Hale draws a circle round it on the map, then chalks ten names on the board: the ten best of the course, and nobody else.', '"No more defending," he says. "These ten go and close it." The last name he writes is yours.'],
+  ch('n9', 's6', 'Ten Names', 'Ostrand forward airfield. 17:50', 'winter dusk', ['Every raid has come from one airfield. Hale draws a circle round it on the map, then chalks ten names on the board: the ten best of the course, and nobody else.', '"No more defending," he says. "These ten go and close it." The last name he writes is yours.'],
     [[2, 'Lighthouse', 'Aircraft in the open, fuel beside the runway. Make every pass count, {you}.']], 'Their bombers do not come the next day, or the day after.'),
-  ch('n10', 'a7', 'The Magpie', 'Over Calder Bay. 20:10', 'temperate', ['One of theirs has eleven kills and flies alone at dusk. Their radio calls him the Magpie.', 'This evening he asked the tower, on your own frequency, for you by name.'],
+  ch('n10', 'a7', 'The Magpie', 'Over Calder Bay. 20:10', 'spring', ['One of theirs has eleven kills and flies alone at dusk. Their radio calls him the Magpie.', 'This evening he asked the tower, on your own frequency, for you by name.'],
     [[2, 'Magpie', '{you}. I have read about you. Let us find out how much of it is true.'], [50, 'Rook', 'He turns better than you climb. Do not fight his fight.']], 'He does not get out. You fly one slow circle over the place, and go home.'),
-  ch('n11', 'd3', 'Homecoming', 'Kestrel Field. 17:10', 'temperate', ['The cease-fire came over the radio at ten past five.', 'There is one thing left to do, and it is the thing you learned first.'],
+  ch('n11', 'd3', 'Homecoming', 'Kestrel Field. 17:10', 'spring', ['The cease-fire came over the radio at ten past five.', 'There is one thing left to do, and it is the thing you learned first.'],
     [[2, 'Tower', 'Kestrel Tower. Welcome home, {you}. The runway lights are on for you.'], [35, 'Rook', 'Gear down. Nobody will forgive you if you forget it today.']], 'Hale meets you on the apron with your logbook. This time he looks up.')
 ];
 
 export const SANDBOX = {
-  free: { id: 'free', title: 'Free Flight', time: 'golden', start: 'runway', brief: 'No enemies. Fly where you like.', setup() {} },
-  instant: { id: 'instant', title: 'Instant Dogfight', time: 'golden', start: 'air', brief: 'Pick the odds and fight.',
+  free: { id: 'free', title: 'Free Flight', time: 'golden', start: 'runway', land: 'temperate', brief: 'No enemies. Fly where you like.', setup() {} },
+  instant: { id: 'instant', title: 'Instant Dogfight', time: 'golden', start: 'air', land: 'temperate', at: PLACES.ship, brief: 'Pick the odds and fight.',
     setup(m, o) { for (let i = 0; i < o.enemies; i++) m.enemy(i % 3 === 2 ? 'heavy' : 'light', -1500 + i * 900, 2600 + (i % 3) * 250, -20000 - (i % 2) * 800, PI, { skill: o.skill, tag: 'foe' }); m.wingmen(o.wingmen); m.then('destroyAir', 'Shoot them all down', 'foe'); } },
-  duel: { id: 'duel', title: 'Gun Duel', time: 'day', start: 'air', guns: true, brief: 'One ace and no missiles for either of you. Get on his tail and stay there.',
+  duel: { id: 'duel', title: 'Gun Duel', time: 'day', start: 'air', land: 'winter', at: PLACES.peak, guns: true, brief: 'One ace and no missiles for either of you. Get on his tail and stay there.',
     setup(m) { m.enemy('light', 0, 2600, -19000, PI, { skill: 'ace', tag: 'foe' }); m.then('destroyAir', 'Shoot him down with the cannon', 'foe'); } },
-  furball: { id: 'furball', title: 'Furball', time: 'golden', start: 'air', brief: 'Four against four. Stay with your wingmen and keep your head turning.',
+  furball: { id: 'furball', title: 'Furball', time: 'golden', start: 'air', land: 'autumn', at: PLACES.west, brief: 'Four against four. Stay with your wingmen and keep your head turning.',
     setup(m) { for (let i = 0; i < 4; i++) m.enemy(i === 3 ? 'heavy' : 'light', -1500 + i * 900, 2600 + (i % 3) * 250, -20000 - (i % 2) * 800, PI, { skill: 'veteran', tag: 'foe' }); m.wingmen(3); m.then('destroyAir', 'Win the fight', 'foe'); } },
-  survival: { id: 'survival', title: 'Survival', time: 'night', start: 'air', brief: 'Five waves, each bigger and better flown than the last. Nobody is coming to help.',
+  survival: { id: 'survival', title: 'Survival', time: 'night', start: 'air', land: 'desert', at: PLACES.fjord, brief: 'Five waves, each bigger and better flown than the last. Nobody is coming to help.',
     setup(m) { [[1, 'rookie'], [2, 'rookie'], [2, 'veteran'], [3, 'veteran'], [3, 'ace']].forEach(([n, skill], w) => { for (let i = 0; i < n; i++) m.enemy(i === 2 ? 'heavy' : 'light', -900 + i * 900, 2400 + i * 200, -20000 - w * 22000 - i * 400, PI, { skill, tag: 'w' + w }); m.then('destroyAir', `Wave ${w + 1} of 5`, 'w' + w); }); } },   // later waves start further out, so they arrive in turn
-  circuit: { id: 'circuit', title: 'Bay Circuit', time: 'day', start: 'air', race: true, brief: 'Eight gates round the bay. Fly it clean, then fly it faster.',
+  circuit: { id: 'circuit', title: 'Bay Circuit', time: 'day', start: 'air', land: 'tropic', race: true, brief: 'Eight gates round the bay. Fly it clean, then fly it faster.',
     setup(m) { m.course([[0, -7000, 260], [2500, -10500, 320], [6500, -13500, 220], [10500, -11500, 300], [11500, -7000, 240], [8000, -3500, 280], [4000, -2500, 220], [1000, -4500, 200]]); m.then('gates', 'Fly through the gates'); } },
-  trap: { id: 'trap', title: 'Carrier Landing', time: 'golden', start: 'air', brief: 'Find the carrier. Gear and flaps down, on speed, stern to bow. Catch a wire.',
+  trap: { id: 'trap', title: 'Carrier Landing', time: 'dusk', start: 'air', land: 'temperate', weather: 'rain', brief: 'Find the carrier. Gear and flaps down, on speed, stern to bow. Catch a wire.',
     setup(m) { m.then('land', 'Trap aboard the carrier', 'deck'); } },
-  range: { id: 'range', title: 'Bombing Range', time: 'day', start: 'air', brief: 'Eight trucks on the range island and all the rockets and bombs you carry. Nothing shoots back.',
+  range: { id: 'range', title: 'Bombing Range', time: 'golden', start: 'air', land: 'desert', brief: 'Eight trucks on the range island and all the rockets and bombs you carry. Nothing shoots back.',
     setup(m) { const [x, z] = land(16000, -23000); for (let i = 0; i < 8; i++) m.ground('truck', x + (i % 4) * 45, z + (i >> 2) * 60, 'range'); m.then('destroyGround', 'Destroy the eight targets', 'range'); } },
-  arena: { id: 'arena', title: 'Online Dogfight', time: 'golden', start: 'air', brief: 'Everyone in the room, one piece of sky.', setup() {} }
+  arena: { id: 'arena', title: 'Online Dogfight', time: 'day', start: 'air', land: 'tropic', brief: 'Everyone in the room, one piece of sky.', setup() {} }
 };
 // Where player number n enters an online fight: on a ring around the middle of the bay, facing in.
 export const spawnPoint = n => { const a = n * 2.4, cx = 2000, cz = -14000, r = 4500; return { x: cx + Math.sin(a) * r, y: 2400 + (n % 3) * 250, z: cz - Math.cos(a) * r, heading: a + PI }; };
@@ -167,17 +169,18 @@ export function startMission(def, battle, playerKey, options = {}) {
   battle.reset();
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
   const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, offered: false, par: null };
-  const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey];
+  const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey], at = start === 'air' && !options.spawn && def.at, turn = at ? at[3] : 0;
   if (start === 'runway') player.park(HOME.x, HOME.elev, HOME.z + 640, 0);   // abeam the shelters and the tower, with 1,900 m of runway ahead
   else if (start === 'carrier') { player.park(C.x + 9, C.deck, C.z + 25, 0); player.cat = true; }
   else if (start === 'approach') { const z = HOME.z + HOME.halfLen + 7000; player.place(HOME.x, Math.max(HOME.elev + 420, terrainHeight(HOME.x, z) + 300), z, 0, sp.vStall * 1.7); player.input.throttle = 0.5; }
   else if (options.spawn) { const p = options.spawn; player.place(p.x, p.y, p.z, p.heading, F.speed); player.input.throttle = 0.85; }
-  else { player.place(HOME.x, 1500, HOME.z - 5000, 0, F.speed); player.input.throttle = 0.85; }
+  else { const [x, y, z, h] = at || [HOME.x, 1500, HOME.z - 5000, 0]; player.place(x, y, z, h, F.speed); player.input.throttle = 0.85; }
   let names = 0, wing = false;
   const api = {
-    enemy(kind, x, y, z, heading, o = {}) { const ac = battle.addAircraft(F[kind], 1, { skill: o.skill || 'veteran', mode: o.mode || 'fighter', name: kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = o.tag; ac.place(x, y, z, heading, SPECS[F[kind]].bomber ? F.speed * 0.8 : F.speed); ac.ai.patrol = { x, y, z }; return ac; },
+    enemy(kind, x, y, z, heading, o = {}) { if (at) { const r = x - HOME.x, f = HOME.z - 5000 - z; x = at[0] + r * Math.cos(turn) + f * Math.sin(turn); z = at[2] + r * Math.sin(turn) - f * Math.cos(turn); y = Math.max(y, terrainHeight(x, z) + 700); heading += turn; }
+      const ac = battle.addAircraft(F[kind], 1, { skill: o.skill || 'veteran', mode: o.mode || 'fighter', name: kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = o.tag; ac.place(x, y, z, heading, SPECS[F[kind]].bomber ? F.speed * 0.8 : F.speed); ac.ai.patrol = { x, y, z }; return ac; },
     wingmen(n) { wing = true; const up = start === 'runway' || start === 'carrier' ? 500 : 0;   // the leader is still on the ground: the wingman waits overhead
-      for (let i = 1; i <= n; i++) { const ac = battle.addAircraft(i % 3 === 0 ? F.heavy : playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }); const side = i % 2 ? 1 : -1, row = Math.ceil(i / 2); ac.place(player.pos.x + side * 40 * row, player.pos.y - 5 * row + up, player.pos.z + 50 * row + up * 3, 0, F.speed); ac.ai.leader = player; ac.ai.slot = i; } },
+      for (let i = 1; i <= n; i++) { const ac = battle.addAircraft(i % 3 === 0 ? F.heavy : playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }); const side = i % 2 ? 1 : -1, row = Math.ceil(i / 2); const r = side * 40 * row, b = 50 * row + up * 3; ac.place(player.pos.x + r * Math.cos(turn) - b * Math.sin(turn), player.pos.y - 5 * row + up, player.pos.z + r * Math.sin(turn) + b * Math.cos(turn), turn, F.speed); ac.ai.leader = player; ac.ai.slot = i; } },
     ground(kind, x, z, tag, o = {}) { if (kind === 'sam' && era === 'prop') kind = 'aaa'; const g = battle.addGround(kind, 1, x, z, o); g.tag = tag; return g; },
     course(list) { s.gates = list.map(([x, z, agl, r]) => ({ x, y: Math.max(0, terrainHeight(x, z)) + agl, z, r: r || 260 })); }, // heights are above whatever is underneath
     gunsOnly() { player.stores.aam = player.stores.rocket = player.stores.bomb = 0; },
