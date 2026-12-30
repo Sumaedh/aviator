@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { createStage, loadRelief } from './gfx.js';
 import { createWorld, buildGroundUnit, burnOut, loadGround } from './world.js';
-import { buildAircraft, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress } from './models.js';
+import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress } from './models.js';
 import { portrait, loadPilot, look, cast, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
 import { createHud } from './hud.js';
@@ -16,7 +16,7 @@ import { joinRoom } from './net.js';
 
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator';
 const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage;
-const world = createWorld(scene), fx = createFx(scene, camera, stage.renderer), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle();
+const world = createWorld(scene, stage.renderer), fx = createFx(scene, camera, stage.renderer), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle();
 for (const w of [400, 700]) document.fonts?.load(`${w} 16px "B612 Mono"`);   // the flight display is drawn on a canvas, which only uses a typeface that has already been fetched
 const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -26,13 +26,15 @@ const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard']
 let dirty = false;
 const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
+stage.onPace = (k, s) => { try { localStorage.setItem('aviator.pace', JSON.stringify([k, s])); } catch { } };   // what Auto has settled on for this computer, so the next visit starts there instead of stuttering its way down again
+if (!TEST) try { const [k, s] = JSON.parse(localStorage.getItem('aviator.pace')); if ([0, 1, 2].includes(k) && s >= 0.5 && s <= 1) { stage.quality = k; stage.scale = s; } } catch { }
 function applySettings() { if (params.has('quality')) { stage.quality = +params.get('quality'); stage.lockQuality = true; } else if (save.quality === 'auto') stage.lockQuality = false; else { stage.quality = { low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; } audio.volume(save.volume / 12); audio.mute(!!save.mute); $('fps').hidden = !save.fps; $('hud').style.opacity = save.hudA ?? 1; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
 
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], parked = [], groundMeshes = new Map(), gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
 if (new URLSearchParams(location.search).get('relief') !== '0') loadRelief().catch(e => console.warn('relief not loaded, flying over the plain formula:', e));
-loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => reskin([...crafts.map(c => c.group), ...parked]));   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
+loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
 const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; hud.say(`${who}: ${text}`, color, 4); };
@@ -63,11 +65,12 @@ function face(shot = 'bust', turn = shot === 'full' ? -0.5 : -0.3) { if (!pilotO
 loadPilot().then(ok => { pilotOK = ok; if (ok && mode === 'menu') { record(); if (ui.tab === 'hangar') drawMenu(); } });
 const LINE = [[150, 395, 4.71], [150, 441, 4.71], [150, 487, 4.71], [296, 20, 4.5], [296, 170, 4.9], [296, -130, 4.71]];   // the flight line at home: [east, south, heading] of each parked aircraft, in front of the shelters and the hangars
 function addCraft(ac) { const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player, ac === player ? tag() : ac.remote && ac.name ? { name: ac.name } : null); objects.add(group); crafts.push({ ac, group }); }
+function flightLine() { objects.remove(...parked); parked.length = 0; LINE.forEach(([x, z, h], i) => { const key = (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin'])[i % 2], ac = new Aircraft(SPECS[key], 0).park(HOME.x + x, HOME.elev, HOME.z + z, h), g = buildParked(key, ac);   // shortcut: scenery only, cannot be hit or flown; make them battle ground units when a mission needs to strafe a flight line
+  g.position.copy(ac.pos); g.quaternion.copy(ac.quat); objects.add(g); parked.push(g); }); }
 function populate() {
   objects.clear(); crafts.length = 0; groundMeshes.clear(); gateMeshes.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac);
-  parked.length = 0; LINE.forEach(([x, z, h], i) => { const key = (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin'])[i % 2], ac = new Aircraft(SPECS[key], 0).park(HOME.x + x, HOME.elev, HOME.z + z, h), g = buildAircraft(key, 0);   // shortcut: scenery only, cannot be hit or flown; make them battle ground units when a mission needs to strafe a flight line
-    g.position.copy(ac.pos); g.quaternion.copy(ac.quat); animateAircraft(g, ac, 0); objects.add(g); parked.push(g); });
+  flightLine();
   for (const g of battle.ground) { if (g.parent) continue; const m = buildGroundUnit(g.kind, g.team); m.position.copy(g.pos); m.position.y -= g.kind === 'ship' ? 0 : 2; objects.add(m); groundMeshes.set(g, m); }
   if (mission) mission.gates.forEach((g, i) => { // gates: glowing rings facing along the course
     const ring = new THREE.Mesh(new THREE.TorusGeometry(g.r * 0.88, g.r * 0.02, 8, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 0.6), fog: false, transparent: true, opacity: 0.9 }));
@@ -82,7 +85,7 @@ function attract() { // behind the menu: two fighters of the same era flying a g
   if (hangar) for (let i = 1; i <= 2; i++) { const w = battle.addAircraft(save.aircraft, 0, { mode: 'fighter' }).place(lead.pos.x - 40 * i, 515, lead.pos.z + (i % 2 ? 35 : -35) * i, 1.2, sp); w.ai.leader = lead; w.ai.slot = i; }
   else { duel = battle.addAircraft({ peregrine: 'condor', condor: 'peregrine', swift: 'marlin', marlin: 'swift' }[save.aircraft], 1, { mode: 'fighter', skill: 'ace' }).place(lead.pos.x + Math.sin(1.2) * 1700, alt + 120, lead.pos.z - Math.cos(1.2) * 1700, 1.2 + Math.PI, sp);
     for (const a of [lead, duel]) a.stores.aam = a.stores.rocket = a.stores.bomb = 0; }                       // guns only: the fight stays close and lasts
-  player = lead; stage.setTime(fixed() ? level().time : ui.time); world.climate(land()); populate();
+  player = lead; stage.setTime(fixed() ? level().time : ui.time, land()); world.climate(land()); populate();
 }
 function fly(o = {}) {
   sceneKey = '';
@@ -92,7 +95,7 @@ function fly(o = {}) {
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
   if (def.guns) for (const a of battle.aircraft) a.stores.aam = 0;                                                  // a gun duel: nobody carries missiles
   player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;   // 'pilot' (hands-on) keeps the protections and takes the stick straight to the fly-by-wire: see control()
-  const sky = ui.tab === 'free' ? ui.time : def.time; stage.setTime(sky); world.climate(land()); Object.assign(battle.air, AIRS[sky] || AIRS.day); populate();
+  const sky = ui.tab === 'free' ? ui.time : def.time; stage.setTime(sky, land()); world.climate(land()); Object.assign(battle.air, AIRS[sky] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
   duel = null; capOff(); lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); else cine = null;
@@ -319,12 +322,12 @@ function events() {
   battle.events.length = 0;
 }
 function sync(alpha, dt) {
-  for (const { ac, group } of crafts) { group.visible = !(ac.crashed && !ac.alive); group.position.copy(ac.pos).addScaledVector(ac.vel, ac.alive || !ac.crashed ? alpha : 0); group.quaternion.copy(ac.quat); animateAircraft(group, ac, dt); }
+  for (const { ac, group } of crafts) { group.visible = !(ac.crashed && !ac.alive); group.position.copy(ac.pos).addScaledVector(ac.vel, ac.alive || !ac.crashed ? alpha : 0); group.quaternion.copy(ac.quat); animateAircraft(group, ac, dt, group.position.distanceToSquared(camera.position) > 1e5); }
   for (const [g, m] of groundMeshes) { if (g.kind === 'truck' && g.alive) { m.position.copy(g.pos); m.position.y -= 2; m.rotation.y = -g.heading; } if (g.kind === 'aaa' && g.aim && g.alive) m.lookAt(g.aim.pos.x, m.position.y, g.aim.pos.z), m.rotateY(Math.PI); if (g.kind === 'radar' && g.alive) m.getObjectByName('dish').rotation.z += dt; }
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 18, NEWS = ['Chapter nine is the strike the course was for: ten names go on the board, and yours is the last one chalked up', 'More to set up your way in Settings, Display: km/h and metres, instrument brightness, field of view, camera shake, and the kill camera on or off', 'Nobody flies alone: every sortie has a wingman, waiting overhead when you start on the ground', 'Radio calls in the story are captions now, in the size you chose, clear of the instruments', 'An opening scene the first time you start the game: the duel over the bay, between black bars, while the story is set (watch it again from Settings, Game)', 'Your first flight starts with a walk-round: Wing Commander Hale meets you at the aircraft and takes you round her, nose to nozzle, before you fly', 'Captions for everything that is said, in four sizes, with or without a backing (Settings, Display)', 'Replay the walk-round any time from Settings, Game', 'Online rooms stay open to new pilots when the link to matchmaking drops'];
+const RELEASE = 19, NEWS = ['The picture has been rebuilt to look better and run faster: towering clouds, natural light, true tarmac, soft shade where things meet', 'Motion blur follows real movement: the land streaks past, the aircraft you are chasing stays sharp. Full, half or off in Settings, Display', 'Low graphics now have the same light, clouds, shadows and glow as High, sharpened up to your screen', 'Auto graphics remember what runs smoothly on your computer', 'Mountains no longer show thin gaps, and the sea mirrors the land correctly behind the menu'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -376,7 +379,7 @@ function updateCamera(dt, alpha) {
   camera.updateProjectionMatrix();
   // The lens reacts: streaks at speed down low, grey-out under sustained g, red-out pushing over.
   const fly = mode === 'fly' && p.alive;
-  lens.uBlur.value += ((fly ? clamp((speed - 70) / 330, 0, 1) * (0.1 + 0.3 * clamp(1 - p.agl / 500, 0, 1)) : 0.05) - lens.uBlur.value) * ease(dt, 2);
+  lens.uBlur.value = save.blur ?? 1;
   gLoc = clamp(gLoc + (fly ? (p.g > 8 ? (p.g - 8) * 0.14 : -0.6) : -1) * dt, 0, 1); lens.uG.value = gLoc;
   let heat = 0; const B = P?.burners;                                                                                          // heat haze behind your own jet pipe, seen from outside
   if (fly && !inPit && B?.length) { dA.set(0, 0, 0); for (const k of B) dA.add(k.position); dA.multiplyScalar(1 / B.length).setZ(B[0].userData.z); dB.copy(dA).setZ(dA.z + B[0].userData.len * 1.2); entry.group.localToWorld(dA); entry.group.localToWorld(dB);
@@ -469,7 +472,7 @@ function prefs(page, sub, redraw, flying) {
     if (pad) { const live = el('div', 'axes'); live.id = 'axes'; page.append(live); } }
   } else if (sub === 'display') {
     chips('Graphics', () => save.quality, v => { save.quality = v; }, [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]);
-    note(`Drawing now at <b>${QUAL[stage.quality]}</b>. Auto keeps every effect on and first makes the picture softer when it stops being smooth, so the game looks the same on every computer; only a very slow one loses effects. Ultra draws more pixels than the screen has and is for a strong graphics card. The game sets no frame-rate limit: it draws as fast as your display refreshes, 60, 144 or 240 times a second.`);
+    note(`Drawing now at <b>${QUAL[stage.quality]}</b>. Every level has the same light, clouds, shadows and glow. Lower levels draw fewer pixels and sharpen them up to your screen. Auto finds the finest picture that stays smooth on this computer and remembers it. Ultra draws more pixels than the screen has and is for a strong graphics card. The game sets no frame-rate limit: it draws as fast as your display refreshes, 60, 144 or 240 times a second.`);
     chips('Frame rate', () => save.rate || 'display', v => { save.rate = v; }, [['display', 'Match the display'], ['max', 'Unlimited']]);
     note('Unlimited draws every frame the device can make, past what the screen can show. It lowers the delay between your hand and the picture on a fast machine, and uses more power. Turn on the counter to see the figure.');
     chips('Caption size', () => save.cap || 'm', v => { save.cap = v; }, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large'], ['xl', 'Extra large']]); chips('Caption backing', () => save.capBg !== false, v => { save.capBg = v; }, [[true, 'Dark panel'], [false, 'None']]);
@@ -478,6 +481,7 @@ function prefs(page, sub, redraw, flying) {
     stepper('Instrument brightness', () => save.hudA ?? 1, v => { save.hudA = v; }, 0.3, 1, 0.1, v => Math.round(v * 100) + '%');
     stepper('Field of view', () => save.fov || 0, v => { save.fov = v; }, -10, 15, 5, v => (v > 0 ? '+' : '') + v + '°');
     chips('Camera shake', () => save.shake ?? 1, v => { save.shake = v; }, [[1, 'Full'], [0.5, 'Half'], [0, 'Off']]);
+    chips('Motion blur', () => save.blur ?? 1, v => { save.blur = v; }, [[1, 'Full'], [0.5, 'Half'], [0, 'Off']]);
     chips('Kill camera', () => save.killcam || 'on', v => { save.killcam = v; }, [['on', 'On'], ['off', 'Off']]);
     chips('Head-up display colour', () => save.hud || 'auto', v => { save.hud = v; }, [['auto', 'Standard'], ['amber', 'Amber'], ['white', 'White'], ['cyan', 'Cyan']]);
   } else {
@@ -635,6 +639,7 @@ $('fly').onclick = () => { audio.wake(); fly(); if (scheme() === 'mouse') lockPo
 $('full').onclick = () => { const d = document; (d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen?.())?.catch?.(() => {}); screen.orientation?.lock?.('landscape')?.catch?.(() => {}); };
 
 // ---------------------------------------------------------------- the loop
+const movers = [];   // the aircraft in the picture, for the motion blur
 let topText = '', bars = false;
 function advance(dt) {
   clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= 0.3; } // the kill camera runs the world at a third speed
@@ -648,7 +653,7 @@ function advance(dt) {
   if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
   pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();
   const alpha = running ? acc : 0, p = player;
-  lead(alpha, true); events(); sync(alpha, dt); updateCamera(dt, alpha); world.update(camera.position, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock); fx.update(running ? dt : 0, battle, crafts);
+  lead(alpha, true); events(); sync(alpha, dt); updateCamera(dt, alpha); world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock); fx.update(running ? dt : 0, battle, crafts);
   if (mode === 'fly' || mode === 'result') {
     const pullUp = p.alive && !p.onGround && !p.gearDown && p.pos.y + p.vel.y * 4 < Math.max(0, terrainHeight(p.pos.x + p.vel.x * 4, p.pos.z + p.vel.z * 4)) + 25;
     const stall = p.alive && !p.onGround && (p.ias < p.spec.vStall * 1.08 || p.alpha > p.spec.alphaStall * 0.93);
@@ -663,7 +668,7 @@ function advance(dt) {
     const t = mission.doneAt || mission.time, top = (net ? '' : clockText(t) + (mission.par ? `<small>${t <= mission.par[1] ? 'gold ' + clockText(mission.par[1]) : t <= mission.par[0] ? 'silver ' + clockText(mission.par[0]) : 'bronze'}</small>` : '')) + (p.realistic ? `<small>fuel ${Math.round(p.fuel)} kg</small>` : '');
     if (top !== topText) $('top').innerHTML = topText = top;
   } else audio.update(null, { paused: true });
-  if (drawing) stage.render(dt, p.pos);
+  if (drawing) { movers.length = 0; for (const c of crafts) if (c.group.visible) { const m = c.move ||= { key: c, pos: c.group.position, r: 0, ground: 0 }; m.r = (c.group.userData.len ?? 12) * (c.ac.spec.scale || 1) * 0.62; m.ground = c.ac.agl < 40 ? c.ac.pos.y - c.ac.agl : -1e4; movers.push(m); } stage.render(dt, p.pos, movers); }
   lead(0, false);
 }
 // Between two rules steps the picture runs ahead by the time left over: positions along the velocity (sync) and, here, attitudes along the turn rate. Without it a roll

@@ -2,13 +2,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR, AIR_GLSL, air } from './gfx.js';
-import { TERRAIN_GLSL, HOME, ENEMY_BASE, CARRIER, BRIDGE, FLATS, terrainHeight, fbm } from './terrain.js';
+import { TERRAIN_GLSL, HOME, ENEMY_BASE, CARRIER, BRIDGE, FLATS, terrainHeight, RELIEF, dotPixels, DOTS_GLSL, sfbm } from './terrain.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+
+const DOTS = { value: new THREE.DataTexture(dotPixels(), 512, 512) }; DOTS.value.needsUpdate = true;
 
 // Photographs of the ground seen from above (assets/ground.webp: 8 tiles of 1024 px, 2 across), kept as one texture array so the terrain shader reads any of them
 // through a single sampler. Layers: 0 grass, 1 alpine meadow, 2 rock, 3 sand, 4 snow, 5 asphalt, 6 forest canopy, 7 crop rows. Each tile averages a quarter of white,
 // so until the sheet has loaded a flat quarter-grey stands in and the land looks as it did without photographs.
 const GROUND_N = 8, GROUND = { value: groundArray(new Uint8Array(GROUND_N * 4).fill(137), 1) };
-function groundArray(data, size) { const t = new THREE.DataArrayTexture(data, size, size, GROUND_N); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; }
+function groundArray(data, size) { const t = new THREE.DataArrayTexture(data, size, size, GROUND_N); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; }
 export function loadGround(url, size = 1024) { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d', { willReadFrequently: true }), data = new Uint8Array(size * size * 4 * GROUND_N);
   for (let i = 0; i < GROUND_N; i++) { x.drawImage(im, (i % 2) * 1024, (i >> 1) * 1024, 1024, 1024, 0, 0, size, size); data.set(x.getImageData(0, 0, size, size).data, i * size * size * 4); }
   GROUND.value.dispose(); GROUND.value = groundArray(data, size); }; im.src = url; }
@@ -16,28 +19,31 @@ export function loadGround(url, size = 1024) { const im = new Image(); im.onload
 const TOWN = { x: HOME.x + 1232, z: HOME.z + 476, nx: 11, nz: 20, px: 62, pz: 72 }; // the harbour town beside the home base: a grid of streets, one building to a block
 // ---------------------------------------------------------------- terrain: nested grids, heights computed in the vertex shader
 const N = 128, CELLS = [12, 48, 192, 768];
-function gridGeometry() { // (N+1)^2 grid in -N/2..N/2, plus a skirt hanging from the rim to hide seams between levels
-  const pos = [], skirt = [], idx = [], n = N + 1, at = (i, j) => j * n + i;
-  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { pos.push(i - N / 2, 0, j - N / 2); skirt.push(0); }
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) idx.push(at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
-  const rim = []; for (let i = 0; i < N; i++) rim.push([i, 0]); for (let j = 0; j < N; j++) rim.push([N, j]); for (let i = N; i > 0; i--) rim.push([i, N]); for (let j = N; j > 0; j--) rim.push([0, j]);
-  const base = pos.length / 3;
-  rim.forEach(([i, j]) => { pos.push(i - N / 2, 0, j - N / 2); skirt.push(1); });
-  rim.forEach(([i, j], k) => { const k2 = (k + 1) % rim.length, a = at(i, j), b = at(rim[k2][0], rim[k2][1]); idx.push(a, b, base + k, b, base + k2, base + k, a, base + k, b, b, base + k, base + k2); });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('skirt', new THREE.Float32BufferAttribute(skirt, 1)); g.setIndex(idx); return g;
+function gridGeometry(gap = 0) { // gap: leave out the middle, this many cells each way, where a finer grid always lies. (N+1)^2 grid in -N/2..N/2
+  const pos = [], idx = [], n = N + 1, at = (i, j) => j * n + i;
+  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) pos.push(i - N / 2, 0, j - N / 2);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (Math.max(Math.abs(i + 0.5 - N / 2), Math.abs(j + 0.5 - N / 2)) > gap) idx.push(at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
 }
+const HASH_GLSL = TERRAIN_GLSL.slice(TERRAIN_GLSL.indexOf('float tHash'), TERRAIN_GLSL.indexOf('float tNoise'));   // whole numbers in, one number out: each field's own crop
 const BASES_GLSL = `const vec4 BASES[2] = vec4[](vec4(${HOME.x}.0, ${HOME.z}.0, ${HOME.halfLen}.0, ${HOME.elev}.0), vec4(${ENEMY_BASE.x}.0, ${ENEMY_BASE.z}.0, ${ENEMY_BASE.halfLen}.0, ${ENEMY_BASE.elev}.0));`;
-function terrainMaterial(cell, centre, hole) {
+// Heights and facings for each grid are worked out once, into a picture of one pixel per corner, and again only when the grid moves on with the camera. The shader that places the
+// corners then reads one pixel each, where it used to run the whole landscape formula five times over, every frame, and again for the sea's mirror picture.
+const HEIGHTS = `uniform float uCell; uniform vec2 uCentre;\n${TERRAIN_GLSL}
+  void main() { vec2 p = (floor(gl_FragCoord.xy) - ${N / 2}.0) * uCell + uCentre; float e = uCell * 0.6; gl_FragColor = vec4(terrainH(p), terrainH(p - vec2(e, 0.0)) - terrainH(p + vec2(e, 0.0)), terrainH(p - vec2(0.0, e)) - terrainH(p + vec2(0.0, e)), 1.0); }`;
+function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or nothing where the graphics cannot draw into one so exact
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   return air(m, sh => {
-    Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole }, uGround: GROUND, uClimate: CLIMATE });
-    sh.vertexShader = `attribute float skirt; uniform float uCell; uniform vec2 uCentre; varying vec3 vWp; varying vec3 vWn;\n${TERRAIN_GLSL}\n` + sh.vertexShader
+    Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole }, uGround: GROUND, uClimate: CLIMATE, uDots: DOTS, uGrid: { value: grid?.texture ?? null } });
+    sh.vertexShader = `uniform float uCell; uniform vec2 uCentre; varying vec3 vWp; varying vec3 vWn;\n${grid ? 'uniform highp sampler2D uGrid;' : TERRAIN_GLSL}\n` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `
-        vec2 wxz = position.xz * uCell + uCentre; float e = uCell * 0.6, hC = terrainH(wxz);
-        vec3 objectNormal = normalize(vec3(terrainH(wxz - vec2(e, 0.0)) - terrainH(wxz + vec2(e, 0.0)), 2.0 * e, terrainH(wxz - vec2(0.0, e)) - terrainH(wxz + vec2(0.0, e))));
-        vWn = objectNormal;`)
-      .replace('#include <begin_vertex>', `vec3 transformed = vec3(wxz.x, (hC < 0.0 ? hC * 2.0 - 1.0 : hC) - skirt * uCell * 4.0, wxz.y); vWp = vec3(wxz.x, hC, wxz.y);`);
-    sh.fragmentShader = `uniform vec4 uHole; uniform vec2 uClimate; uniform highp sampler2DArray uGround; varying vec3 vWp; varying vec3 vWn;\n${TERRAIN_GLSL}\n${BASES_GLSL}
+        vec2 wxz = position.xz * uCell + uCentre; float e = uCell * 0.6;
+        vec3 ht = ${grid ? `texelFetch(uGrid, ivec2(position.xz + ${N / 2}.5), 0).xyz` : 'vec3(terrainH(wxz), terrainH(wxz - vec2(e, 0.0)) - terrainH(wxz + vec2(e, 0.0)), terrainH(wxz - vec2(0.0, e)) - terrainH(wxz + vec2(0.0, e)))'}; float hC = ht.x;
+        if (max(abs(position.x), abs(position.z)) > ${N / 2}.0 - 0.5) { bool sideways = abs(position.x) > ${N / 2}.0 - 0.5; float c = sideways ? position.z : position.x, c0 = floor(c / 4.0) * 4.0, k = (c - c0) / 4.0;   // the rim follows the straight edges of the next, four times coarser grid, or daylight shows between the two
+          if (k > 0.0) { vec2 a = sideways ? vec2(position.x, c0) : vec2(c0, position.z), b = sideways ? vec2(position.x, c0 + 4.0) : vec2(c0 + 4.0, position.z); hC = mix(${grid ? `texelFetch(uGrid, ivec2(a + ${N / 2}.5), 0).x, texelFetch(uGrid, ivec2(b + ${N / 2}.5), 0).x` : 'terrainH(a * uCell + uCentre), terrainH(b * uCell + uCentre)'}, k); } }
+        vec3 objectNormal = normalize(vec3(ht.y, 2.0 * e, ht.z)); vWn = objectNormal;`)
+      .replace('#include <begin_vertex>', `vec3 transformed = vec3(wxz.x, (hC < 0.0 ? hC * 2.0 - 1.0 : hC), wxz.y); vWp = vec3(wxz.x, hC, wxz.y);`);
+    sh.fragmentShader = `uniform vec4 uHole; uniform vec2 uClimate; uniform highp sampler2DArray uGround; varying vec3 vWp; varying vec3 vWn;\nuniform sampler2D uReliefN; uniform vec4 uReliefBox; uniform float uReliefOn;\n${HASH_GLSL}\n${DOTS_GLSL}\n${BASES_GLSL}
       // A photograph of the ground (layer L of the sheet) at three sizes, each far larger than life: this land is seen from a cockpit, and true-size grain would blur away.
       // One tile every 60 m close to the ground, every 420 m from a few hundred metres up, every 2.6 km from high up.
       // The result is a detail layer around 1 that multiplies the terrain's own colours. Explicit gradients, because it is called inside branches.
@@ -48,12 +54,13 @@ function terrainMaterial(cell, centre, hole) {
         return c * 4.0; }\n` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vWp.x - uHole.x) < uHole.z && abs(vWp.z - uHole.y) < uHole.z) discard;         // a finer grid draws this part
+        if (vWp.y < -4.0) discard;                                                                                         // sea bed: the sea lies over it
         vec4 rl = texture2D(uReliefN, (vWp.xz - uReliefBox.xy) * uReliefBox.zw); vec3 nMap = vec3(rl.r * 2.0 - 1.0, 0.0, rl.g * 2.0 - 1.0); nMap.y = sqrt(max(1.0 - dot(nMap.xz, nMap.xz), 0.01));   // the baked normal carries gullies the far mesh is too coarse to hold
         float skyVis = mix(1.0, rl.b, uReliefOn);
         vec3 nGeo = normalize(mix(normalize(vWn), nMap, uReliefOn)); float slope = 1.0 - nGeo.y, h = vWp.y, dCam = distance(vWp, cameraPosition), nearK = 1.0 - smoothstep(350.0, 2200.0, dCam); // fine grain is dropped with distance, before it turns to shimmer
         vec3 dpx = dFdx(vWp), dpy = dFdy(vWp); float kN = 1.0 - smoothstep(300.0, 1500.0, dCam), kF = smoothstep(4000.0, 14000.0, dCam);                  // which sizes of the ground photographs show at this distance
-        float nBig = tFbm(vWp.xz / 1100.0), nMid = tFbm(vWp.xz / 95.0), nFine = mix(0.5, tNoise(vWp.xz / 6.0), nearK), moist = tNoise(vWp.xz / 430.0 + 31.7) * 0.6 + nBig * 0.4;
-        vec3 dA = tNoiseD(vWp.xz / 46.0), dB = tNoiseD(vWp.xz / 9.0); dB.x = mix(0.5, dB.x, nearK);
+        float nBig = sFbm(vWp.xz / 1100.0), nMid = sFbm(vWp.xz / 95.0), nFine = mix(0.5, sNoise(vWp.xz / 6.0), nearK), moist = sNoise(vWp.xz / 430.0 + 31.7) * 0.6 + nBig * 0.4;
+        vec3 dA = sNoiseD(vWp.xz / 46.0), dB = sNoiseD(vWp.xz / 9.0); dB.x = mix(0.5, dB.x, nearK);
         // Ground cover: lush where it is wet and low, dry and brown toward the heights, never one flat green.
         vec3 grass = mix(vec3(0.2, 0.17, 0.07), vec3(0.07, 0.12, 0.034), smoothstep(0.36, 0.6, moist));
         grass = mix(grass, vec3(0.135, 0.112, 0.066), smoothstep(420.0, 1150.0, h + dA.x * 220.0)) * (0.86 + 0.28 * nFine);
@@ -78,7 +85,7 @@ function terrainMaterial(cell, centre, hole) {
           col = mix(col, mix(vec3(0.028, 0.055, 0.024), crop, smoothstep(2.0, 5.5, edge)), farm); }
         col = mix(sand, col, smoothstep(1.5, 8.0, h + nFine * 3.0));
         float cliff = smoothstep(0.2, 0.38, slope + (nMid - 0.5) * 0.14);
-        if (cliff > 0.01) rock *= 0.8 + 0.4 * mix(0.5, tNoise(vec2((vWp.x + vWp.z) * 0.045, h * 0.006)), 1.0 - smoothstep(900.0, 3200.0, dCam)); // streaks running down the face
+        if (cliff > 0.01) rock *= 0.8 + 0.4 * mix(0.5, sNoise(vec2((vWp.x + vWp.z) * 0.045, h * 0.006)), 1.0 - smoothstep(900.0, 3200.0, dCam)); // streaks running down the face
         if (cliff > 0.01) { vec3 an = abs(nGeo); float wall = smoothstep(0.3, 0.55, slope);                                                               // rock faces are seen from the side: the photograph goes on the wall, so its layers lie level
           vec3 rt = gnd(vWp.xz * 1.6, dpx.xz * 1.6, dpy.xz * 1.6, 2.0, kN, kF);
           if (wall > 0.01) rt = mix(rt, mix(gnd(vWp.xy * 1.6, dpx.xy * 1.6, dpy.xy * 1.6, 2.0, kN, kF), gnd(vWp.zy * 1.6, dpx.zy * 1.6, dpy.zy * 1.6, 2.0, kN, kF), an.x / (an.x + an.z + 0.001)), wall);
@@ -91,20 +98,20 @@ function terrainMaterial(cell, centre, hole) {
         float rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
         if (h > 2.5 && tq.x > -6.0 && tq.x < ${TOWN.nx * TOWN.px + 6}.0 && tq.y > -6.0 && tq.y < ${TOWN.nz * TOWN.pz + 6}.0) { vec2 gs = abs(fract(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0) + 0.5) - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0);
-          col = mix(mix(col, vec3(0.15, 0.14, 0.12), 0.75), vec3(0.05, 0.052, 0.056) * (0.8 + 0.4 * nFine), 1.0 - smoothstep(3.6, 4.6, min(gs.x, gs.y))); trees = 0.0; }
-        if (abs(tq.y) < 4.2 && tq.x < 0.0 && tq.x > -${TOWN.x - HOME.x - 420}.0) col = vec3(0.05, 0.052, 0.056) * (0.8 + 0.4 * nFine);  // the road to the airfield
+          col = mix(mix(col, vec3(0.15, 0.14, 0.12), 0.75), vec3(0.075, 0.074, 0.073) * (0.8 + 0.4 * nFine), 1.0 - smoothstep(3.6, 4.6, min(gs.x, gs.y))); trees = 0.0; }
+        if (abs(tq.y) < 4.2 && tq.x < 0.0 && tq.x > -${TOWN.x - HOME.x - 420}.0) col = vec3(0.075, 0.074, 0.073) * (0.8 + 0.4 * nFine);  // the road to the airfield
         // Airfields: asphalt runway with painted markings, concrete apron with joints.
         for (int b = 0; b < 2; b++) {
           vec2 q = vWp.xz - BASES[b].xy; float L = BASES[b].z;
           if (abs(q.x) < 30.0 && abs(q.y) < L) {
             float ax = abs(q.x), end = L - abs(q.y);
             vec3 tar = gnd(vWp.xz * 2.0, dpx.xz * 2.0, dpy.xz * 2.0, 5.0, kN, kF);                              // worn asphalt
-            col = vec3(0.045, 0.047, 0.05) * tar + vec3(0.02) * tNoise(vWp.xz * vec2(1.5, 0.02));
+            col = vec3(0.082, 0.08, 0.077) * tar + vec3(0.025) * sNoise(vWp.xz * vec2(1.5, 0.02));
             float paint = step(ax, 0.45) * step(fract(q.y / 60.0), 0.5) * step(90.0, end) + step(abs(ax - 27.5), 0.45)
               + step(6.0, end) * step(end, 36.0) * step(3.0, ax) * step(ax, 24.0) * step(fract(ax / 3.6), 0.5)
               + step(150.0, end) * step(end, 172.0) * step(8.0, ax) * step(ax, 14.0) + step(300.0, end) * step(end, 345.0) * step(7.0, ax) * step(ax, 15.0);
             col = mix(col, vec3(0.62), clamp(paint, 0.0, 1.0) * (0.55 + 0.45 * nFine));
-            col *= 1.0 - 0.45 * smoothstep(12.0, 0.0, ax) * smoothstep(60.0, 320.0, end) * (1.0 - smoothstep(320.0, 700.0, end)) * tNoise(vWp.xz * vec2(0.9, 0.03)); // tyre rubber
+            col *= 1.0 - 0.45 * smoothstep(12.0, 0.0, ax) * smoothstep(60.0, 320.0, end) * (1.0 - smoothstep(320.0, 700.0, end)) * sNoise(vWp.xz * vec2(0.9, 0.03)); // tyre rubber
             rough = 0.8; trees = 0.0;
           } else if (q.x > 30.0 && q.x < 420.0 && abs(q.y) < 700.0) {
             vec2 j = abs(fract(q / 7.5) - 0.5);
@@ -119,17 +126,20 @@ function terrainMaterial(cell, centre, hole) {
         float near = clamp(1.0 - dCam / 9000.0, 0.0, 1.0);
         vec2 bump = dA.yz * (0.25 * cliff + 0.12 + 0.3 * trees) * (1.0 - smoothstep(2500.0, 11000.0, dCam)) + dB.yz * 0.4 * near * nearK * (cliff + trees + 0.2);
         normal = normalize(mat3(viewMatrix) * normalize(nGeo - vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.7)));`);
-  }, 'terrain');
+  }, grid ? 'terrain' : 'terrain-formula');
 }
-export function createTerrain(scene) {
-  const geo = gridGeometry(), levels = CELLS.map(cell => {
-    const centre = { value: new THREE.Vector2() }, hole = new THREE.Vector4(0, 0, -1, 0);
-    const mesh = new THREE.Mesh(geo, terrainMaterial(cell, centre, hole)); mesh.frustumCulled = false; mesh.receiveShadow = true; scene.add(mesh);
-    return { cell, centre, hole };
-  });
+export function createTerrain(scene, renderer) {
+  const exact = renderer?.extensions.has('EXT_color_buffer_float'), quad = exact && new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { ...AIR, uCell: { value: 1 }, uCentre: { value: null } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: HEIGHTS, depthTest: false, depthWrite: false }));
+  const geo = [gridGeometry(), gridGeometry(N / 8 - 4)], levels = CELLS.map((cell, i) => {
+    const centre = { value: new THREE.Vector2(1e9, 0) }, hole = new THREE.Vector4(0, 0, -1, 0), grid = exact ? new THREE.WebGLRenderTarget(N + 1, N + 1, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }) : null;
+    const mesh = new THREE.Mesh(geo[i ? 1 : 0], terrainMaterial(cell, centre, hole, grid)); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.renderOrder = 1 + i; scene.add(mesh);   // after everything that stands on it, nearest ring first: what is hidden is then never coloured in
+    return { cell, centre, hole, grid };
+  }); let relief = -1;
   return { update(p) {
-    levels.forEach((l, i) => { const snap = l.cell * 4; l.centre.value.set(Math.round(p.x / snap) * snap, Math.round(p.z / snap) * snap); });
-    levels.forEach((l, i) => { if (i) { const f = levels[i - 1]; l.hole.set(f.centre.value.x, f.centre.value.y, N / 2 * f.cell - 0.01, 0); } });
+    const all = relief !== AIR.uReliefOn.value; relief = AIR.uReliefOn.value;
+    levels.forEach(l => { const snap = l.cell * 4, x = Math.round(p.x / snap) * snap, z = Math.round(p.z / snap) * snap, c = l.centre.value; if (!all && c.x === x && c.y === z) return; c.set(x, z);
+      if (exact) { const was = renderer.getRenderTarget(), u = quad.material.uniforms; u.uCell.value = l.cell; u.uCentre.value = c; renderer.setRenderTarget(l.grid); quad.render(renderer); renderer.setRenderTarget(was); } });
+    levels.forEach((l, i) => { if (i) { const f = levels[i - 1]; l.hole.set(f.centre.value.x, f.centre.value.y, N / 2 * f.cell - f.cell * 0.15, 0); } });
   } };
 }
 
@@ -137,25 +147,29 @@ export function createTerrain(scene) {
 const WAVES = [[1, 0.3, 64, 0.55], [0.6, 0.8, 37, 0.32], [-0.5, 1, 21, 0.17], [1, -0.4, 12, 0.09], [0.2, 1, 6.5, 0.045], [-0.9, 0.5, 3.4, 0.022]] // direction x, z, wavelength, amplitude
   .map(([x, z, L, A]) => { const l = Math.hypot(x, z), k = 2 * Math.PI / L; return `vec4(${(x / l * k).toFixed(5)}, ${(z / l * k).toFixed(5)}, ${Math.sqrt(9.81 * k).toFixed(4)}, ${A.toFixed(3)})`; });
 const WATER_COMMON = `const vec4 WV[6] = vec4[](${WAVES.join(', ')});\n`;
-export function createSea(scene) {
+const DEPTH = { value: null };   // the land's height over the whole map, one pixel to 24 m, drawn once: how deep the water is, for shallows and surf
+function sound(renderer) { const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'), t = new THREE.WebGLRenderTarget(RELIEF.nx, RELIEF.nz, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RedFormat, depthBuffer: false }), was = renderer.getRenderTarget();
+  const quad = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { ...AIR }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: `${TERRAIN_GLSL}\nvoid main() { gl_FragColor = vec4(max(terrainH(uReliefBox.xy + gl_FragCoord.xy * ${RELIEF.cell}.0), -400.0)); }`, depthTest: false, depthWrite: false }));
+  renderer.setRenderTarget(t); quad.render(renderer); renderer.setRenderTarget(was); quad.material.dispose(); DEPTH.value?.dispose(); DEPTH.value = t.texture; }
+export function createSea(scene, renderer) { let relief = -1;
   const R = 128, pos = [], idx = [], n = 2 * R + 1, warp = i => Math.sign(i) * Math.pow(Math.abs(i) / R, 2.7) * 150000;
   for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) pos.push(warp(i), 0, warp(j));
   for (let j = 0; j < 2 * R; j++) for (let i = 0; i < 2 * R; i++) { const a = j * n + i; idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
-  const mat = new THREE.ShaderMaterial({ uniforms: { ...AIR, uOrigin: { value: new THREE.Vector2() } },
-    vertexShader: `uniform vec2 uOrigin; uniform float uTime; varying vec3 vWp; varying float vDepth;\n${TERRAIN_GLSL}\n${WATER_COMMON}
+  const mat = new THREE.ShaderMaterial({ uniforms: { ...AIR, uDots: DOTS, uDepth: DEPTH, uOrigin: { value: new THREE.Vector2() } },
+    vertexShader: `uniform vec2 uOrigin; uniform float uTime; uniform sampler2D uDepth; uniform vec4 uReliefBox; varying vec3 vWp; varying float vDepth;\n${WATER_COMMON}
       void main() {
         vec2 p = position.xz + uOrigin; float d = length(position.xz), fade = 1.0 - smoothstep(600.0, 2600.0, d); vec3 w = vec3(p.x, 0.0, p.y);
         for (int i = 0; i < 4; i++) { float ph = dot(WV[i].xy, p) - WV[i].z * uTime, A = WV[i].w * fade; w.y += A * sin(ph); w.xz -= normalize(WV[i].xy) * A * 0.7 * cos(ph); }
-        vDepth = -terrainH(p); vWp = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+        vDepth = -textureLod(uDepth, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).r; vWp = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
-    fragmentShader: `varying vec3 vWp; varying float vDepth;\n${AIR_GLSL}\n${TERRAIN_GLSL}\n${WATER_COMMON}
+    fragmentShader: `varying vec3 vWp; varying float vDepth;\n${AIR_GLSL}\n${DOTS_GLSL}\n${WATER_COMMON}
       void main() {
         vec3 v = cameraPosition - vWp; float dist = length(v); v /= dist;
         vec2 g = vec2(0.0); float crest = 0.0;
-        for (int i = 0; i < 6; i++) { float L = 6.2832 / length(WV[i].xy), amp = WV[i].w * (1.0 - smoothstep(L * 10.0, L * 45.0, dist)), ph = dot(WV[i].xy, vWp.xz) - WV[i].z * uTime + 2.5 * tNoise(vWp.xz * 0.011 + float(i)); g += WV[i].xy * cos(ph) * amp * 0.75; crest += sin(ph) * amp; } // each wave fades out before it gets smaller than a pixel, or the sea turns to moire
+        for (int i = 0; i < 6; i++) { float L = 6.2832 / length(WV[i].xy), amp = WV[i].w * (1.0 - smoothstep(L * 10.0, L * 45.0, dist)), ph = dot(WV[i].xy, vWp.xz) - WV[i].z * uTime + 2.5 * sNoise(vWp.xz * 0.011 + float(i)); g += WV[i].xy * cos(ph) * amp * 0.75; crest += sin(ph) * amp; } // each wave fades out before it gets smaller than a pixel, or the sea turns to moire
         float f1 = 1.0 - smoothstep(50.0, 240.0, dist), f2 = 1.0 - smoothstep(250.0, 1300.0, dist), f3 = 1.0 - smoothstep(2000.0, 9000.0, dist), farK = smoothstep(300.0, 6000.0, dist);
-        vec3 r1 = tNoiseD(vWp.xz * 0.9 + uTime * vec2(0.5, 0.3)), r2 = tNoiseD(vWp.xz * 0.21 - uTime * vec2(0.22, 0.4)), r3 = tNoiseD(vWp.xz * 0.035 + uTime * 0.05), r4 = tNoiseD(vWp.xz * 0.004 + uTime * 0.01), r5 = tNoiseD(vWp.xz * 0.09 + uTime * vec2(-0.1, 0.16));
+        vec3 r1 = sNoiseD(vWp.xz * 0.9 + uTime * vec2(0.5, 0.3)), r2 = sNoiseD(vWp.xz * 0.21 - uTime * vec2(0.22, 0.4)), r3 = sNoiseD(vWp.xz * 0.035 + uTime * 0.05), r4 = sNoiseD(vWp.xz * 0.004 + uTime * 0.01), r5 = sNoiseD(vWp.xz * 0.09 + uTime * vec2(-0.1, 0.16));
         g += r1.yz * 0.09 * f1 + (r2.yz * 0.16 + r5.yz * 0.12) * f2 + r3.yz * 0.1 * f3 + r4.yz * 0.03;               // wind ripples and gusts
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
         float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
@@ -170,14 +184,14 @@ export function createSea(scene) {
         vec3 body = mix(vec3(0.006, 0.028, 0.045), vec3(0.03, 0.2, 0.19), shallow) * light;
         body += vec3(0.0, 0.09, 0.07) * uSunCol * 0.3 * smoothstep(0.3, 1.0, crest + 0.5) * pow(max(dot(-v, uSunDir), 0.0), 3.0); // light through wave tops
         vec3 col = mix(body, skyc, fres);
-        float fn = tNoise(vWp.xz * 0.35 + uTime * vec2(0.3, 0.1)) * tNoise(vWp.xz * 1.7 - uTime * 0.2);
+        float fn = sNoise(vWp.xz * 0.35 + uTime * vec2(0.3, 0.1)) * sNoise(vWp.xz * 1.7 - uTime * 0.2);
         float shore = smoothstep(3.5, 0.0, vDepth + sin(uTime * 0.8 + vWp.x * 0.05 + vWp.z * 0.04) * 0.8) * smoothstep(-1.5, 0.3, vDepth);
         float foam = clamp(shore * (0.5 + 1.6 * fn), 0.0, 1.0);
         col = mix(col, vec3(0.9) * light * 0.6, foam);
         gl_FragColor = vec4(applyAir(col, vWp), 1.0);
       }` });
-  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.name = 'sea'; scene.add(mesh);
-  return { update(p) { mat.uniforms.uOrigin.value.set(p.x, p.z); } };
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.name = 'sea'; mesh.renderOrder = 6; scene.add(mesh);
+  return { update(p) { if (relief !== AIR.uReliefOn.value) { relief = AIR.uReliefOn.value; sound(renderer); } mat.uniforms.uOrigin.value.set(p.x, p.z); } };
 }
 
 // ---------------------------------------------------------------- built things
@@ -339,7 +353,10 @@ function createTrees(scene) {
  transformed *= 1.0 - smoothstep(${(CELL * R * 0.7).toFixed(1)}, ${(CELL * R * 0.98).toFixed(1)}, distance(instanceMatrix[3].xyz, cameraPosition)); // shrink into the distance instead of popping
  vColor.rgb *= 0.65 + 0.6 * fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
  transformed.xz += (transformed.y * transformed.y) * 0.0025 * vec2(sin(uTime * 1.3 + instanceMatrix[3].x * 0.05), cos(uTime * 1.1 + instanceMatrix[3].z * 0.05)); // the tops sway                     // no two trees the same green`); }, 'trees');
-  const meshes = [fir, oak].map(parts => { const mesh = new THREE.InstancedMesh(mergeGeometries(parts.map(g => { g.deleteAttribute('uv'); return g; })), mat, MAX); mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = true; scene.add(mesh); return mesh; });
+  // the same two trees for the distance, a tenth of the work: two plain cones, and two rough balls
+  const lump = (x, y, z, r, d) => { const g = new THREE.IcosahedronGeometry(r, d), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.85 + 0.3 * rr(Math.round(p.getX(i) * 7) + Math.round(p.getY(i) * 13) * 3 + Math.round(p.getZ(i) * 5) * 7); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k); } return crown(tint(g.translate(x, y, z), 0x0a1a07, 0x2b4517), 7); };
+  const fir2 = [[2.9, 6.5, 4.6], [1.9, 6.5, 9.4]].map(([r, h, y]) => crown(tint(new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y, 0), 0x071407, 0x1f4424), 6)), oak2 = [lump(0.4, 6.6, 0, 3.9, 0), lump(-0.6, 8.2, 0.6, 2.8, 0)];
+  const meshes = [fir, oak, fir2, oak2].map((parts, k) => { const mesh = new THREE.InstancedMesh(mergeGeometries(parts.map(g => { g.deleteAttribute('uv'); return g; })), mat, MAX); mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = k < 2; scene.add(mesh); return mesh; });
   const cells = new Map(), queue = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), yAxis = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3(), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const hash = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
   function build(cx, cz) {
@@ -347,32 +364,34 @@ function createTrees(scene) {
     for (let i = 0; i < CELL / STEP; i++) for (let j = 0; j < CELL / STEP; j++) {
       const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, h = terrainHeight(x, z);
       if (h < 9 || h > 1450 || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || (x > TOWN.x - 40 && x < TOWN.x + TOWN.nx * TOWN.px + 40 && z > TOWN.z - 40 && z < TOWN.z + TOWN.nz * TOWN.pz + 40)) continue;
-      const forest = sm(0.42, 0.58, fbm(x / 95, z / 95) * 0.6 + fbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz)) continue;
+      const forest = sm(0.42, 0.58, sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz)) continue;
       if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > 5) continue; // too steep: rock
       const s = 0.7 + hash(x, z) * 1.1; m.compose(v.set(x, h - 0.4, z), q.setFromAxisAngle(yAxis, hash(z, x) * 6.28), sc.set(s, s * (0.9 + hash(x + 1, z) * 0.5), s)); out[h < 520 + 300 * hash(cx, cz) && hash(x * 3, z * 7) < (h < 200 ? 0.75 : 0.4) ? 1 : 0].push(...m.elements);   // broadleaf woods low down, spruce higher up
     }
     return out.map(o => new Float32Array(o));
   }
-  let centre = '', dirty = false;
-  return { show(fir, oak) { meshes[0].visible = fir; meshes[1].visible = oak; }, update(p, agl) {
-    if (agl > 3200) { meshes[0].count = meshes[1].count = 0; centre = ''; return; }
+  const NEAR = 2, look = new THREE.Vector3(); let centre = '', dirty = false, facing = 9;
+  return { show(fir, oak) { meshes[0].visible = meshes[2].visible = fir; meshes[1].visible = meshes[3].visible = oak; }, update(p, agl, camera) {
+    if (agl > 3200) { for (const m of meshes) m.count = 0; centre = ''; return; }
+    camera.getWorldDirection(look); const yaw = Math.atan2(look.x, look.z), wide = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.max(camera.aspect, 1)) + 0.5, all = Math.abs(look.y) > 0.6; if (all !== (facing === 7) || (!all && Math.abs(Math.atan2(Math.sin(yaw - facing), Math.cos(yaw - facing))) > 0.35)) { facing = all ? 7 : yaw; dirty = true; }   // only woods in front of the camera are handed over, chosen again when it has turned twenty degrees
     const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL), key = cx + ',' + cz;
     if (key !== centre) { centre = key; queue.length = 0; for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) if (i * i + j * j <= R * R && !cells.has((cx + i) + ',' + (cz + j))) queue.push([cx + i, cz + j, i * i + j * j]); queue.sort((a, b) => b[2] - a[2]); dirty = true;
       if (cells.size > 700) for (const k of cells.keys()) { const [a, b] = k.split(',').map(Number); if ((a - cx) ** 2 + (b - cz) ** 2 > (R + 3) ** 2) cells.delete(k); } }
     for (let n = 0; n < 5 && queue.length; n++) { const [a, b] = queue.pop(); cells.set(a + ',' + b, build(a, b)); dirty = true; }
     if (!dirty) return; dirty = false;
-    meshes.forEach((mesh, s) => { let n = 0; const arr = mesh.instanceMatrix.array;
-      for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const c = cells.get((cx + i) + ',' + (cz + j))?.[s]; if (!c || i * i + j * j > R * R || n + c.length > MAX * 16) continue; arr.set(c, n); n += c.length; }
-      mesh.count = n / 16; mesh.instanceMatrix.needsUpdate = true; });
+    meshes.forEach((mesh, s) => { let n = 0; const arr = mesh.instanceMatrix.array, close = s < 2;
+      for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const d = i * i + j * j; if (d > R * R || (d <= NEAR * NEAR) !== close) continue; const c = cells.get((cx + i) + ',' + (cz + j))?.[s & 1]; if (!c?.length || n + c.length > MAX * 16) continue;
+        if (!all && d > 4 && Math.abs(Math.atan2(Math.sin(Math.atan2(i, j) - facing), Math.cos(Math.atan2(i, j) - facing))) > wide + 0.9 / Math.sqrt(d)) continue; arr.set(c, n); n += c.length; }
+      mesh.count = n / 16; mesh.instanceMatrix.clearUpdateRanges(); mesh.instanceMatrix.addUpdateRange(0, n); mesh.instanceMatrix.needsUpdate = true; });
   } };
 }
 
 const CLIMATE = { value: new THREE.Vector2() }; export const CLIMATES = { temperate: [0, 0], winter: [1, 0], desert: [0, 1] };
-export function createWorld(scene) {
-  const terrain = createTerrain(scene), sea = createSea(scene), trees = createTrees(scene), town = buildTown();
+export function createWorld(scene, renderer) {
+  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene), town = buildTown();
   scene.add(buildBase(HOME), buildBase(ENEMY_BASE), buildCarrier(), buildBridge(), town);
   const lamp = town.getObjectByName('lamp');
-  return { update(camPos, agl, clock) { terrain.update(camPos); sea.update(camPos); trees.update(camPos, agl); lamp.visible = Math.sin(clock * 1.6) > 0.55; },
+  return { update(camera, agl, clock) { const camPos = camera.position; terrain.update(camPos); sea.update(camPos); trees.update(camPos, agl, camera); lamp.visible = Math.sin(clock * 1.6) > 0.55; },
     climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.set(c[0], c[1]); trees.show(!c[1], !c[0] && !c[1]); } };   // winter keeps the spruce and loses the leaf trees; the desert has neither
 }
-export { MATS, box, cyl };
+export { MATS, box, cyl, fuse };

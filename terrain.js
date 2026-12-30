@@ -60,6 +60,16 @@ function ridge(x, z) { // 4 octaves of sharp ridges, 0..1
   for (let i = 0; i < 4; i++) { const n = 1 - Math.abs(2 * vnoise(x, z) - 1); s += a * n * n; x = x * 2.1 + 31.3; z = z * 2.1 + 4.9; a *= 0.5; }
   return s / 0.9375;
 }
+// The same kind of noise for the ground's colours and the woods, read from a square of 512 by 512 numbers that repeats: one texture read in the shader where the
+// formula above needs four rounds of arithmetic. Each pixel holds a number and its three neighbours, ready to blend. The trees stand where the paint says wood, so they read it too.
+const DOTS = 512, dots = new Uint8Array(DOTS * DOTS); for (let i = 0; i < dots.length; i++) dots[i] = hash(i % DOTS + 9000, Math.floor(i / DOTS)) * 256;
+export function dotPixels() { const o = new Uint8Array(DOTS * DOTS * 4), at = (x, y) => dots[(y & DOTS - 1) * DOTS + (x & DOTS - 1)]; for (let y = 0, k = 0; y < DOTS; y++) for (let x = 0; x < DOTS; x++) { o[k++] = at(x, y); o[k++] = at(x + 1, y); o[k++] = at(x, y + 1); o[k++] = at(x + 1, y + 1); } return o; }
+function snoise(x, z) { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g), at = (a, b) => dots[(b & DOTS - 1) * DOTS + (a & DOTS - 1)] / 255, a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
+export function sfbm(x, z) { let s = 0, a = 0.5; for (let i = 0; i < 4; i++) { s += a * snoise(x, z); x = x * 2.03 + 17.1; z = z * 2.03 + 9.7; a *= 0.5; } return s / 0.9375; }
+export const DOTS_GLSL = `uniform sampler2D uDots;
+float sNoise(vec2 p) { vec2 i = floor(p), f = p - i, u = f * f * (3.0 - 2.0 * f); vec4 h = texelFetch(uDots, ivec2(i) & 511, 0); return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y); }
+float sFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * sNoise(p); p = p * 2.03 + vec2(17.1, 9.7); a *= 0.5; } return s / 0.9375; }
+vec3 sNoiseD(vec2 p) { vec2 i = floor(p), f = p - i, u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f); vec4 h = texelFetch(uDots, ivec2(i) & 511, 0); float a = h.x - h.y - h.z + h.w; return vec3(mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y), du.x * (h.y - h.x + a * u.y), du.y * (h.z - h.x + a * u.x)); }`;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // Relief: an erosion simulation run offline (tools/terrain.py) carved valleys and gullies into the formula's hills. Its change in height is two bytes per

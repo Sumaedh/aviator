@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { air, AIR } from './gfx.js';
 import { SPECS } from './sim.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { weaponGeo, weaponMats, hardware, STORE_SHAPE, HANG } from './weapons.js';
 
@@ -307,13 +308,13 @@ const clad = (P, m, scheme) => m.traverse(o => { if (o.isMesh && !o.userData.mar
 function applySkin(g) { const P = g.userData, S = SKIN[P.key], K = skins[P.key]; if (!S || !K || P.skin) return;
   const m = (P.own ? K.hi : K.lo).clone(); clad(P, m, P.scheme); m.position.y += S.y; m.traverse(o => { o.castShadow = o.receiveShadow = !!o.isMesh; o.layers.mask = g.layers.mask; }); g.add(m);
   P.skin = m; letter(g); m.visible = !P.inPit; P.frame.visible = !!P.inPit; if (P.spinner) P.spinner.visible = false; if (P.hub && S.prop) P.hub.position.z = S.prop;
-  P.burners.forEach((b, i) => { const [x, y, z, r] = S.nozzles[i]; b.position.x = x; b.position.y = y; b.userData.z = z + r * 0.8; b.userData.len = r * 13; b.userData.wide = r * 3.6; const gl = P.glows[i];
-    const ring = new THREE.Group(), N = 14, len = r * 0.9; ring.position.set(x, y, z); ring.layers.mask = g.layers.mask; g.add(ring);                // a variable nozzle on the end of the model's pipe: petals hinged at the front that close for dry thrust and open for reheat
+  P.burners.forEach((b, i) => { const [x, y, z, r] = S.nozzles[i]; b.position.x = x; b.position.y = y; b.userData.z = z + r * 0.93; b.userData.len = r * 13; b.userData.wide = r * 3.6; const gl = P.glows[i];
+    const ring = new THREE.Group(), N = 14, len = r * 0.9; ring.position.set(x, y, z); ring.layers.mask = g.layers.mask; g.add(ring); (P.fine ||= []).push(ring);                // a variable nozzle on the end of the model's pipe: petals hinged at the front that close for dry thrust and open for reheat
     for (let k = 0; k < N; k++) { const at = new THREE.Group(), h = new THREE.Group(), a = k / N * Math.PI * 2, m = new THREE.Mesh(new THREE.BoxGeometry(0.025, Math.PI * 2 * r / N * 1.12, len), P.pipes[1].material);
       at.position.set(Math.cos(a) * r, Math.sin(a) * r, 0); at.rotation.z = a; m.position.z = len / 2; m.castShadow = true; h.add(m); at.add(h); ring.add(at); (P.petals ||= []).push(h); } g.add(gl); gl.position.set(x, y, z + (S.bore ?? 0.02)); gl.scale.setScalar(r * (S.throat ?? 0.8)); gl.layers.mask = g.layers.mask; });   // the flame and the view up the pipe move to the model's own nozzles
   P.tips[0].set(-S.tip[0], S.tip[1], S.tip[2]); P.tips[1].set(S.tip[0], S.tip[1], S.tip[2]);
   for (const kind of ['aam', 'bomb', 'rocket']) { let k = 0; for (const [x, y, z] of S.st[kind]) for (const side of x === 0 ? [1] : [1, -1]) { const w = P.stores[kind][k++]; if (!w) break; // weapons move to the model's own wing, each on its pylon, rail or stubs
-    const tip = kind === 'aam' && x === S.st.aam[0][0] && x > S.tip[0] - 0.4, h = hardware(w.userData.shape, tip); h.position.set(x * side, y + S.y, z); h.layers.mask = g.layers.mask; g.add(h); w.position.set(x * side, y + S.y - HANG[w.userData.shape], z); } }
+    const tip = kind === 'aam' && x === S.st.aam[0][0] && x > S.tip[0] - 0.4, h = hardware(w.userData.shape, tip); h.position.set(x * side, y + S.y, z); h.layers.mask = g.layers.mask; g.add(h); (P.fine ||= []).push(h); w.position.set(x * side, y + S.y - HANG[w.userData.shape], z); } }
 }
 // Lettering on the model (the pilot's callsign under the canopy; the fin numbers are part of the painted skins): a ribbon laid on the skin by casting rays at it from the side, so it follows the curve of the fuselage or the lean of a fin.
 const caster = new THREE.Raycaster(), strips = new Map(), inks = new Map(); caster.layers.enableAll();
@@ -388,9 +389,23 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
   g.scale.setScalar(scale); g.userData = parts; applySkin(g);
   return g;
 }
+// A parked aircraft: the same aircraft with nothing on it moving, welded into one mesh per material (some 100 draws become about 10). Welded once per type; the rest are copies.
+const still = new Map();
+export function buildParked(key, ac) {
+  if (still.has(key)) return still.get(key).clone();
+  const g = buildAircraft(key, 0); animateAircraft(g, ac, 0); if (!g.userData.skin) return g;                            // the model has not arrived yet: the code-built one stands in, whole
+  g.updateMatrixWorld(true); const by = new Map(), out = new THREE.Group();
+  g.traverseVisible(o => { if (!o.isMesh) return; const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, mats = [].concat(o.material);
+    for (const part of src.groups.length && mats.length > 1 ? src.groups : [{ start: 0, count: src.attributes.position.count, materialIndex: 0 }]) { const mat = mats[part.materialIndex]; if (mat.transparent || mat.isMeshBasicMaterial) continue;
+      const k = new THREE.BufferGeometry(), n = Math.min(part.count, src.attributes.position.count - part.start);
+      for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) { const a = src.attributes[name], f = new Float32Array(n * size); if (!a) { if (name === 'color' && mat.vertexColors) f.fill(1); else if (name === 'color' || (name === 'uv' && !mat.map)) continue; } else for (let i = 0; i < n; i++) for (let c = 0; c < size; c++) f[i * size + c] = a.getComponent(part.start + i, c); k.setAttribute(name, new THREE.BufferAttribute(f, size)); }
+      const list = by.get(mat) || by.set(mat, []).get(mat); k.applyMatrix4(o.matrixWorld); list.push(k); } });
+  for (const [mat, list] of by) { const shared = ['uv', 'color'].filter(n => list.every(k => k.attributes[n])); for (const k of list) for (const n of ['uv', 'color']) if (!shared.includes(n)) k.deleteAttribute(n); out.add(mesh(mergeGeometries(list), mat)); }
+  still.set(key, out); return out.clone();
+}
 // Called every frame: moving parts follow the aircraft's state.
-export function animateAircraft(g, ac, dt) {
-  const p = g.userData;
+export function animateAircraft(g, ac, dt, far = false) { // far: too distant for nozzle petals and pylons to show
+  const p = g.userData; if (p.fine && p.far !== far) { p.far = far; for (const f of p.fine) f.visible = !far; }
   p.gear.visible = ac.gear > 0.02; p.gear.scale.y = Math.max(0.05, ac.gear);
   const vap = ac.alive ? Math.min(0.55, Math.max(0, (ac.g - 4.5) / 4) * Math.min(1, Math.max(0, 1.7 - ac.pos.y / 2500)) + (Math.abs(ac.mach - 0.97) < 0.035 && ac.pos.y < 3000 ? 0.4 : 0)) : 0; for (const v of p.vapor) v.material.opacity += (vap - v.material.opacity) * Math.min(1, dt * 6);
   const ab = ac.alive ? ac.ab : 0, thr = ac.alive ? ac.thr : 0, open = 0.88 - 0.12 * thr + 0.2 * ab;
