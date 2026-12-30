@@ -3,7 +3,6 @@
 // World space: metres, +x east, +y up, -z north. Heading 0 = north.
 
 export const BRIDGE = { ax: -6500, bx: -4300, z: -7800, deck: 78 }; // spans two headlands west of the home base
-export const YARD = { x: -3420, z: -7700, r: 45 };   // a house on the bridge's east headland: no trees or tall grass here
 export const LANDS = [ // cx, cz, radius, shore, relief: soft discs roughened by noise; shore = how far inland the mountains start (small = cliffs from the sea); relief scales mountain height
   [0, 9000, 15000, 0.14, 1],      // home island, with a coastal plain
   [4000, -42000, 11000, 0.03, 1], // enemy island: fjords and sea cliffs

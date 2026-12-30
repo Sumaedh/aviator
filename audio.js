@@ -50,10 +50,20 @@ export function createAudio() {
     n.gunLfo = osc('square', 30); n.gunAm = gain(0); n.gunG = gain(0); n.gunLfo.connect(n.gunAm.gain); chain(noise(), filter('bandpass', 900, 0.8), n.gunAm, n.gunG, master);
     n.tone = osc('square', 900); n.toneG = gain(0); chain(n.tone, filter('lowpass', 3000), n.toneG, master);
   }
+  // Indoors nobody speaks through a radio: the lines of acts.js are in a file of their own (tools/voices.py), fetched the first time the pilot goes home, and heard in a small room.
+  let told = null, tales = null, voiceIn = null, tick = 0, tock = false, spit = 0.4, hum = null;
+  function atHome(on) { if (!ctx) return; if (!on) { hum?.gain.setTargetAtTime(0, ctx.currentTime, 0.3); return; }
+    if (!voiceIn) { const b = ctx.createBuffer(1, ctx.sampleRate * 0.32, ctx.sampleRate), d = b.getChannelData(0), wet = gain(0.16), room = ctx.createConvolver(); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / d.length * 7); room.buffer = b; voiceIn = gain(1.7); voiceIn.connect(radioOut); chain(voiceIn, room, filter('lowpass', 3800), wet, radioOut); hum = gain(0); chain(noise(), filter('lowpass', 240), hum, master); }
+    hum.gain.setTargetAtTime(0.05, ctx.currentTime, 0.5); tales ||= Promise.all([fetch('assets/home/voice.mp3').then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)), fetch('assets/home/voice.json').then(r => r.json())]).then(([tape, spots]) => { told = { tape, spots }; }).catch(e => { tales = null; console.warn('voices at home not loaded, subtitles only:', e); }); }
+  function hearth(dt, fire) { if ((tick -= dt) < 0) { tick += 1; burst((tock = !tock) ? 2600 : 2300, 9, 0.05, 0.03); } if (fire && (spit -= dt) < 0) { spit = 0.04 + Math.random() * 0.5; burst(900 + Math.random() * 2600, 2, 0.03 + Math.random() * 0.08, 0.02 + Math.random() * 0.04); } }   // the clock and the fire
+  function glide(type, notes, cut, vol) { if (!ctx || muted) return; const t = ctx.currentTime, o = ctx.createOscillator(), g = gain(0), end = notes[notes.length - 1][0]; o.type = type; for (const [at, f] of notes) at ? o.frequency.linearRampToValueAtTime(f, t + at) : o.frequency.setValueAtTime(f, t); g.gain.linearRampToValueAtTime(vol, t + end * 0.3); g.gain.setValueAtTime(vol, t + end * 0.7); g.gain.linearRampToValueAtTime(0, t + end); chain(o, filter('lowpass', cut), g, master); o.start(t); o.stop(t + end + 0.1); }
+  const effect = name => ({ siren: () => glide('sawtooth', [[0, 210], [1.6, 480], [2.6, 480], [4.4, 230]], 700, 0.1), engines: () => { for (const f of [54, 57, 61.5]) glide('sawtooth', [[0, f], [1.5, f * 1.03], [3.4, f * 0.98]], 190, 0.3); },
+    blast: () => { burst(70, 0.3, 1.5, 3, 0.4); burst(420, 0.5, 0.7, 0.9, 0.2); for (let i = 0; i < 9; i++) beep(2400 + Math.random() * 3800, 0.25 + Math.random() * 0.4, 0.03, 0.05 + Math.random() * 0.8); }, set: () => ctx && click() })[name]?.();
   function burst(freq, q, vol, dur, sweep = 1) { if (!ctx || muted) return; const f = filter('bandpass', freq, q), g = gain(vol), s = noise(), t = ctx.currentTime; chain(s, f, g, master); f.frequency.exponentialRampToValueAtTime(Math.max(40, freq * sweep), t + dur); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.stop(t + dur + 0.05); }
   function beep(freq, dur, vol = 0.12, when = 0) { if (!ctx || muted) return; const o = ctx.createOscillator(), g = gain(0), t = ctx.currentTime + when; o.type = 'triangle'; o.frequency.value = freq; chain(o, g, master); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.start(t); o.stop(t + dur + 0.02); }
   // Says a line and returns how long it takes, 0 when it stays silent. A recorded line goes over the radio; any other is read by the device's own voice, if that is wanted.
-  function say(text) { hush(); if (voices === 'off' || muted) return 0; const at = VOICE[text];
+  function say(text, wireless) { hush(); if (voices === 'off' || muted) return 0; const at = VOICE[text], own = told?.spots[text];
+    if (own && ctx.state === 'running') { const s = ctx.createBufferSource(), l = { s }; s.buffer = told.tape; s.connect(wireless ? radioIn : voiceIn); s.start(ctx.currentTime + 0.05, own[0], own[1]); line = l; s.onended = () => { if (line === l) line = null; }; return own[1] + 0.05; }
     if (!at) { if (voices !== 'all' || !window.speechSynthesis) return 0; const v = narrator(); if (!v) return 0; said = new SpeechSynthesisUtterance(text); said.voice = v; said.lang = v.lang; said.rate = 1.02; said.pitch = 0.85; said.volume = Math.min(1, vol * 1.6); const u = said; u.onend = u.onerror = () => { if (said === u) said = null; }; speechSynthesis.speak(u); return 0.4 + text.length * 0.066; }
     if (!tape || ctx.state !== 'running') return 0; const t = ctx.currentTime, s = ctx.createBufferSource(), hiss = noise(), hg = gain(0.05), l = { s, hiss }; s.buffer = tape; chain(s, radioIn); chain(hiss, filter('highpass', 900), hg, radioOut);
     click(); s.start(t + 0.09, at[0], at[1]); duck.gain.setTargetAtTime(0.4, t, 0.05); line = l; s.onended = () => { hiss.stop(); if (line !== l) return; line = null; click(); duck.gain.setTargetAtTime(1, ctx.currentTime, 0.15); }; return at[1] + 0.09; }
@@ -61,10 +71,10 @@ export function createAudio() {
   function hush() { if (line) { const l = line; line = null; l.s.stop(); duck.gain.setTargetAtTime(1, ctx.currentTime, 0.1); } if (said) { said = null; speechSynthesis.cancel(); } }
   // The most natural English voice the device has, a man's where the name tells.
   function narrator() { const score = v => (/natural|neural|premium|enhanced|siri/i.test(v.name) ? 4 : 0) + (/^google/i.test(v.name) ? 2 : 0) + (/en[-_]GB/i.test(v.lang) ? 1 : 0) + (/\bmale|ryan|thomas|guy|george|daniel|arthur|oliver|david|mark/i.test(v.name) ? 3 : 0); return speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)).sort((a, b) => score(b) - score(a))[0]; }
-  function hold(on) { if (line) line.s.playbackRate.value = line.hiss.playbackRate.value = on ? 0 : 1; }   // a paused flight stops the radio mid-word
+  function hold(on) { if (line) for (const s of [line.s, line.hiss]) if (s) s.playbackRate.value = on ? 0 : 1; }   // a paused flight stops the radio mid-word
   const level = () => { if (master) master.gain.value = radioOut.gain.value = muted ? 0 : vol; if (muted) hush(); };
   if (window.speechSynthesis) speechSynthesis.getVoices();   // the first call only starts the list loading
-  return { wake, say, hush, hold, talking: () => !!(line || said), voice(v) { voices = v; if (v === 'off') hush(); },
+  return { wake, say, atHome, hearth, effect, hush, hold, talking: () => !!(line || said), voice(v) { voices = v; if (v === 'off') hush(); },
     mute(on) { muted = on; level(); },
     // Called every frame with what the player's aircraft is doing.
     update(ac, f) {

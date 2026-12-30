@@ -41,7 +41,7 @@ body.flying:not(.bars):not(.walk)::after { display: none; }   /* a blended layer
 <!-- Each of the game's own files is asked for with a version on the end, changed at every release, so a browser never mixes old and new files. -->
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.181.0/examples/jsm/",
-  "./terrain.js": "./terrain.js?v=1798659838", "./sim.js": "./sim.js?v=1798659838", "./battle.js": "./battle.js?v=1798659838", "./missions.js": "./missions.js?v=1798659838", "./gfx.js": "./gfx.js?v=1798659838", "./weather.js": "./weather.js?v=1798659838", "./post.js": "./post.js?v=1798659838", "./grass.js": "./grass.js?v=1798659838", "./stock.js": "./stock.js?v=1798659838", "./trees.js": "./trees.js?v=1798659838", "./town.js": "./town.js?v=1798659838", "./field.js": "./field.js?v=1798659838", "./carrier.js": "./carrier.js?v=1798659838", "./targets.js": "./targets.js?v=1798659838", "./solid.js": "./solid.js?v=1798659838", "./world.js": "./world.js?v=1798659838", "./models.js": "./models.js?v=1798659838", "./guns.js": "./guns.js?v=1798659838", "./fx.js": "./fx.js?v=1798659838", "./weapons.js": "./weapons.js?v=1798659838", "./account.js": "./account.js?v=1798659838", "./pilot.js": "./pilot.js?v=1798659838", "./hud.js": "./hud.js?v=1798659838", "./audio.js": "./audio.js?v=1798659838", "./net.js": "./net.js?v=1798659838" } }
+  "./terrain.js": "./terrain.js?v=1798668350", "./sim.js": "./sim.js?v=1798668350", "./battle.js": "./battle.js?v=1798668350", "./missions.js": "./missions.js?v=1798668350", "./gfx.js": "./gfx.js?v=1798668350", "./weather.js": "./weather.js?v=1798668350", "./post.js": "./post.js?v=1798668350", "./grass.js": "./grass.js?v=1798668350", "./stock.js": "./stock.js?v=1798668350", "./trees.js": "./trees.js?v=1798668350", "./town.js": "./town.js?v=1798668350", "./field.js": "./field.js?v=1798668350", "./carrier.js": "./carrier.js?v=1798668350", "./targets.js": "./targets.js?v=1798668350", "./solid.js": "./solid.js?v=1798668350", "./world.js": "./world.js?v=1798668350", "./models.js": "./models.js?v=1798668350", "./guns.js": "./guns.js?v=1798668350", "./fx.js": "./fx.js?v=1798668350", "./weapons.js": "./weapons.js?v=1798668350", "./account.js": "./account.js?v=1798668350", "./pilot.js": "./pilot.js?v=1798668350", "./hud.js": "./hud.js?v=1798668350", "./audio.js": "./audio.js?v=1798668350", "./net.js": "./net.js?v=1798668350", "./people.js": "./people.js?v=1798668350", "./home.js": "./home.js?v=1798668350", "./acts.js": "./acts.js?v=1798668350", "./skerry.js": "./skerry.js?v=1798668350" } }
 </script>
 </head>
 <body>
@@ -49,7 +49,7 @@ body.flying:not(.bars):not(.walk)::after { display: none; }   /* a blended layer
 <canvas id="hud"></canvas>
 <div id="iris"></div>
 <div id="cap" hidden data-size="m"><b id="capWho"></b><p id="capText"></p><small id="capGo"></small></div>
-<div id="cine" hidden><div id="cineText"></div></div><div id="photo" hidden>Drag to look round · wheel to zoom · S saves the picture · Esc goes back</div>
+<div id="dip" hidden></div><div id="cine" hidden><div id="cineText"></div></div><div id="photo" hidden>Drag to look round · wheel to zoom · S saves the picture · Esc goes back</div>
 
 <style>
 #loading { display: grid; place-content: center; justify-items: center; gap: 22px; background: var(--ink); color: var(--dim); transition: opacity .6s; z-index: 50; } #loading.done { opacity: 0; pointer-events: none; }
@@ -93,6 +93,7 @@ body.flying:not(.bars):not(.walk)::after { display: none; }   /* a blended layer
 #capText span { display: inline-block; animation: capWord .34s cubic-bezier(.2, .8, .2, 1) var(--t) both, capSaid .5s ease-out calc(var(--t) + .1s) both; } #capText em { animation: capRest .5s ease-out var(--end) both; } #cap.in span, #cap.in em, #cap.in u { animation: none; }
 #capWho i { display: inline-flex; align-items: center; gap: 2px; height: 1em; margin-left: 10px; vertical-align: -.12em; } #capWho u { width: 2px; height: 100%; background: var(--lit); transform: scaleY(.15); animation: capBar .34s ease-in-out calc(var(--k) * -.13s) infinite alternate, capDone .3s linear var(--end) forwards; } #capWho u:nth-child(1) { --k: 1; } #capWho u:nth-child(2) { --k: 4; } #capWho u:nth-child(3) { --k: 2; } #capWho u:nth-child(4) { --k: 5; } #capWho u:nth-child(5) { --k: 3; }
 @keyframes capWord { from { opacity: 0; transform: translateY(.5em); filter: blur(4px); } } @keyframes capSaid { from { color: var(--lit); } } @keyframes capRest { from { opacity: 0; } } @keyframes capBar { from { transform: scaleY(.15); } to { transform: scaleY(1); } } @keyframes capDone { to { opacity: .25; transform: scaleY(.15); } }
+#dip { position: fixed; inset: 0; z-index: 30; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px; background: #000; color: #fff; text-align: center; transition: opacity 1.1s; } #dip.gone { opacity: 0; pointer-events: none; } #dip b { font: 700 clamp(26px, 3.4vw, 42px)/1.1 var(--sans); } #dip span { font: 400 14px/1.4 var(--mono); color: var(--dim); }
 body.intro > :not(#view):not(#cap):not(#oops) { visibility: hidden !important; }
 body.bars::before, body.bars::after, body.walk::before, body.walk::after { content: ''; position: fixed; left: 0; right: 0; height: 9vh; background: #000; opacity: 1; mix-blend-mode: normal; z-index: 6; pointer-events: none; } body.walk::before { top: 0; } body.walk::after { top: auto; bottom: 0; } body.walk #cap { bottom: 2.4vh; }
 body.bars::before, body.bars::after { content: ''; position: fixed; left: 0; right: 0; height: 9vh; background: #000; opacity: 1; mix-blend-mode: normal; z-index: 6; pointer-events: none; } body.bars::before { top: 0; } body.bars::after { top: auto; bottom: 0; }
@@ -218,6 +219,6 @@ body.flying { touch-action: none; user-select: none; -webkit-user-select: none; 
   addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') oops('The game could not load one of its files. Check your connection, then reload.'); else if (!window.__up) oops('The game could not start in this browser. It needs WebGL 2: try an up-to-date Chrome, Edge, Firefox or Safari.'); }, true);
   addEventListener('unhandledrejection', function () { if (!window.__up) oops('The game could not start. Check your connection, then reload.'); }); })();
 </script>
-<script type="module" src="main.js?v=1798659838"></script>
+<script type="module" src="main.js?v=1798668350"></script>
 </body>
 </html>

@@ -5,8 +5,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { AIR, air } from './gfx.js';
 import { loadPictures } from './stock.js';
-import { FLATS, YARD, terrainHeight, sfbm } from './terrain.js';
+import { FLATS, terrainHeight, sfbm } from './terrain.js';
 import { inTown, planting } from './town.js';
+import { clearing } from './skerry.js';
 
 // What each season does to the leaves. pic: another picture in place of the summer one. dye: [colour for a leaf of middling brightness, how much].  woods: who grows [low down, high up, by the shore], with weights; street: in town.
 const GREEN = [0.5, 1.12, 0.26], DARK = [0.62, 1.08, 0.36], SUMMER = { oak: [GREEN, 0.75], maple: [[0.6, 1.1, 0.2], 0.8], birch: [[0.66, 1.1, 0.26], 0.75], ash: [[0.62, 1.1, 0.24], 0.85], fir: [DARK, 0.6], spruce: [DARK, 0.6], palm: [[0.68, 1.08, 0.3], 0.5] };
@@ -96,7 +97,7 @@ export function createTrees(scene, renderer, climate) {
   const pick = (weights, x) => { let sum = 0; for (const k in weights) sum += weights[k]; x *= sum; for (const k in weights) if ((x -= weights[k]) <= 0) return names.indexOf(k); return names.indexOf(Object.keys(weights)[0]); };
   function build(cx, cz) { const list = [], hot = land === 'tropic', dry = land === 'desert', low = hot ? 0.24 : 0.42, N = CELL / STEP;
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, forest = sm(low, low + 0.16, sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz) || (dry && hash(x, z) > 0.18)) continue;
-      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || inTown(x, z, 40) || (x - YARD.x) ** 2 + (z - YARD.z) ** 2 < YARD.r ** 2 || (felled.size && felled.has(name4(x, z)))) continue;
+      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || inTown(x, z, 40) || clearing(x, z) > 0.5 || (felled.size && felled.has(name4(x, z)))) continue;
       if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > (hot ? 10 : 6.5)) continue;                                // too steep: rock
       const w = season.woods, high = h > 380 + 300 * hash(cx, cz) + 160 * (hash(x * 3, z * 7) - 0.5), who = pick(hot && h < 45 ? w[2] : high && w[1] ? w[1] : w[0], (hash(x * 1.3, z * 0.7) * 0.6 + sfbm(x / 70 + 40, z / 70) * 1.3 + 0.1) % 1);   // like stands with like: the pattern that picks the kind drifts slowly over the ground
       list.push([x, h - 0.3, z, 0.72 + hash(x, z) * 0.55, who, hash(z, x)]); }

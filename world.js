@@ -10,6 +10,7 @@ import { createGrass } from './grass.js';
 import { FIELD, PLAN, markings } from './field.js';
 import { createTrees } from './trees.js';
 export { loadTrees } from './trees.js';
+import { createSkerry, HEAD } from './skerry.js';
 export { loadStock } from './stock.js';
 import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, RELIEF, dotPixels, DOTS_GLSL } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -62,6 +63,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         if (kF > 0.01) { const mat2 R = mat2(0.8, -0.6, 0.6, 0.8); c = mix(c, textureGrad(uGround, vec3(R * p / 2600.0, L), R * dx / 2600.0, R * dy / 2600.0).rgb, kF); }
         c *= 4.0; if (kC > 0.01) { const mat2 R = mat2(0.6, -0.8, 0.8, 0.6); c *= mix(vec3(1.0), textureGrad(uGround, vec3(R * p / 7.3, L), R * dx / 7.3, R * dy / 7.3).rgb * 4.0, kC * 0.75); }
         return c; }
+      ${HEAD}
       vec3 mown(vec3 land, vec3 photo) { return mix(vec3(0.088, 0.135, 0.046) * photo, land, clamp(uClimate.x + uClimate.y + uTropic, 0.0, 0.9)); }   // kept grass: gardens and the airfield
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -90,14 +92,14 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         forest *= 0.6 + 0.8 * dB.x;
         vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * mix(vec3(1.0), vec3(0.5, 0.53, 0.46), uTropic) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
         vec3 sand = mix(mix(vec3(0.55, 0.49, 0.36), vec3(0.6, 0.43, 0.25), uClimate.y), vec3(0.86, 0.8, 0.66), uTropic) * (0.85 + 0.3 * nFine);
-        float trees = smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y);
+        float trees = smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y) * (1.0 - openHead(vWp.xz));   // none on the lighthouse headland (skerry.js)
         float lush = smoothstep(0.36, 0.6, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
         if (trees < 0.99) { turf = gnd(vWp.xz, dpx.xz, dpy.xz, uClimate.y > 0.5 ? 3.0 : lush > 0.5 ? 0.0 : 1.0, kN, kF); if (uClimate.y < 0.5 && abs(lush - 0.5) < 0.49) turf = mix(turf, gnd(vWp.xz, dpx.xz, dpy.xz, lush > 0.5 ? 1.0 : 0.0, kN, kF), min(lush, 1.0 - lush)); grass *= turf; }
         if (trees > 0.01) forest *= gnd(vWp.xz, dpx.xz, dpy.xz, 6.0, kN, kF);                                                             // tree crowns from above
         if (h < 12.0 + 12.0 * uTropic) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
         vec3 col = mix(grass, forest, trees);
         // Farmland on the low, level ground: fields of pasture, stubble, plough and crop, with hedges between them.
-        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic);
+        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - openHead(vWp.xz));
         if (farm > 0.01) { vec2 fp = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z) / vec2(150.0, 95.0) + vec2(nBig, moist) * 3.0, fi = floor(fp), ff = fract(fp);
           float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0);
           vec3 crop = fr < 0.3 ? vec3(0.08, 0.135, 0.04) : fr < 0.55 ? vec3(0.23, 0.2, 0.085) : fr < 0.75 ? vec3(0.125, 0.092, 0.058) : vec3(0.055, 0.105, 0.042);
@@ -257,11 +259,12 @@ const CAP = `#include <normal_fragment_maps>
   if (uCap.w > 0.0) { vec3 up_c = inverseTransformDirection(normal, viewMatrix); float lie = uCap.w * smoothstep(0.35, 0.75, up_c.y + 0.25 * (texture2D(uNoise, vFogWorld.xz / 700.0).r - 0.5)); diffuseColor.rgb = mix(diffuseColor.rgb, uCap.rgb, lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie; }`;
 const capped = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', CAP); };
 const M = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, ...o }), color === 0x202326 || o.emissive ? null : capped, 'capped');   // not the carrier's deck: its crew sweeps it
-/** Holes in what is built here in code (the bridge, the lighthouse): where, and how wide. A new one takes the place of the oldest. */
+/** Holes in what is not in stock.glb (the bridge, the lighthouse and its cottage): where, and how wide. A new one takes the place of the oldest. */
 export const HITS = { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }; let nth = 0;
 export const holed = (p, r) => { if (p) HITS.value[nth++ % 4].set(p.x, p.y, p.z, r); else for (const v of HITS.value) v.set(0, 0, 0, 0); };
-const H = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, side: THREE.DoubleSide, ...o }), sh => { capped(sh); sh.uniforms.uHits = HITS; sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\nuniform vec4 uHits[4];').replace('#include <color_fragment>', `#include <color_fragment>
-  for (int i = 0; i < 4; i++) if (uHits[i].w > 0.0) { float j_ = 0.75 + 0.5 * noise3(vFogWorld * 0.7), d_ = length(vFogWorld - uHits[i].xyz) / (uHits[i].w * j_); if (d_ < 1.0) discard; diffuseColor.rgb *= mix(0.07, 1.0, smoothstep(1.0, 2.6, d_)); }`); }, 'holed');
+const holes = sh => { capped(sh); sh.uniforms.uHits = HITS; sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\nuniform vec4 uHits[4];').replace('#include <color_fragment>', `#include <color_fragment>
+  for (int i = 0; i < 4; i++) if (uHits[i].w > 0.0) { float j_ = 0.75 + 0.5 * noise3(vFogWorld * 0.7), d_ = length(vFogWorld - uHits[i].xyz) / (uHits[i].w * j_); if (d_ < 1.0) discard; diffuseColor.rgb *= mix(0.07, 1.0, smoothstep(1.0, 2.6, d_)); }`); };
+const H = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, side: THREE.DoubleSide, ...o }), holes, 'holed');
 const MATS = { concrete: M(0x8d8c86), steel: M(0x565b62, { metalness: 0.6, roughness: 0.5 }), dark: M(0x1c1e21), roof: M(0x3d4a52, { metalness: 0.5, roughness: 0.55 }), white: M(0xd8d8d2), red: M(0x9c2b20),
   glass: M(0x16323c, { metalness: 0.9, roughness: 0.1 }), deck: M(0x202326, { roughness: 0.85 }), lamp: M(0xfff0c0, { emissive: 0xffd890, emissiveIntensity: 3 }) };
 const box = (w, h, d, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; return m; };
@@ -293,12 +296,6 @@ function buildBridge() {
   g.add(new THREE.Mesh(mergeGeometries(hangers), paint)); g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   return g;
 }
-function lighthouse() { const g = new THREE.Group(); // on the bridge headland
-  const lx = BRIDGE.bx + 950, lz = BRIDGE.z + 250, ly = terrainHeight(lx, lz), lh = new THREE.Group(); lh.position.set(lx, ly, lz); const white = H(0xd8d8d2), red = H(0x9c2b20), glass = H(0x16323c, { metalness: 0.9, roughness: 0.1 });
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 8, 5), fog: false })); lamp.position.y = 39; lamp.name = 'lamp'; lamp.userData.ghost = true;
-  lh.add(cyl(4.2, 36, white, 0, 0, 0, 14, 2.6), cyl(4.3, 5, red, 0, 12, 0, 14, 3.9), cyl(3.4, 4, glass, 0, 36, 0, 10), cyl(3.8, 1.6, red, 0, 40, 0, 10, 0.3), box(9, 6, 12, white, 9, 0, 0), lamp); g.add(lh);
-  return g;
-}
 
 // The seasons and places the same islands are seen in. mix: winter, desert, autumn, spring; hot: the tropics; shoal: colour of shallow water and the depth it reaches to; deep; town: a wash over its walls.
 const CLIMATE = { value: new THREE.Vector4() }, TROPIC = { value: 0 };
@@ -307,14 +304,13 @@ export const CLIMATES = {
   winter: { mix: [1, 0, 0, 0], shoal: [0.03, 0.11, 0.14, 20], deep: [0.006, 0.016, 0.026], ice: 1 }, spring: { mix: [0, 0, 0, 1], shoal: [0.03, 0.24, 0.2, 30], deep: [0.006, 0.034, 0.05] },
   desert: { mix: [0, 1, 0, 0], shoal: [0.05, 0.34, 0.3, 45], deep: [0.005, 0.045, 0.07], town: [1.05, 0.8, 0.55] }, tropic: { mix: [0, 0, 0, 0], hot: 1, shoal: [0.07, 0.52, 0.46, 75], deep: [0.003, 0.055, 0.09], town: [1.15, 1.12, 1.05] } };
 export function createWorld(scene, renderer) {
-  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), hit = createTargets(stock), light = lighthouse(), bridge = buildBridge();
-  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge, stock.root, light);
+  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), hit = createTargets(stock), skerry = createSkerry(holes), bridge = buildBridge();
+  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge, stock.root, skerry.root);
   let land, traffic = null, ground = [], was = 0;
   const grass = terrain.near && createGrass(scene, terrain.near, N / 2, { uDots: DOTS, uClimate: CLIMATE, uTropic: TROPIC });
-  const lamp = light.getObjectByName('lamp');
   /** The mission's ground targets and ships. */
   const targets = list => { ground = list; if (traffic) hit.set(list); };
-  return { stock, trees, bridge, light, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on), update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); was = clock; grass?.update(agl, lite ? -1 : quality); lamp.visible = Math.sin(clock * 1.6) > 0.55; if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } },
+  return { stock, trees, bridge, skerry, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on), update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); was = clock; grass?.update(agl, lite ? -1 : quality); skerry.update(camera, clock, AIR.uLamps.value); if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } },
     /** Once the stock has loaded: the town, the airbases and their vehicles are put up. */
     furnish() { traffic = buildTown(stock); buildStation(stock, HOME, 'home'); buildStation(stock, ENEMY_BASE, 'enemy'); carrier.furnish(stock); stock.weld(); targets(ground); trees.grow(land, true); }, forest: () => trees.ready(),
     climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };
