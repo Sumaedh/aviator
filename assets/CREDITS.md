@@ -6,13 +6,95 @@
 | `condor.glb` | The twin-engine jet (the game's Condor) | Shape only from "Boeing F/A-18E/F Super Hornet" by andertan, sketchfab.com/3d-models/f71e9fea01e24fea9b1b380161d21d38. Changed with `tools/sketchfab.mjs`: its pictures are not used, the paint is the game's own, parts joined, resized, compressed | CC BY 4.0 |
 | `swift.glb`, `marlin.glb` | The two propeller fighters. Original designs, not copies of real aircraft. | Generated from text with PicoBerry (Tripo 3.0), account sumaedhk1, 28 December 2026, then resized and compressed with `tools/models.mjs` | CC BY 4.0 |
 | `pilot.glb`, `pilot_mask.webp` | The pilot shown in the hangar and on the service record. An original figure in generic flight gear, with no insignia. | Generated from text with PicoBerry (Tripo 3.0), rigged and posed with PicoBerry's own rig, account sumaedhk1, 28 December 2026, then cleaned up with `tools/pilot.mjs` (a shoulder patch painted out, occlusion baked, a colour mask made) | CC BY 4.0 |
-| `walls.webp` | Fronts and roofs of every building: 36 tiles of 3 by 3 m, colour above, wall/trim/glass mask below. | Rendered with `tools/walls` from Poly Haven models `modular_urban_apartments_facade`, `modular_factory_facade` and textures `clay_roof_tiles_02`, `roof_09`, roof slates, bitumen, `corrugated_iron_02`, `concrete_wall_008`, `painted_plaster_wall` (polyhaven.com). | CC0 |
 | `radio.mp3` | The 24 radio lines, in six voices. | Written for the game, spoken by stock synthetic voices through vidIQ's dialogue voiceover (10 credits), 30 December 2026. Nobody real is imitated. | Made for this game |
 | `ground.webp`, tiles 0 and 2 (grass, rock) | Photographs of ground | ambientCG Ground037 and Rock023, as shipped in the Terrain3D demo (github.com/TokisanGames/Terrain3D) | CC0 1.0 |
 | `ground.webp`, tiles 1, 3, 4, 5, 6, 7 (alpine meadow, sand, snow, asphalt, forest canopy, crop rows) | Pictures of ground seen from above | Generated with Higgsfield (Nano Banana 3), 28 December 2026, then evened out and made to repeat with `tools/ground.py` | Generated for this project |
+| `ground.webp`, tiles 8 and 9 (concrete, worn tarmac) | Photographs of ground | Poly Haven `asphalt_04`, `gravel_concrete_03`, `asphalt_02`, prepared with `tools/ground_add.py` | CC0 |
+| `grass.webp` | Blades of grass | Poly Haven: grass_medium_01, grass_medium_02, grass_bermuda_01 (rendered to a sheet with `tools/grass.cjs`) | CC0 |
+| `gear.glb` | The jets' landing gear | Cut from the "F-16 Fighting Falcon" named above with `tools/gear.mjs` | CC BY 4.0 |
+| `stock.glb`, `stock/*.webp`, `trees.glb`, `trees/*.webp` | Buildings, vehicles, airbase, people on the ramp, trees | The 65 Sketchfab models listed at the end of this file, packed with `tools/stock.mjs` and `tools/trees.mjs`: hidden parts cut away, brand and national lettering left out, made lighter, pictures resized | CC BY 4.0 |
 
-Everything else in the game (land shape, sea, sky, clouds, effects, sound, buildings, trees) is drawn or synthesised by the code.
+Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is drawn or synthesised by the code.
 
 | `fonts/b612-*.woff2` | B612 (menus, subtitles) | Airbus / Intactile / PolarSys, from `@fontsource/b612` | SIL Open Font License 1.1 |
 | `fonts/b612mono-*.woff2` | B612 Mono (clock, key caps, head-up display) | Airbus / Intactile / PolarSys, from `@fontsource/b612-mono` | SIL Open Font License 1.1 |
 | `relief.png`, `relief_n.webp` | Erosion bake of the game's own terrain | Made with `tools/terrain.py` | Own work |
+
+## Models from Sketchfab (all CC BY 4.0)
+
+### Houses, shops and works in the town
+
+- "Brownstone Building Set - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/brownstone-building-set-low-poly-model-b15e6344acd844eabc823e1cc8332574
+- "Downtown Buildings Set - Low Poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/downtown-buildings-set-low-poly-model-7378e7fb9c914c39880d9913a6f4e1d6
+- "Industrial Buildings Set - Low poly models" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/industrial-buildings-set-low-poly-models-e0b0d0342be24e6c923319991a2a4d3d
+- "Midcity Buildings Set - Low Poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/midcity-buildings-set-low-poly-model-d5cbc471d20c4c9da31c3df656648916
+- "Rural Buildings Set - Low Poly models" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/rural-buildings-set-low-poly-models-51ab7e74bac347a89725f1d22b928edf
+- "American House" by AleixoAlonso, https://sketchfab.com/3d-models/american-house-798ffaeadacf4e08a2665785422fb45d
+- "House: "Dawson" (Design 36)" by AleixoAlonso, https://sketchfab.com/3d-models/house-dawson-design-36-36e4e93baf464c94ae6c447bb67f12c7
+- "House: "Glenwood" (Design 45)" by AleixoAlonso, https://sketchfab.com/3d-models/house-glenwood-design-45-686f14daaeef42fe82420890813002fd
+- "House: "May-Flower" (Design 39)" by AleixoAlonso, https://sketchfab.com/3d-models/house-may-flower-design-39-1ff9aaa72bc24037ac3e3e08c9a35e33
+- "Stone church in Karuna, Finland" by Lassi Kaukonen, https://sketchfab.com/3d-models/stone-church-in-karuna-finland-d79d30e39182482f8655b01ea77879d5
+- "Suburban shabby house low poly" by Simlion, https://sketchfab.com/3d-models/suburban-shabby-house-low-poly-f4678340de204c829e79a01f216e1be0
+
+### Cars and vans
+
+- "Carter '98 - Low Poly Model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/carter-98-low-poly-model-3af773617c7f481da2ba5d307412ce35
+- "Conquer '89 Pickup - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/conquer-89-pickup-low-poly-model-6c48c94be8974dc7a5932f697c0ba68f
+- "Eugene MK6 '65 - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/eugene-mk6-65-low-poly-model-22732575b0644cc9b65cf21857288189
+- "Fairheaven SW '84 - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/fairheaven-sw-84-low-poly-model-aa0becb6e854422596cac6b21bf79787
+- "Illinois '90 - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/illinois-90-low-poly-model-d604871eee5b4181bb298163b0b675b7
+- "Illinois '90 Taxi #2 - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/illinois-90-taxi-2-low-poly-model-fa1a26fc2b0848c38efba4ed132b49ad
+- "Kiri '10 - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/kiri-10-low-poly-model-7fd6e15785fa4aa9bfd6e31eb7c97ba6
+- "LCT 3000 '07- Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/lct-3000-07-low-poly-model-3be03b6a43aa41898c9ca806b8787052
+- "Lightbody '90 MD Flatbed - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/lightbody-90-md-flatbed-low-poly-model-39195e554c7a41a2884186c10d5079c0
+- "Lightbody '90 MD Utility - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/lightbody-90-md-utility-low-poly-model-d3aca50a8f2b4917bb9f4ce2bf1ccfe5
+- "Milano '95 - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/milano-95-low-poly-model-122a22d210234596ad23623588d0d166
+- "Shvan '92 - Low poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/shvan-92-low-poly-model-09d718c9cf72401b8534d265a06a803f
+- "Shvan '92 Ambulance - Low Poly model" by Daniel Zhabotinsky, https://sketchfab.com/3d-models/shvan-92-ambulance-low-poly-model-2856dd3c61f940909dced9a5c0379484
+
+### Airbase, ships and vehicles
+
+- "Air Traffic Control Tower" by abass20, https://sketchfab.com/3d-models/air-traffic-control-tower-84f215391662453680e646649d42b264
+- "Airport Fuel Truck" by Nguyễn Tuấn Nghĩa, https://sketchfab.com/3d-models/airport-fuel-truck-15a96ac34ece464480a9b8620dc3a3d3
+- "Container Ship" by LavaWave, https://sketchfab.com/3d-models/container-ship-4f7cf10593824061bfe2e36ffd823cde
+- "GPU (Aiport Ground Power Unit)" by omri_ha_muglob, https://sketchfab.com/3d-models/gpu-aiport-ground-power-unit-b18e62dda2e04e97a95312bb6a284f1c
+- "Low Poly T-72 Tank - Game Ready" by Mr. The Rich, https://sketchfab.com/3d-models/low-poly-t-72-tank-game-ready-8c9d0d6640a244e39082cd9fdf565cef
+- "MIM-104 Patriot Surface-To-Air Missile (SAM)" by Muhamad Mirza Arrafi, https://sketchfab.com/3d-models/mim-104-patriot-surface-to-air-missile-sam-7a64d0af78514a159877edab1ab2bccb
+- "Street and City Props Dumpster Traffic Light" by VR.Space, https://sketchfab.com/3d-models/street-and-city-props-dumpster-traffic-light-27a6775c51e44bfda8e1ac8725eb3e9e
+- "Ural 4320" by Brout, https://sketchfab.com/3d-models/ural-4320-f953c51a5dbc4a15949f4dcc0905c4e8
+- "50-100 kg aerial bombs transport cart" by Tiltow, https://sketchfab.com/3d-models/50-100-kg-aerial-bombs-transport-cart-eea198442ec14af48b12de08ca46aec3
+- "Barrier & Traffic Cone Pack" by Sabri Ayeş, https://sketchfab.com/3d-models/barrier-traffic-cone-pack-23c4dfca76a24bf0b21894847867af2a
+- "Chain link fence pack (low poly game ready)" by TampaJoey, https://sketchfab.com/3d-models/chain-link-fence-pack-low-poly-game-ready-777e50cd6e5d4db99d70bf7b20370f7a
+- "Fire extinguisher with cart" by Kozlov Maksim, https://sketchfab.com/3d-models/fire-extinguisher-with-cart-a4804851e44c4050bebcaf41ada63017
+- "Fire Station No. 1" by CommonSpence, https://sketchfab.com/3d-models/fire-station-no-1-87edf04deb28434993274d9f05070865
+- "Forklift low poly" by Ricardo Sanchez, https://sketchfab.com/3d-models/forklift-low-poly-8ab650b3982243f8b661142de50f79c9
+- "Guard Booth with interior" by castleonsandYT, https://sketchfab.com/3d-models/guard-booth-with-interior-181cd7b921c14f70ba5b64d3f4fdd8db
+- "Hesco Barrier PBR" by polbrainstorm, https://sketchfab.com/3d-models/hesco-barrier-pbr-ab21217481094e9a84f989e71fd56a59
+- "Military Control Building - Game Ready" by 3RDimens, https://sketchfab.com/3d-models/military-control-building-game-ready-2bff5075256e4370b93ad58237567008
+- "Outdoor Floodlights" by SangeetBlaze, https://sketchfab.com/3d-models/outdoor-floodlights-ea5d32f3dbc94d26a0ae1c73b1ae604c
+- "Russian Jet Blast Deflector" by guifly, https://sketchfab.com/3d-models/russian-jet-blast-deflector-b86e940ee7fd4f429425db0e1d80a16f
+- "Hangar" by Matvis, https://sketchfab.com/3d-models/hangar-bad8c6349749480d85ee58f8d1a9355b
+- "Hilltop Radar Post — Intact and Destroyed" by xFORTUNAx, https://sketchfab.com/3d-models/hilltop-radar-post-intact-and-destroyed-fea336419bc34d43be69f5e01384f988
+- "Road Gate Barrier" by ngooiwong, https://sketchfab.com/3d-models/road-gate-barrier-586414c41f6c460ca9256ce691fbf93d
+- "Wind sleeve" by mira9, https://sketchfab.com/3d-models/wind-sleeve-3b99ba8bd6c6481687dcc95f2f861e42
+- "aircraft carrier set (carrier crew)" by waelXcm, https://sketchfab.com/3d-models/aircraft-carrier-set-carrier-crew-a16ff70624824a09b7d408b0bfcc2689
+- "Airport Baggage Tractor & Cart - Free Sample" by PromptKettle, https://sketchfab.com/3d-models/airport-baggage-tractor-cart-free-sample-fe59d72c444c4812a48df894803185ec
+- "Freight shipping container - Orange" by Sousinho, https://sketchfab.com/3d-models/freight-shipping-container-orange-133b0810d90d4d3992e1f8d67f439e03
+- "Hardened Aircraft Shelter HAS -DRAFT-" by samuelbrunner, https://sketchfab.com/3d-models/hardened-aircraft-shelter-has-draft-ccc398978c0f4bb3955ada9d9a1dcf3c
+- "HMMWV Shelter Humvee" by Muhamad Mirza Arrafi, https://sketchfab.com/3d-models/hmmwv-shelter-humvee-bdf3dea0dd254d6280e4ac0d29719115
+- "j type hanger" by ElectricLeo, https://sketchfab.com/3d-models/j-type-hanger-d86713d61b4941378a6ad21569e0cbac
+- "Low Poly Humvee vehicle" by Duane's Mind, https://sketchfab.com/3d-models/low-poly-humvee-vehicle-fac4178dc3db4eb9abf7f45425125e1e
+- "Mig-31 Boarding Ladder" by guifly, https://sketchfab.com/3d-models/mig-31-boarding-ladder-666a25c52ff9422988a0385fcc251259
+- "Pallets and plastic barrels" by HGowl, https://sketchfab.com/3d-models/pallets-and-plastic-barrels-69a8bf23d8d841299045bf2f8001cf84
+- "Renault TRM Radar Truck" by Muhamad Mirza Arrafi, https://sketchfab.com/3d-models/renault-trm-radar-truck-1ad95e5724624a3bba7d36a686817efc
+- "Rusty airbase fuel tank" by LuddePudde, https://sketchfab.com/3d-models/rusty-airbase-fuel-tank-5ac257aee23e47e0a0f91a4e07a40692
+- "Sandbag Barrier (Ready for Unreal Engine)" by G4AGamingLabs, https://sketchfab.com/3d-models/sandbag-barrier-ready-for-unreal-engine-593800671c8e45eca93b8b7c765c0f77
+- "Soviet airfield tow bar К2К" by Tiltow, https://sketchfab.com/3d-models/soviet-airfield-tow-bar-2-0e3807ef892746238d3d03220710d21c
+- "Wooden Boxes" by MaX3Dd, https://sketchfab.com/3d-models/wooden-boxes-ddecbe4586594bddb4822a90c0cba222
+
+### Trees
+
+- "Oak trees pack (17var, LODs, seasons, gameready)" by LOLIPOP, https://sketchfab.com/3d-models/oak-trees-pack-17var-lods-seasons-gameready-a5e4e64f9f1d4089bdcc6170a9333393
+- "Realistic fir trees pack (LODS, gameready)" by LOLIPOP, https://sketchfab.com/3d-models/realistic-fir-trees-pack-lods-gameready-f58e8b6d733e4b0586e5b7db847b89e7
+- "Realistic Palm Tree Low Poly" by Free Models., https://sketchfab.com/3d-models/realistic-palm-tree-low-poly-dc894acc16544bc69630e9a5232cf74c
+- "Various Forest Assets Pack" by Dari, https://sketchfab.com/3d-models/various-forest-assets-pack-cf138b8eb2d340cda643ed59f824989c

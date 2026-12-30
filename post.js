@@ -74,7 +74,7 @@ void main() {
   float ok = uKeep * step(0.0, q.w) * step(abs(uv.x - 0.5), 0.5) * step(abs(uv.y - 0.5), 0.5); uv = (uv * uSize - floor(uD * 0.5)) / uD / vec2(top + 1);
   vec4 m = sum / N, r = (hi - lo) * 0.25; gl_FragColor = mix(mix(c, m, 0.5), clamp(texture2D(tOld, uv), lo - r, hi + r), ok);
 }`;
-// Contact shade: how much of the sky nearby surfaces hide from each spot: under a wing, in a wheel well, where a hangar meets the ground.
+// Contact shade: how much of the sky nearby surfaces hide from each spot: under a wing, in a wheel well, where a hangar meets the ground. Never black: light bounces into every corner.
 const SHADE = `varying vec2 vUv;\n${DEPTH}
 vec3 at(ivec2 p) { return ray((vec2(p) + 0.5) / uSize) * zAt(p); }
 void main() {
@@ -84,7 +84,7 @@ void main() {
   float R = z < 1.0 ? 0.12 : clamp(z * 0.05, 0.9, 14.0), px = min(R / (z * uProj.y * 2.0) * uSize.y, uSize.y * 0.12), a0 = ign(gl_FragCoord.xy) * 6.2832, s = 0.0;   // reach grows with distance, so far hangars and trees are shaded too
   if (px < 1.5) return;
   for (int i = 0; i < 9; i++) { float k = (float(i) + 0.6) / 9.0, a = a0 + float(i) * 2.4; vec3 v = at(p + ivec2(vec2(cos(a), sin(a)) * px * k)) - c; float vv = dot(v, v); s += max(dot(v, n) - 0.004 * z - 0.02 * R, 0.0) / (vv + 0.02 * R * R) * R * max(0.0, 1.0 - vv / (R * R)); }
-  gl_FragColor = vec4(mix(max(0.0, 1.0 - s * 0.3), 1.0, smoothstep(700.0, 1400.0, z)));
+  gl_FragColor = vec4(mix(max(0.38, 1.0 - s * 0.3), 1.0, smoothstep(700.0, 1400.0, z)));
 }`;
 const SOFTEN = `varying vec2 vUv; uniform sampler2D tNow;\n${DEPTH}
 void main() { ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tNow, 0) - 1; int D = int(uD); float z = zAt(p * D + D / 2), s = 0.0, w = 0.0;

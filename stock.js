@@ -23,8 +23,8 @@ const material = (far, capped) => air(new THREE.MeshStandardMaterial({ side: THR
  vec3 c_ = t_.rgb * vT.rgb;
  if (kind_ == 1.0) c_ *= vOwn.rgb;
  else if (kind_ == 0.0) { glass_ = 1.0 - smoothstep(0.69, 0.74, t_.a); rough_ = mix(0.6, 1.0, clamp(t_.a * 4.0 - 3.0, 0.0, 1.0));
-   float pane_ = floor(t_.a * 255.0 + 0.5) + dot(floor(vU), vec2(17.0, 53.0)) + seed_, far_ = clamp(max(length(gx_), length(gy_)) * 60.0, 0.0, 1.0), on_ = mix(step(0.74, h1(pane_)) * mix(0.25, 1.0, h1(pane_ + 7.7) * h1(pane_ + 1.9)), 0.15, far_), hue_ = h1(pane_ + 3.1);   // a quarter of the panes lit, most of them behind a curtain
-   shine_ = (hue_ > 0.88 ? vec3(0.6, 0.75, 1.0) : vec3(1.0, 0.68, 0.36)) * (0.25 + 1.6 * dot(t_.rgb, vec3(0.33))) * on_ * (0.5 + 0.8 * hue_) * glass_ * dark_ * 1.5; c_ = mix(c_ * mix(vec3(1.0), vOwn.rgb, 0.3), c_ * 0.7, glass_); }
+   float pane_ = floor(t_.a * 255.0 + 0.5) + dot(floor(vU), vec2(17.0, 53.0)) + seed_, far_ = clamp(max(length(gx_), length(gy_)) * 60.0, 0.0, 1.0), on_ = mix(step(0.56, h1(pane_)) * mix(0.3, 1.0, h1(pane_ + 7.7)), 0.2, far_), hue_ = h1(pane_ + 3.1);   // under half of the panes lit, some of them behind a curtain
+   shine_ = (hue_ > 0.88 ? vec3(0.6, 0.75, 1.0) : vec3(1.0, 0.68, 0.36)) * (0.25 + 1.6 * dot(t_.rgb, vec3(0.33))) * on_ * (0.5 + 0.8 * hue_) * glass_ * dark_ * 1.7; c_ = mix(c_ * mix(vec3(1.0), vOwn.rgb, 0.3), c_ * 0.7, glass_); }
  else if (kind_ == 4.0) shine_ = t_.rgb * t_.rgb * vOwn.a * dark_ * 5.0;
  float wear_ = 0.9 + 0.2 * texture2D(uNoise, vFogWorld.xz / 41.0 + vFogWorld.y / 67.0).r; if (kind_ != 1.0 || vK.w < 0.5) wear_ *= mix(0.78, 1.0, smoothstep(0.0, 0.4, vT.a));   // darker at the foot, where rain splashes
  diffuseColor.rgb = c_ * uWash * wear_;

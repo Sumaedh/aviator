@@ -12,7 +12,7 @@ import { Battle } from './battle.js';
 import { SPECS, Aircraft, steer, aimAt, flyBank, clamp, KT, FT } from './sim.js';
 import { EVENTS, SANDBOX, STORY, NAMES, startMission, updateMission, medalFor, spawnPoint } from './missions.js';
 import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
-import { STANDS } from './town.js';
+import { STANDS } from './field.js';
 import { joinRoom } from './net.js';
 
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator';
@@ -338,7 +338,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 26, NEWS = ['A real harbour town: flats and shops, houses with gardens, workshops, a church, street trees, parked and moving cars, and lit windows after dark', 'Airfields rebuilt: hangars you can see into, open shelters, headquarters and quarters behind a fence, taxi lines on concrete slabs', 'Grass that bends in the wind when you are near the ground, different in every season', 'Sharper ground beside the runway'];
+const RELEASE = 27, NEWS = ['Real 3D models instead of shapes from code: 27 houses, shops and works in the town, 13 kinds of car and van', 'New trees in every season: oaks, birches, maples, firs and palms', 'The air base laid out like a real one: aircraft on numbered stands, sunshades, hardened shelters, control tower, fire station, fuel store, fence and gate, with ground crew at work', 'Your jet starts on its stand for the walk-round, on real landing gear', 'Real scanned grass, concrete and tarmac near the ground'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -349,7 +349,8 @@ function updateCamera(dt, alpha) {
   if (window.__spot) { const s = window.__spot; camera.position.set(s[0], s[1], s[2]); camera.up.copy(UP); camera.lookAt(s[3], s[4], s[5]); camera.fov = s[6] || 50; camera.near = 0.5; camera.updateProjectionMatrix(); return; }   // tests only: a camera anywhere
   let fov = 58;
   const wide = mode === 'menu' && innerWidth > 900, vw = innerWidth, vh = innerHeight;                                       // in the menu the aircraft is framed to the right of the panel
-  if (wide) { if (!camera.view?.enabled || camera.view.fullWidth !== vw || camera.view.fullHeight !== vh) camera.setViewOffset(vw, vh, -240, 0.03 * vh, vw, vh); } else if (camera.view?.enabled) camera.clearViewOffset();   // -240: half the 480-wide panel
+  const off = wide ? 0.03 : cine?.walk ? 0.11 : 0;                                                          // and in the walk-round it is lifted clear of what is being said
+  if (off) { if (!camera.view?.enabled || camera.view.fullWidth !== vw || camera.view.fullHeight !== vh || camera.view.offsetY !== off * vh) camera.setViewOffset(vw, vh, wide ? -240 : 0, off * vh, vw, vh); } else if (camera.view?.enabled) camera.clearViewOffset();   // -240: half the 480-wide panel
   if (mode === 'fly' && (cine || photo)) { const P = photo || cine.shot || { yaw: clock * 0.14 + 2.4, pitch: 0.16 + 0.06 * Math.sin(clock * 0.2), far: 1.85 };                 // a story opening, or photo mode: round the aircraft, wherever it is
     b.set(Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), Math.cos(P.yaw) * Math.cos(P.pitch)).multiplyScalar(len * P.far).applyQuaternion(q0.setFromAxisAngle(UP, -p.heading));
     camera.position.copy(P.at || rp).add(b); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 1.2); camera.up.copy(UP); camera.lookAt(P.at || rp); fov = photo ? 46 : 38; }
@@ -513,7 +514,7 @@ function prefs(page, sub, redraw, flying) {
     if (user) { note(`Signed in as <b>${esc(user.email)}</b>${user.admin ? '. <b>Owner</b>: everything is unlocked.' : '.'}`); const row = group('Account'); press(row, 'Sign out', () => acct.out());
       press(row, resetArmed === 'acct' ? 'Press again to delete your account for good' : 'Delete account', async () => { if (resetArmed !== 'acct') { resetArmed = 'acct'; return redraw(); } try { await acct.remove(); } catch (e) { ui.status = WHY[e.code] ?? 'The account could not be deleted. Try again.'; redraw(); } }); }
     else if (acct === false) note('Sign-in is not available here, so your pilot record is kept on this device only.');
-    page.append(el('p', 'note', `${esc(BUILD)} Jet models: "F-16 Fighting Falcon" by k.botond431 and the shape of "Boeing F/A-18E/F Super Hornet" by andertan, both from Sketchfab, CC BY 4.0, changed for the game (see Credits). Propeller fighters and pilot: generated with PicoBerry (Tripo), CC BY 4.0. Ground photographs: ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
+    page.append(el('p', 'note', `${esc(BUILD)} Jet models: "F-16 Fighting Falcon" by k.botond431 and the shape of "Boeing F/A-18E/F Super Hornet" by andertan, both from Sketchfab, CC BY 4.0, changed for the game. Town, cars, airbase and trees: 65 models by Daniel Zhabotinsky, AleixoAlonso, LOLIPOP, Dari, Muhamad Mirza Arrafi, xFORTUNAx and 34 others, all from Sketchfab, CC BY 4.0, changed for the game; each is named with a link under Credits. Propeller fighters and pilot: generated with PicoBerry (Tripo), CC BY 4.0. Ground and grass photographs: Poly Haven and ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
     note('<a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a> · © 2026 Sumaedh');
   }
 }
