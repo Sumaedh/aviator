@@ -22,8 +22,8 @@ import { joinRoom } from './net.js';
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator';
 const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage;
 const world = createWorld(scene, stage.renderer), fx = createFx(scene, camera, stage), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle(), solid = battle.solid = createSolid(world, battle, fx);
-const breaks = (o, what, stuff) => solid.add(o, what, (p, d, r) => { fx.debris(p, d, 44, 0.8, stuff); fx.burn(p, r, battle.time + 75); holed(p.addScaledVector(d, r * 0.3), r); });
-breaks(world.bridge, 'the bridge', 'metal'); world.skerry.ready.then(() => breaks(world.skerry.house, 'the lighthouse', 'brick'));
+const breaks = (o, what, stuff, fell) => solid.add(o, what, (p, d, r) => { const cut = fell?.(p); fx.debris(p, d, cut ? 90 : 44, 0.8, stuff); if (cut) p.y -= r * 0.3; fx.burn(p, r, battle.time + 75); p.addScaledVector(d, r * 0.3); if (cut) p.y += r * 0.9; holed(p, cut ? -r : r); });
+breaks(world.bridge, 'the bridge', 'metal'); world.skerry.ready.then(() => breaks(world.skerry.house, 'the lighthouse', 'brick', world.skerry.fell));
 for (const w of [400, 700]) document.fonts?.load(`${w} 16px "B612 Mono"`);   // the flight display is drawn on a canvas, which only uses a typeface that has already been fetched
 const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -82,7 +82,7 @@ function populate() {
   objects.clear(); crafts.length = 0; gateMeshes.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac);
   flightLine();
-  world.targets(battle.ground); world.trees.regrow(); holed(); solid.set(lined, hull);
+  world.targets(battle.ground); world.trees.regrow(); holed(); world.skerry.down = false; solid.set(lined, hull);
   if (mission) mission.gates.forEach((g, i) => { // gates: glowing rings facing along the course
     const ring = new THREE.Mesh(new THREE.TorusGeometry(g.r * 0.88, g.r * 0.02, 8, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 0.6), fog: false, transparent: true, opacity: 0.9 }));
     ring.position.set(g.x, g.y, g.z); const prev = i ? mission.gates[i - 1] : { x: player.pos.x, y: g.y, z: player.pos.z }; ring.lookAt(prev.x, g.y, prev.z); objects.add(ring); gateMeshes.push(ring); });

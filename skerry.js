@@ -16,7 +16,7 @@ export const HEAD = `float openHead(vec2 p) { p -= vec2(${SITE.x}.0, ${SITE.z}.0
 
 export function createSkerry(holes) {
   const root = new THREE.Group(), house = new THREE.Group(), turn = new THREE.Group(), glow = { value: 0 }; root.position.set(SITE.x, SITE.y, SITE.z); root.rotation.y = -SITE.heading * Math.PI / 180; root.add(house, turn); turn.position.set(...LAMP);
-  let lit = null, lens = null; const S = { lit: false, indoors: false };   // lit: the light is burning again (from the eighth chapter on)
+  let lit = null, lens = null; const S = { lit: false, indoors: false, down: false };   // lit: the light is burning again (from the eighth chapter on). down: the tower has been knocked over in this flight
   S.house = house; S.ready = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('assets/skerry.glb').then(g => { house.add(g.scene); g.scene.traverse(o => { if (!o.isMesh) return; const m = o.material; m.vertexColors = !!o.geometry.attributes.color; if (m.map) m.map.anisotropy = 4; o.castShadow = o.receiveShadow = true; m.side = THREE.DoubleSide;   // the walls can be broken open
     if (m.name === 'lit') lit = m; if (m.name === 'lens') lens = m; if (TONE[m.name]) m.color.setRGB(...TONE[m.name]); air(m, holes, 'holed'); }); }).catch(e => console.warn('the lighthouse did not load:', e));
   // The beam: two cones of lit air turning once in twelve seconds. Seen from the side they are faint; looking up the beam the lens itself flares.
@@ -27,7 +27,8 @@ export function createSkerry(holes) {
   const star = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ uniforms: { uOn: { value: 0 } }, ...ADD, vertexShader: 'varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform float uOn; varying vec2 vUv; void main() { float r = length(vUv), c = max(0.0, 1.0 - r); gl_FragColor = vec4(vec3(1.0, 0.94, 0.8) * uOn * (c * c * c * 0.5 + 12.0 * exp(-r * r * 260.0)), 0.0); }' })); star.renderOrder = 5; root.updateMatrixWorld(true); star.position.set(...LAMP).applyMatrix4(root.matrixWorld);
   const over = new THREE.Group(); over.add(late(star, 0, 4)); S.root = new THREE.Group(); S.root.add(root, over); S.root.name = 'skerry'; const v = new THREE.Vector3(), d = new THREE.Vector3();
+  S.fell = p => { const tower = Math.hypot(p.x - star.position.x, p.z - star.position.z) < 6; S.down ||= tower; return tower; };   // struck at p: was that the tower?
   /** dark: 0 by day to 1 at night. */
-  S.update = (camera, clock, dark) => { const r = v.copy(star.position).sub(camera.position).length(), on = S.lit ? dark : 0; house.visible = r < FAR && !S.indoors; if (lit) lit.emissive.setRGB(1, 0.62, 0.28).multiplyScalar(2.2 * dark); if (lens) lens.emissive.setRGB(1, 0.92, 0.74).multiplyScalar(9 * on);
+  S.update = (camera, clock, dark) => { const r = v.copy(star.position).sub(camera.position).length(), on = S.lit && !S.down ? dark : 0; house.visible = r < FAR && !S.indoors; if (lit) lit.emissive.setRGB(1, 0.62, 0.28).multiplyScalar(2.2 * dark); if (lens) lens.emissive.setRGB(1, 0.92, 0.74).multiplyScalar(9 * on);
     turn.visible = star.visible = on > 0; if (!on) return; glow.value = on; turn.rotation.y = -clock * Math.PI / 6; d.set(0, 0, -1).applyAxisAngle(THREE.Object3D.DEFAULT_UP, turn.rotation.y + root.rotation.y); const face = Math.abs(d.dot(v) / r); star.quaternion.copy(camera.quaternion); star.scale.setScalar(6 + r * 0.05); star.material.uniforms.uOn.value = on * (0.12 + 3 * face ** 60); };
   return S; }

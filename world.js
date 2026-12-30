@@ -259,11 +259,11 @@ const CAP = `#include <normal_fragment_maps>
   if (uCap.w > 0.0) { vec3 up_c = inverseTransformDirection(normal, viewMatrix); float lie = uCap.w * smoothstep(0.35, 0.75, up_c.y + 0.25 * (texture2D(uNoise, vFogWorld.xz / 700.0).r - 0.5)); diffuseColor.rgb = mix(diffuseColor.rgb, uCap.rgb, lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie; }`;
 const capped = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', CAP); };
 const M = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, ...o }), color === 0x202326 || o.emissive ? null : capped, 'capped');   // not the carrier's deck: its crew sweeps it
-/** Holes in what is not in stock.glb (the bridge, the lighthouse and its cottage): where, and how wide. A new one takes the place of the oldest. */
+/** Holes in what is not in stock.glb (the bridge, the lighthouse and its cottage): where, and how wide (below 0: a tower cut through, so all that stood above is gone too). A new one takes the place of the oldest. */
 export const HITS = { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }; let nth = 0;
 export const holed = (p, r) => { if (p) HITS.value[nth++ % 4].set(p.x, p.y, p.z, r); else for (const v of HITS.value) v.set(0, 0, 0, 0); };
 const holes = sh => { capped(sh); sh.uniforms.uHits = HITS; sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\nuniform vec4 uHits[4];').replace('#include <color_fragment>', `#include <color_fragment>
-  for (int i = 0; i < 4; i++) if (uHits[i].w > 0.0) { float j_ = 0.75 + 0.5 * noise3(vFogWorld * 0.7), d_ = length(vFogWorld - uHits[i].xyz) / (uHits[i].w * j_); if (d_ < 1.0) discard; diffuseColor.rgb *= mix(0.07, 1.0, smoothstep(1.0, 2.6, d_)); }`); };
+  for (int i = 0; i < 4; i++) if (uHits[i].w != 0.0) { float j_ = 0.75 + 0.5 * noise3(vFogWorld * 0.7); vec3 o_ = vFogWorld - uHits[i].xyz; if (uHits[i].w < 0.0 && length(o_.xz) < -uHits[i].w) o_ = vec3(0.0, min(o_.y, 0.0), 0.0); float d_ = length(o_) / (abs(uHits[i].w) * j_); if (d_ < 1.0) discard; diffuseColor.rgb *= mix(0.07, 1.0, smoothstep(1.0, 2.6, d_)); }`); };
 const H = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, side: THREE.DoubleSide, ...o }), holes, 'holed');
 const MATS = { concrete: M(0x8d8c86), steel: M(0x565b62, { metalness: 0.6, roughness: 0.5 }), dark: M(0x1c1e21), roof: M(0x3d4a52, { metalness: 0.5, roughness: 0.55 }), white: M(0xd8d8d2), red: M(0x9c2b20),
   glass: M(0x16323c, { metalness: 0.9, roughness: 0.1 }), deck: M(0x202326, { roughness: 0.85 }), lamp: M(0xfff0c0, { emissive: 0xffd890, emissiveIntensity: 3 }) };
