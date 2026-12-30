@@ -28,7 +28,7 @@ const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringi
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
 stage.onPace = (k, s, l) => { try { localStorage.setItem('aviator.pace', JSON.stringify([k, s, l])); } catch { } };   // what Auto has settled on for this computer, so the next visit starts there instead of stuttering its way down again
 if (!TEST) try { stage.quality = 1; const [k, s, l] = JSON.parse(localStorage.getItem('aviator.pace')); if ([0, 1, 2].includes(k) && s >= 0.5 && s <= 1.2) { stage.quality = k; stage.scale = s; stage.lite = !!l; } } catch { }   // a first visit starts in the middle and works its way up
-function applySettings() { if (params.has('quality')) { const q = +params.get('quality'); stage.quality = Math.max(0, q); stage.lite = q < 0; stage.lockQuality = true; } else if (save.quality === 'auto') { if (stage.lockQuality) stage.lite = false; stage.lockQuality = false; } else { stage.quality = { performance: 0, low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; stage.lite = save.quality === 'performance'; } audio.volume(save.volume / 12); audio.mute(!!save.mute); $('fps').hidden = !save.fps; $('hud').style.opacity = save.hudA ?? 1; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
+function applySettings() { if (params.has('quality')) { const q = +params.get('quality'); stage.quality = Math.max(0, q); stage.lite = q < 0; stage.lockQuality = true; } else if (save.quality === 'auto') { if (stage.lockQuality) stage.lite = false; stage.lockQuality = false; } else { stage.quality = { performance: 0, low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; stage.lite = save.quality === 'performance'; } audio.volume(save.volume / 12); audio.mute(!!save.mute); audio.voice(save.voice || 'all'); $('fps').hidden = !save.fps; $('hud').style.opacity = save.hudA ?? 1; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
 
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
@@ -135,18 +135,18 @@ function walkStep(dt) { const W = cine.walk, S = WALK[W.i], p = player, k = (cra
     if (walking) { const ph = W.t * 6.4, swing = (n, a) => { const b = hale.bone(n); if (!b) return; b.parent.getWorldQuaternion(wq).invert(); b.quaternion.premultiply(wq2.setFromAxisAngle(wv2.set(1, 0, 0).applyQuaternion(P.quaternion).applyQuaternion(wq), a)); };   // a stride laid over the standing pose: thighs swing about the hips' side-to-side axis, each knee folds as its leg comes forward
       swing('LeftUpperLeg', 0.32 * Math.sin(ph)); swing('RightUpperLeg', -0.32 * Math.sin(ph)); swing('LeftLowerLeg', 0.55 * Math.max(0, Math.cos(ph))); swing('RightLowerLeg', 0.55 * Math.max(0, -Math.cos(ph))); P.position.y += 0.03 * Math.abs(Math.sin(ph)); } }
   $('capGo').textContent = W.t < 1.6 || (S.go && u < 1) ? '' : S.need && !W.met ? (S.need === 'full' ? 'Open the throttle all the way' : 'Close the throttle') : onScreen() ? 'Tap here to go on' : 'Space to go on'; }
-function walkEnd(quiet) { if (hale) { cast(null); hale = null; } document.body.classList.remove('walk'); $('cap').hidden = true; if (!cine?.walk) return; const p = player; p.input.throttle = 0; p.thr = p.ab = 0; p.trigger.gun = p.trigger.flare = false;
+function walkEnd(quiet) { if (hale) { cast(null); hale = null; } document.body.classList.remove('walk'); audio.hush(); $('cap').hidden = true; if (!cine?.walk) return; const p = player; p.input.throttle = 0; p.thr = p.ab = 0; p.trigger.gun = p.trigger.flare = false;
   cine.walk = null; cine.t = 1; if (!quiet) { if (!save.walked) { save.walked = true; keep(); } begin(); } }   // left for the menu half way: it starts again next time
 $('cap').onclick = () => walkNext();
 let capT = 0;   // radio in flight goes on the caption strip, high on the screen where no instrument is, and clears itself
 // Every spoken line goes through here: the strip opens, the words come in as they are said, and the bars beside the name move for as long as he is talking. `rest` is markup shown once he has finished.
-function subtitle(who, text, rest = '', secs = 0.5 + text.length * 0.052) { const c = $('cap'); let at = 0; $('capWho').innerHTML = who ? `${esc(who)}<i><u></u><u></u><u></u><u></u><u></u></i>` : '';
+function subtitle(who, text, rest = '') { const said = audio.say(text), secs = said || 0.5 + text.length * 0.052; const c = $('cap'); let at = 0; $('capWho').innerHTML = who ? `${esc(who)}<i><u></u><u></u><u></u><u></u><u></u></i>` : '';
   $('capText').innerHTML = text.split(' ').map(w => { const t = at / Math.max(1, text.length) * secs; at += w.length + 1; return `<span style="--t:${t.toFixed(2)}s">${esc(w)}</span>`; }).join(' ') + rest; $('capText').style.setProperty('--end', secs.toFixed(2) + 's');
-  c.style.setProperty('--end', secs.toFixed(2) + 's'); c.classList.add('in'); c.hidden = false; void c.offsetWidth; c.classList.remove('in'); }
-function caption(who, text, secs) { $('cap').classList.add('radio'); subtitle(who, text); capT = secs; }
-const capOff = () => { capT = 0; $('cap').hidden = true; $('cap').classList.remove('radio'); };
+  c.style.setProperty('--end', secs.toFixed(2) + 's'); c.classList.add('in'); c.hidden = false; void c.offsetWidth; c.classList.remove('in'); return secs; }
+function caption(who, text, secs) { $('cap').classList.add('radio'); capT = Math.max(secs, subtitle(who, text) + 1); }
+const capOff = () => { audio.hush(); capT = 0; $('cap').hidden = true; $('cap').classList.remove('radio'); };
 function script(dt, done) { // the chapter's radio: lines due by the clock, and lines waiting on an objective (done: the index of one just completed)
-  lineT -= dt; for (let i = 0; i < lines.length; i++) { const [when, who, text] = lines[i]; if (typeof when === 'number' ? mission.time >= when && lineT <= 0 : when === 'o' + done) { lines.splice(i, 1); lineT = 4; caption(who, tell(text), 3.5 + text.length * 0.055); audio.click?.(); break; } } }
+  lineT -= dt; for (let i = 0; i < lines.length; i++) { const [when, who, text] = lines[i]; if (typeof when === 'number' ? mission.time >= when && lineT <= 0 : when === 'o' + done) { lines.splice(i, 1); lineT = 4; caption(who + tell(' to {you}'), text, 3.5 + text.length * 0.055); audio.click?.(); break; } } }
 // Photo mode, from the pause card: the flight stays frozen, the camera goes where you drag it, and S saves the picture.
 function shoot(on) { photo = on ? { yaw: 2.4, pitch: 0.18, far: 1.9 } : null; $('panel').hidden = on; $('hud').hidden = on; $('top').hidden = on; $('photo').hidden = !on; if (!on) pause(true); }
 addEventListener('pointermove', e => { if (photo && e.buttons) { photo.yaw -= e.movementX * 0.006; photo.pitch = clamp(photo.pitch + e.movementY * 0.005, -1.2, 1.3); } });
@@ -158,9 +158,9 @@ const INTRO = [['', 'The north coast. Forty miles of rock, cold water and weathe
   ['', 'The best of those pilots are taught here, by the ones who came back. Most who start the course do not finish it.'], ['', 'At the end of it ten names go on a board in the briefing room. Those ten fly the one sortie that can end this.'], ['Aviator: Air Combat', 'Operation Northlight. Your name is not on the board yet.']];
 let intro = null;
 function prologue(again) { intro = { i: -1, t: 99, again }; document.body.classList.add('intro', 'walk'); $('capGo').textContent = ''; }
-function introStep(dt) { const I = intro; if ((I.t += dt) < 5.2) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
+function introStep(dt) { const I = intro; if ((I.t += dt) < 5.2 || (audio.talking() && I.t < 14)) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
   subtitle(...INTRO[I.i]); }
-function introEnd() { intro = null; document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (!save.opened) { save.opened = true; keep(); } }
+function introEnd() { intro = null; audio.hush(); document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (!save.opened) { save.opened = true; keep(); } }
 function toMenu() { if (cine?.walk) walkEnd(true); capOff(); cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
 
 // ---------------------------------------------------------------- online: everyone flies their own aircraft and decides what their own weapons hit
@@ -331,7 +331,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 24, NEWS = ['The menus are now cockpit displays: glass set into painted metal, push keys that light up, and an amber key that starts the flight', 'The head-up display is new: speed and height run on moving scales beside your aim, with a proper pitch ladder', 'Each missile, rocket and bomb left is a light, and the weapon in your hand is boxed', 'A red cross flashes across the view when you must pull up', 'The briefing map shows your heading and range rings, and subtitles match the new look'];
+const RELEASE = 25, NEWS = ['The radio talks: the tower, the radar controller, the carrier, your wingmen and the Magpie each have a voice, over a cockpit radio with its click and hiss', 'Subtitles keep time with the voice', 'The instructor and the opening are read aloud by your browser', 'Settings, Sound has a Voices switch: everyone, radio only, or subtitles only'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -395,7 +395,7 @@ function updateCamera(dt, alpha) {
 }
 
 // ---------------------------------------------------------------- flow: pause, results
-function pause(on) { paused = on && !net; if (on) { document.exitPointerLock?.(); card(net ? 'Room ' + ui.room : 'Paused', net ? 'The fight goes on while this is open.' : mission.def.brief, settingsNow(), [['Resume', () => { pause(false); lockPointer(); }, true], ...(net ? [] : [['Restart', () => { fly(); lockPointer(); }]]), ['Settings', () => openSheet('controls')], ['Sound', () => openSheet('sound')], ['Controllers', () => openSheet('devices')], ...(net ? [] : [['Photo', () => shoot(true)]]), [net ? 'Leave room' : 'Menu', () => net || mission.time < 15 || mission.status !== 'running' ? toMenu() : card('Leave this flight?', 'The sortie ends here and nothing from it is kept.', '', [['Keep flying', () => pause(true), true], ['Leave', toMenu]])]]); } else { $('panel').hidden = true; $('sheet').hidden = true; } }
+function pause(on) { paused = on && !net; audio.hold(paused); if (on) { document.exitPointerLock?.(); card(net ? 'Room ' + ui.room : 'Paused', net ? 'The fight goes on while this is open.' : mission.def.brief, settingsNow(), [['Resume', () => { pause(false); lockPointer(); }, true], ...(net ? [] : [['Restart', () => { fly(); lockPointer(); }]]), ['Settings', () => openSheet('controls')], ['Sound', () => openSheet('sound')], ['Controllers', () => openSheet('devices')], ...(net ? [] : [['Photo', () => shoot(true)]]), [net ? 'Leave room' : 'Menu', () => net || mission.time < 15 || mission.status !== 'running' ? toMenu() : card('Leave this flight?', 'The sortie ends here and nothing from it is kept.', '', [['Keep flying', () => pause(true), true], ['Leave', toMenu]])]]); } else { $('panel').hidden = true; $('sheet').hidden = true; } }
 const quality = () => stage.lite ? 'Performance' : QUAL[stage.quality];
 const MODELS = { assisted: 'Assisted', pilot: 'Hands-on', realistic: 'Realistic' }, QUAL = ['Low', 'Medium', 'High', 'Ultra'];
 const settingsNow = () => `Controls: ${{ auto: 'Auto', mouse: 'Mouse aim', pointer: 'Point to fly', keys: 'Keyboard', touch: 'Touch' }[save.controls]} · Flight model: ${MODELS[save.model] || 'Assisted'}\nGraphics: ${save.quality === 'auto' ? 'Auto, now ' : ''}${quality()} · Sound: ${save.mute ? 'muted' : save.volume + ' of 12'} · Push forward: ${save.invert ? 'nose down' : 'nose up'}`;   // what the pause card shows of your settings
@@ -466,7 +466,9 @@ function prefs(page, sub, redraw, flying) {
     chips('Pushing up', () => save.invert, v => { save.invert = v; }, [[false, 'Nose up'], [true, 'Nose down, like a real stick']]);
   } else if (sub === 'sound') {
     stepper('Volume', () => save.volume, v => { save.volume = v; }, 0, 12); chips('Sound', () => !!save.mute, v => { save.mute = v; }, [[false, 'On'], [true, 'Muted']]);
-    press(group('Check'), 'Play a test sound', () => { audio.wake(); audio.launch(); });
+    chips('Voices', () => save.voice || 'all', v => { save.voice = v; }, [['all', 'Everyone'], ['radio', 'Radio only'], ['off', 'Subtitles only']]);
+    note('Radio calls are recorded. The instructor and the opening are read by your browser\'s own voice, so they sound different from one computer to the next: pick Radio only to leave them out.');
+    press(group('Check'), 'Play a test sound', () => { audio.wake(); audio.launch(); setTimeout(() => audio.say('Splash one!'), 900); });
     note('Sound comes out of whatever your device is using. For Bluetooth headphones or a speaker, connect them in the device\'s own Bluetooth settings and the game follows. <b>M</b> mutes at any time.');
   } else if (sub === 'devices') {
     const pads = [...(navigator.getGamepads?.() ?? [])].filter(Boolean), rows = [['Keyboard and mouse', matchMedia('(pointer: fine)').matches ? 'Ready' : 'Not found'], ['Touch screen', navigator.maxTouchPoints ? 'Ready' : 'Not found'], ...pads.map(g => [esc(g.id.replace(/\s*\(.*$/, '').slice(0, 40)), `${isStick(g) ? 'Flight stick' : 'Gamepad'}, ${g.axes.length} axes, ${g.buttons.length} buttons`])];

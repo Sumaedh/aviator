@@ -1,6 +1,33 @@
-// Sound made on the spot with Web Audio: engine, wind, guns, missiles, explosions and cockpit warning tones.
+// Sound made on the spot with Web Audio: engine, wind, guns, missiles, explosions and cockpit warning tones. Speech is the one recording.
+// The radio lines, all in one file: what is said, and where it starts and how long it runs, in seconds. The words are the key, so a subtitle and its voice cannot drift apart.
+const VOICE = {
+  'Kestrel Tower. The runway is yours. Full power.': [0.00, 3.53],
+  'Shoot at where they will be, not where they are.': [3.68, 2.98],
+  'Wheels up. Two gates over the bay, then tea.': [6.81, 3.14],
+  'All Kestrels, scramble! Bombers inbound for the field.': [10.10, 3.73],
+  'Closer. Fill the windscreen, then fire.': [13.98, 2.89],
+  'Vector north. Keep them off the runway.': [17.02, 2.51],
+  'Deck is clear. The catapult will do the rest.': [19.68, 2.62],
+  'Two contacts, high, coming south. Cleared to engage.': [22.45, 3.66],
+  'I am ten minutes out. Until then, they are yours.': [26.26, 3.22],
+  'Raid to the north, low. Keep them off the ship.': [29.63, 2.90],
+  'Trucks on the coast road. Rockets or bombs, you choose.': [32.68, 3.75],
+  'Stay below the ridge. It cannot shoot what it cannot see.': [36.58, 3.49],
+  'Their screens have gone dark. Come home.': [40.22, 2.38],
+  'Lightning is not flak. I keep telling myself.': [42.75, 3.09],
+  'Nothing on the scope. They are in there somewhere.': [45.99, 2.71],
+  'Fox two!': [48.85, 0.89],
+  'Aircraft in the open. Make every pass count.': [49.89, 3.15],
+  'Splash one!': [53.19, 0.99],
+  'I have read about you. Let us find out how much is true.': [54.33, 4.05],
+  'He turns better than you. Do not fight his fight.': [58.53, 3.06],
+  'Good kill, lead!': [61.74, 1.21],
+  'Kestrel Tower. Welcome home. The lights are on.': [63.10, 3.42],
+  'Gear down. Today of all days, gear down.': [66.67, 3.76],
+  'Nice shooting!': [70.58, 1.05]
+};
 export function createAudio() {
-  let ctx = null, master, noiseBuf, n = {}, muted = false, vol = 0.5;
+  let ctx = null, master, duck, radioIn, radioOut, tape = null, line = null, said = null, voices = 'all', noiseBuf, n = {}, muted = false, vol = 0.5;
   const noise = () => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(); return s; };
   const chain = (...nodes) => { for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]); return nodes; };
   const gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
@@ -9,7 +36,11 @@ export function createAudio() {
   function wake() { // browsers only allow sound after a click or key press
     if (ctx) { ctx.resume(); return; }
     try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
-    master = gain(vol); const comp = ctx.createDynamicsCompressor(); chain(master, comp, ctx.destination);
+    master = gain(muted ? 0 : vol); duck = gain(1); const comp = ctx.createDynamicsCompressor(); chain(master, duck, comp, ctx.destination);
+    // A cockpit radio: only the middle of the voice gets through, pushed until it breaks up a little.
+    const push = ctx.createWaveShaper(), peak = filter('peaking', 1700, 0.9); peak.gain.value = 7; push.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 3.2) * 0.62);
+    radioIn = gain(1); radioOut = gain(muted ? 0 : vol); chain(radioIn, filter('highpass', 380), filter('highpass', 300), peak, push, filter('lowpass', 3100), filter('lowpass', 3600), radioOut, comp);
+    fetch('assets/radio.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => ctx.decodeAudioData(b)).then(b => { tape = b; }).catch(e => console.warn('radio voices not loaded, subtitles only:', e));
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noiseBuf.getChannelData(0); let last = 0; for (let i = 0; i < d.length; i++) { last = (last + 0.04 * (Math.random() * 2 - 1)) / 1.04; d[i] = last * 6 + (Math.random() * 2 - 1) * 0.25; }
     n.jetF = filter('bandpass', 500, 0.7); n.jetG = gain(0); chain(noise(), n.jetF, n.jetG, master);
     n.rumbleG = gain(0); chain(noise(), filter('lowpass', 110), n.rumbleG, master);
@@ -21,8 +52,20 @@ export function createAudio() {
   }
   function burst(freq, q, vol, dur, sweep = 1) { if (!ctx || muted) return; const f = filter('bandpass', freq, q), g = gain(vol), s = noise(), t = ctx.currentTime; chain(s, f, g, master); f.frequency.exponentialRampToValueAtTime(Math.max(40, freq * sweep), t + dur); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.stop(t + dur + 0.05); }
   function beep(freq, dur, vol = 0.12, when = 0) { if (!ctx || muted) return; const o = ctx.createOscillator(), g = gain(0), t = ctx.currentTime + when; o.type = 'triangle'; o.frequency.value = freq; chain(o, g, master); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.start(t); o.stop(t + dur + 0.02); }
-  return { wake,
-    toggle() { muted = !muted; if (master) master.gain.value = muted ? 0 : vol; return muted; }, mute(on) { muted = on; if (master) master.gain.value = on ? 0 : vol; },
+  // Says a line and returns how long it takes, 0 when it stays silent. A recorded line goes over the radio; any other is read by the device's own voice, if that is wanted.
+  function say(text) { hush(); if (voices === 'off' || muted) return 0; const at = VOICE[text];
+    if (!at) { if (voices !== 'all' || !window.speechSynthesis) return 0; const v = narrator(); if (!v) return 0; said = new SpeechSynthesisUtterance(text); said.voice = v; said.lang = v.lang; said.rate = 1.02; said.pitch = 0.85; said.volume = Math.min(1, vol * 1.6); const u = said; u.onend = u.onerror = () => { if (said === u) said = null; }; speechSynthesis.speak(u); return 0.4 + text.length * 0.066; }
+    if (!tape || ctx.state !== 'running') return 0; const t = ctx.currentTime, s = ctx.createBufferSource(), hiss = noise(), hg = gain(0.05), l = { s, hiss }; s.buffer = tape; chain(s, radioIn); chain(hiss, filter('highpass', 900), hg, radioOut);
+    click(); s.start(t + 0.09, at[0], at[1]); duck.gain.setTargetAtTime(0.4, t, 0.05); line = l; s.onended = () => { hiss.stop(); if (line !== l) return; line = null; click(); duck.gain.setTargetAtTime(1, ctx.currentTime, 0.15); }; return at[1] + 0.09; }
+  function click() { const s = noise(), g = gain(0.5), t = ctx.currentTime; chain(s, filter('bandpass', 1500, 0.7), g, radioOut); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07); s.stop(t + 0.08); }   // the press of the transmit switch
+  function hush() { if (line) { const l = line; line = null; l.s.stop(); duck.gain.setTargetAtTime(1, ctx.currentTime, 0.1); } if (said) { said = null; speechSynthesis.cancel(); } }
+  // The most natural English voice the device has, a man's where the name tells.
+  function narrator() { const score = v => (/natural|neural|premium|enhanced|siri/i.test(v.name) ? 4 : 0) + (/^google/i.test(v.name) ? 2 : 0) + (/en[-_]GB/i.test(v.lang) ? 1 : 0) + (/\bmale|ryan|thomas|guy|george|daniel|arthur|oliver|david|mark/i.test(v.name) ? 3 : 0); return speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)).sort((a, b) => score(b) - score(a))[0]; }
+  function hold(on) { if (line) line.s.playbackRate.value = line.hiss.playbackRate.value = on ? 0 : 1; }   // a paused flight stops the radio mid-word
+  const level = () => { if (master) master.gain.value = radioOut.gain.value = muted ? 0 : vol; if (muted) hush(); };
+  if (window.speechSynthesis) speechSynthesis.getVoices();   // the first call only starts the list loading
+  return { wake, say, hush, hold, talking: () => !!(line || said), voice(v) { voices = v; if (v === 'off') hush(); },
+    mute(on) { muted = on; level(); },
     // Called every frame with what the player's aircraft is doing.
     update(ac, f) {
       if (!ctx) return; const t = ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, 0.08), live = ac && ac.alive && !f.paused ? 1 : 0, jet = ac && !ac.spec.power, cock = f.cockpit ? 0.7 : 1;
@@ -37,7 +80,7 @@ export function createAudio() {
       if (live && f.missile) { on = ph(14); freq = 2300; } else if (live && f.pullUp) { on = true; freq = ph(5) ? 1250 : 850; } else if (live && f.stall) { on = ph(9); freq = 420; } else if (live && f.lock >= 1) { on = true; freq = 1500; } else if (live && f.lock > 0) { on = ph(7); freq = 1100; }
       n.tone.frequency.value = freq; n.toneG.gain.value = on && !muted ? 0.035 : 0;
     },
-    volume(v) { vol = v; if (master) master.gain.value = muted ? 0 : v; },
+    volume(v) { vol = v; level(); },
     launch() { burst(1800, 0.6, 0.5, 1.3, 0.2); }, flare() { burst(3000, 1, 0.12, 0.25, 0.5); }, hit() { burst(240, 1.2, 0.7, 0.14, 0.5); },
     explosion(dist) { const v = Math.min(1, 900 / Math.max(dist, 60)); if (v > 0.02) { burst(160, 0.4, 1.2 * v, 1.6, 0.25); burst(900, 0.5, 0.35 * v, 0.3, 0.3); } },
     flak() { burst(500, 0.8, 0.05, 0.12, 0.5); }, thunder() { burst(90, 0.3, 1.1, 2.8, 0.4); }, gear() { burst(300, 2, 0.2, 0.5, 0.6); },
