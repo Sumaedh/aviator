@@ -282,17 +282,19 @@ const store = (kind, jet) => { const o = mesh(weaponGeo(STORE_SHAPE(kind, jet)),
 // The four fighters are sculpted models (assets/<name>.glb, made with PicoBerry's Tripo text-to-3D, licence CC BY 4.0), drawn in place of the code-built
 // airframe once they have loaded. Each file holds the mesh twice: 'hi' for the aircraft you fly and 'lo', a fifth of the triangles, for everyone else.
 // Still built from code: the wheels (they stand where the flight model's wheels are), the spinning propeller, the afterburner, and the cockpit you sit in.
-const SKIN = { // y: lift that puts the model's thrust line on the flight model's. nozzles: [x, y, z, radius] of each jet pipe. prop: z of the propeller disc. tip: a wingtip
-  peregrine: { name: [0.05, -2.6, 1.5, 0.19], y: 1.1, nozzles: [[0, 0.02, 6.72, 0.45]], bore: -0.04, throat: 0.8, tip: [4.42, 0.05, 2.3], st: { aam: [[4.42, -1.1, 2.3], [3.1, -1.14, 1.6]], bomb: [[1.9, -1.2, 1.0]], rocket: [[2.5, -1.17, 1.3]] } },   // st: [x, underside of the wing, z] of each store station, in the model's own coordinates
-  condor: { name: [0.35, -4.0, 1.7, 0.21], y: 1.07, nozzles: [[0.47, 0, 8.8, 0.36], [-0.47, 0, 8.8, 0.36]], bore: -0.3, throat: 0.85,   // bore: how far the view up the pipe sits from the nozzle's end, throat: its radius as a share of the nozzle's
+const SKIN = { // y: lift that puts the model's thrust line on the flight model's. nozzles: [x, y, z, radius] of each jet pipe. prop: z of the propeller disc. tip: a wingtip. z: shift that stands the model on its wheels
+// where the flight model has them (the rest of the numbers are the model's own). legs: size of the landing gear, and how many metres its struts are drawn out by
+  peregrine: { z: -1.08, legs: { nose: [1, 0.13], main: [1, 0.08] }, name: [0.05, -2.6, 1.5, 0.19], y: 1.1, nozzles: [[0, 0.02, 6.72, 0.45]], bore: -0.04, throat: 0.8, tip: [4.42, 0.05, 2.3], st: { aam: [[4.42, -1.1, 2.3], [3.1, -1.14, 1.6]], bomb: [[1.9, -1.2, 1.0]], rocket: [[2.5, -1.17, 1.3]] } },   // st: [x, underside of the wing, z] of each store station, in the model's own coordinates
+  condor: { z: -0.5, legs: { nose: [1.3, 0.5], main: [1.12, 0] }, name: [0.35, -4.0, 1.7, 0.21], y: 1.07, nozzles: [[0.47, 0, 8.8, 0.36], [-0.47, 0, 8.8, 0.36]], bore: -0.3, throat: 0.85,   // bore: how far the view up the pipe sits from the nozzle's end, throat: its radius as a share of the nozzle's
   tip: [7.0, 0.05, 2.9], st: { aam: [[7.0, -1.0, 2.9], [5.4, -1.0, 2.3], [4.3, -1.0, 2.0]], bomb: [[2.6, -1.05, 1.5], [1.6, -1.1, 1.0]], rocket: [[4.85, -1.0, 2.1]] } },
   swift: { name: [0.42, 0.2, 1.2, 0.15], y: 0.42, prop: -3.98, tip: [5.6, 0.19, -1.37], open: true, st: { aam: [], bomb: [[0, -1.08, -1.2]], rocket: [[2.6, -0.75, -1.3], [3.3, -0.65, -1.3], [4.0, -0.54, -1.3]] } },    // open: holes were left where the blades and wheels were cut away, so both faces are drawn
   marlin: { name: [0.08, -1.5, 1.3, 0.16], y: -0.09, prop: -4.81, tip: [6.2, -0.15, -2.2], open: true, st: { aam: [], bomb: [[1.9, -0.85, -2.2]], rocket: [[2.9, -0.7, -2.3], [3.5, -0.59, -2.3], [4.1, -0.48, -2.3], [4.7, -0.37, -2.3], [5.2, -0.29, -2.3]] } } };
+for (const S of Object.values(SKIN)) if (S.z) { for (const n of S.nozzles) n[2] += S.z; S.tip[2] += S.z; S.name[1] += S.z; for (const l of Object.values(S.st)) for (const p of l) p[2] += S.z; }
 const skins = {}, paints = new Map();
 let skinBase = 'assets/';
 // 'hi' and 'lo' are each a mesh, or a group of meshes when the model has several materials.
 export function loadSkins(base = 'assets/') { skinBase = base; const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // a model that fails to load leaves its aircraft code-built
-  return Promise.allSettled(Object.keys(SKIN).map(key => loader.loadAsync(`${base}${key}.glb`).then(f => { const k = {}; f.scene.traverse(o => { if (o.name === 'hi' || o.name === 'lo') k[o.name] = o; }); if (k.hi && k.lo) skins[key] = k; })));
+  return Promise.allSettled(Object.keys(SKIN).map(key => loader.loadAsync(`${base}${key}.glb`).then(f => { const k = {}; f.scene.traverse(o => { if (o.name === 'hi' || o.name === 'lo') k[o.name] = o; }); if (k.hi && k.lo) skins[key] = k; })).concat(loader.loadAsync(base + 'gear.glb').then(f => { f.scene.updateMatrixWorld(true); f.scene.traverse(o => { if (/_(hi|lo)$/.test(o.name)) LEGS[o.name] = o; }); })));
 }
 function paint(key, team, scheme, src) { // one material per look: the model's own paint, tinted for the other side or for a scheme bought in the hangar
   const one = skins[key].hi.isMesh, id = `${key}/${team}/${scheme}/${one ? '' : src.uuid}`; if (paints.has(id)) return paints.get(id);                // a model of several materials keeps them all: its schemes are tints, there is no single skin to swap
@@ -308,9 +310,17 @@ function paint(key, team, scheme, src) { // one material per look: the model's o
 export const detail = { lite: false };   // Performance mode: your own aircraft uses the shape the others have (33,000 triangles in place of 166,000), from the next flight on
 const petalAt = new THREE.Matrix4(), petalTilt = new THREE.Matrix4();
 const clad = (P, m, scheme) => m.traverse(o => { if (o.isMesh && !o.userData.mark) o.material = paint(P.key, P.team, scheme, o.userData.src ||= o.material); });
+// Landing gear, cut from a real model (tools/gear.mjs): one leg per wheel of the flight model, standing where that wheel stands. Your own aircraft's legs fold one by one; everyone else's are one piece.
+const LEGS = {}, legMat = {};
+function undercarriage(P) { const S = SKIN[P.key], fine = P.own && !detail.lite ? '_hi' : '_lo'; if (!S.legs || !LEGS['nose' + fine]) return; let G = new THREE.Group();
+  for (const w of SPECS[P.key].wheels) { const nose = w.x === 0, [size, more] = S.legs[nose ? 'nose' : 'main'], leg = new THREE.Group(), src = LEGS[(nose ? 'nose' : w.x > 0 ? 'right' : 'left') + fine];
+    src.traverse(o => { if (!o.isMesh) return; const geo = o.geometry.clone(), A = geo.attributes.position, out = new Float32Array(A.count * 3), top = nose ? 0.52 : 0.74; for (let i = 0; i < A.count; i++) { vA.fromBufferAttribute(A, i).applyMatrix4(o.matrixWorld); out[i * 3] = vA.x * size; out[i * 3 + 1] = vA.y * size + more * Math.min(1, Math.max(0, (vA.y - top) / 0.45)); out[i * 3 + 2] = vA.z * size; }
+      geo.setAttribute('position', new THREE.BufferAttribute(out, 3)); leg.add(mesh(geo, legMat[o.material.name] ||= air(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: o.material.metalness, roughness: o.material.roughness })))); });
+    const hinge = (nose ? 1.0 : 1.35) * size + more; for (const m of leg.children) m.geometry.translate(0, -hinge, 0); leg.position.set(w.x, w.y + hinge, w.z); leg.userData = { y: w.y + hinge, x: w.x, way: nose ? 1 : -1 }; G.add(leg); }
+  if (P.own) P.legs = G.children; else G = weld(G); P.gear.clear(); P.gear.add(...G.children); P.gear.traverse(o => { o.layers.mask = P.skin.layers.mask; }); if (P.legs) P.legs = [...P.gear.children]; }
 function applySkin(g) { const P = g.userData, S = SKIN[P.key], K = skins[P.key]; if (!S || !K || P.skin) return;
-  P.hi = P.own && !detail.lite; const m = (P.hi ? K.hi : K.lo).clone(), rack = []; clad(P, m, P.scheme); m.position.y += S.y; m.traverse(o => { o.castShadow = o.receiveShadow = !!o.isMesh; o.layers.mask = g.layers.mask; }); g.add(m);
-  P.skin = m; letter(g); m.visible = !P.inPit; P.frame.visible = !!P.inPit; if (P.spinner) P.spinner.visible = false; if (P.hub && S.prop) P.hub.position.z = S.prop;
+  P.hi = P.own && !detail.lite; const m = (P.hi ? K.hi : K.lo).clone(), rack = []; clad(P, m, P.scheme); m.position.y += S.y; m.position.z = S.z || 0; m.traverse(o => { o.castShadow = o.receiveShadow = !!o.isMesh; o.layers.mask = g.layers.mask; }); g.add(m);
+  P.skin = m; undercarriage(P); letter(g); m.visible = !P.inPit; P.frame.visible = !!P.inPit; if (P.spinner) P.spinner.visible = false; if (P.hub && S.prop) P.hub.position.z = S.prop;
   P.burners.forEach((b, i) => { const [x, y, z, r] = S.nozzles[i]; b.position.x = x; b.position.y = y; b.userData.z = z + r * 0.93; b.userData.len = r * 13; b.userData.wide = r * 3.6; const gl = P.glows[i];
     const N = 14, len = r * 0.9, ring = new THREE.InstancedMesh(new THREE.BoxGeometry(0.025, Math.PI * 2 * r / N * 1.12, len).translate(0, 0, len / 2), P.pipes[1].material, N); ring.position.set(x, y, z); ring.userData.r = r; (P.petals ||= []).push(ring); lay(ring, 0); ring.layers.mask = g.layers.mask; g.add(ring); (P.fine ||= []).push(ring);                // a variable nozzle on the end of the model's pipe: petals hinged at the front that close for dry thrust and open for reheat
     g.add(gl); gl.position.set(x, y, z + (S.bore ?? 0.02)); gl.scale.setScalar(r * (S.throat ?? 0.8)); gl.layers.mask = g.layers.mask; });   // the flame and the view up the pipe move to the model's own nozzles
@@ -414,7 +424,8 @@ export function buildParked(key, ac) {
 // Called every frame: moving parts follow the aircraft's state.
 export function animateAircraft(g, ac, dt, far = false) { // far: too distant for nozzle petals and pylons to show
   const p = g.userData; if (p.fine && p.far !== far) { p.far = far; for (const f of p.fine) f.visible = !far; }
-  p.gear.visible = ac.gear > 0.02; p.gear.scale.y = Math.max(0.05, ac.gear);
+  p.gear.visible = ac.gear > 0.02; p.gear.position.y = ac.spec.stop / 2.1 * (ac.wow || 0);   // the struts give under the weight, so that the tyres stand on the ground and not in it
+  if (p.legs) for (const l of p.legs) { const up = 1 - ac.gear, u = l.userData; l.rotation.x = u.way * up * 1.65; l.position.y = u.y + up * 0.35; } else p.gear.scale.y = Math.max(0.05, ac.gear);
   const vap = ac.alive ? Math.min(0.55, Math.max(0, (ac.g - 4.5) / 4) * Math.min(1, Math.max(0, 1.7 - ac.pos.y / 2500)) + (Math.abs(ac.mach - 0.97) < 0.035 && ac.pos.y < 3000 ? 0.4 : 0)) : 0; for (const v of p.vapor) v.material.opacity += (vap - v.material.opacity) * Math.min(1, dt * 6);
   const ab = ac.alive ? ac.ab : 0, thr = ac.alive ? ac.thr : 0, open = 0.88 - 0.12 * thr + 0.2 * ab;
   p.kick = Math.max(0, (p.kick || 0) - dt * 3.5); if (ab > 0.04 && !(p.abWas > 0.04)) p.kick = 1; p.abWas = ab;                 // the reheat lights with a thump: a flash that dies away in a third of a second

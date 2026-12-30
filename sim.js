@@ -73,12 +73,12 @@ function design(o) {
 const JET_LIGHT = { name: 'F-71 Peregrine', role: 'Light fighter', era: 'jet', model: 'peregrine', empty: 8900, fuelMax: 3100, payload: 650, S: 28, b: 9.8, L: 15, e: 0.8, cd0: 0.0195,
   wing: { a: 3.45, a0: 0.56, sharp: 13, aL0: -0.005, inc: 0, y: 0, z: 0.15, sweep: 0.5, dih: 0.03, tauAil: 0.3, ailMax: 0.37 }, strake: { area: 6, a: 1.5, a0: 0.62, sharp: 10, z: -3.2 },
   tail: { area: 6.3, span: 5.6, a: 3.0, a0: 0.6, sharp: 10, y: 0, z: 4.7, tau: 1, max: 0.44, rate: 1.05, eps: 0.42, taileron: 0.25 }, fin: { area: 5.2, a: 2.7, a0: 0.45, sharp: 13, y: 1.5, z: 4.3, tau: 0.5, max: 0.52 },
-  tAb: 128e3, gMax: 9, aLimit: 0.42, pMax: 4.7, tauRoll: 0.14, wn: 5.5, gear: { nose: [-1.9, -4.4], main: [1.2, -1.85, 0.7] }, gearLimit: 5.8, sinkLimit: 5, fus: [1.6, 1.3], radius: 7, hp: 100,
+  tAb: 128e3, gMax: 9, aLimit: 0.42, pMax: 4.7, tauRoll: 0.14, wn: 5.5, gear: { nose: [-1.9, -3.26], main: [1.2, -1.85, 0.7] }, gearLimit: 5.8, sinkLimit: 5, fus: [1.6, 1.3], radius: 7, hp: 100,
   gun: { rate: 60, speed: 1030, dmg: 7, ammo: 510, spread: 0.004, ports: [[0.9, 0.3, -3]] }, stores: { aam: 4, rocket: 14, bomb: 2 }, flares: 30 };
 const JET_HEAVY = { name: 'F-77 Condor', role: 'Heavy fighter', era: 'jet', model: 'condor', empty: 14300, fuelMax: 6100, payload: 900, S: 54, b: 13.2, L: 19.3, e: 0.8, cd0: 0.0205,
   wing: { a: 3.35, a0: 0.6, sharp: 12, aL0: -0.005, inc: 0, y: 0, z: 0.25, sweep: 0.7, dih: 0.02, tauAil: 0.28, ailMax: 0.37 }, strake: { area: 11, a: 1.5, a0: 0.64, sharp: 10, z: -4.2 },
   tail: { area: 11, span: 8.6, a: 3.0, a0: 0.6, sharp: 10, y: 0, z: 6.0, tau: 1, max: 0.44, rate: 1.05, eps: 0.42, taileron: 0.25 }, fin: { area: 10, a: 2.6, a0: 0.45, sharp: 13, y: 1.7, z: 5.0, tau: 0.5, max: 0.52 },
-  tAb: 250e3, gMax: 8.5, aLimit: 0.44, pMax: 3.7, tauRoll: 0.18, wn: 4.6, gear: { nose: [-2.35, -6.2], main: [1.6, -2.3, 0.8] }, gearLimit: 5.8, sinkLimit: 5, fus: [1.9, 3.2], radius: 9.5, hp: 140,
+  tAb: 250e3, gMax: 8.5, aLimit: 0.44, pMax: 3.7, tauRoll: 0.18, wn: 4.6, gear: { nose: [-2.35, -4.9], main: [1.6, -2.3, 0.8] }, gearLimit: 5.8, sinkLimit: 5, fus: [1.9, 3.2], radius: 9.5, hp: 140,
   gun: { rate: 28, speed: 880, dmg: 15, ammo: 300, spread: 0.004, ports: [[1.3, 0.5, -4]] }, stores: { aam: 6, rocket: 28, bomb: 4 }, flares: 48 };
 const PROP_LIGHT = { name: 'P-9 Swift', role: 'Turn fighter', era: 'prop', model: 'swift', empty: 2350, fuelMax: 300, payload: 460, S: 22.5, b: 11.2, L: 9.4, e: 0.85, cd0: 0.0215,
   wing: { a: 4.45, a0: 0.45, sharp: 15, tip: 1.14, aL0: -0.035, inc: 0.03, y: -0.45, z: -0.17, dih: 0.09, tauAil: 0.3, ailMax: 0.31 },
