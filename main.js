@@ -2,7 +2,7 @@
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
 import { createStage, loadRelief } from './gfx.js';
-import { createWorld, buildGroundUnit, burnOut, loadGround, loadWalls } from './world.js';
+import { createWorld, buildGroundUnit, burnOut, loadGround, loadStock, loadTrees } from './world.js';
 import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail } from './models.js';
 import { portrait, loadPilot, look, cast, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
@@ -12,6 +12,7 @@ import { Battle } from './battle.js';
 import { SPECS, Aircraft, steer, aimAt, flyBank, clamp, KT, FT } from './sim.js';
 import { EVENTS, SANDBOX, STORY, NAMES, startMission, updateMission, medalFor, spawnPoint } from './missions.js';
 import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
+import { STANDS } from './town.js';
 import { joinRoom } from './net.js';
 
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator';
@@ -34,7 +35,7 @@ const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls'
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], parked = [], groundMeshes = new Map(), gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
 if (new URLSearchParams(location.search).get('relief') !== '0') loadRelief().catch(e => console.warn('relief not loaded, flying over the plain formula:', e));
-loadWalls('assets/walls.webp'); loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
+loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); pictures.then(() => { window.__stock = true; }); }).catch(e => console.warn('the town did not load:', e)); loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }).catch(e => console.warn('the trees did not load:', e)); loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
 const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; if (mode === 'fly' && !cine && capT <= 0) caption(who, text, 2.6); else hud.say(`${who}: ${text}`, color, 4); };
@@ -63,10 +64,12 @@ let pilotOK = false; const faces = new Map();   // pilotOK: the modelled pilot h
 function face(shot = 'bust', turn = shot === 'full' ? -0.5 : -0.3) { if (!pilotOK) return ''; const k = JSON.stringify([save.pilot, save.name, !!scene.environment, shot, Math.round(turn * 25)]);   // the pilot's picture, drawn again only for a new look, callsign or angle
   if (!faces.has(k)) { if (faces.size > 48) faces.clear(); try { faces.set(k, portrait(stage.renderer, scene.environment, save.pilot, save.name, shot, turn)); } catch { return ''; } } return faces.get(k); }
 loadPilot().then(ok => { pilotOK = ok; if (ok && mode === 'menu') { record(); if (ui.tab === 'hangar') drawMenu(); } });
-const LINE = [[150, 395, 4.71], [150, 441, 4.71], [150, 487, 4.71], [296, 20, 4.5], [296, 170, 4.9], [296, -130, 4.71]];   // the flight line at home: [east, south, heading] of each parked aircraft, in front of the shelters and the hangars
+const LINE = [...STANDS.filter(z => z !== 95).map(z => [200, z, 4.71]), ...[380, 464, 548].map(z => [178, z, 4.71])];   // the flight line at home: [east, south, heading] of each parked aircraft; the place at 95 is the player's own
 function addCraft(ac) { detail.lite = stage.lite; const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player, ac === player ? tag() : ac.remote && ac.name ? { name: ac.name } : null); objects.add(group); crafts.push({ ac, group }); }
-function flightLine() { objects.remove(...parked); parked.length = 0; LINE.forEach(([x, z, h], i) => { const key = (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin'])[i % 2], ac = new Aircraft(SPECS[key], 0).park(HOME.x + x, HOME.elev, HOME.z + z, h), g = buildParked(key, ac);   // shortcut: scenery only, cannot be hit or flown; make them battle ground units when a mission needs to strafe a flight line
-  g.position.copy(ac.pos); g.quaternion.copy(ac.quat); objects.add(g); parked.push(g); }); }
+const own = new Map(), ownMat = m => { let c = own.get(m); if (!c) { c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; own.set(m, c); } return c; };   // a material shared by single and instanced meshes is looked up again at every switch
+function flightLine() { objects.remove(...parked); parked.length = 0; const m = new THREE.Matrix4(), size = new THREE.Vector3(1, 1, 1); (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin']).forEach((key, n) => {   // shortcut: scenery only, cannot be hit or flown; make them battle ground units when a mission needs to strafe a flight line
+  const at = LINE.filter((_, i) => i % 2 === n).map(([x, z, h]) => new Aircraft(SPECS[key], 0).park(HOME.x + x, HOME.elev, HOME.z + z, h)), g = buildParked(key, at[0]);
+  for (const o of g.children.slice()) if (o.isMesh) { const many = new THREE.InstancedMesh(o.geometry, ownMat(o.material), at.length); at.forEach((ac, i) => many.setMatrixAt(i, m.compose(ac.pos, ac.quat, size))); many.castShadow = many.receiveShadow = true; objects.add(many); parked.push(many); } }); }
 function populate() {
   objects.clear(); crafts.length = 0; groundMeshes.clear(); gateMeshes.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac);
@@ -87,9 +90,10 @@ function attract() { // behind the menu: two fighters of the same era flying a g
     for (const a of [lead, duel]) a.stores.aam = a.stores.rocket = a.stores.bomb = 0; }                       // guns only: the fight stays close and lasts
   player = lead; stage.setTime(fixed() ? level().time : ui.time, land(), sky()); world.climate(land()); populate();
 }
+const irisOpen = () => { const ir = $('iris'); ir.classList.remove('opening'); void ir.offsetWidth; ir.classList.add('opening'); };   // the view opens through a growing circle
 function fly(o = {}) {
   sceneKey = '';
-  { const ir = $('iris'); ir.classList.remove('opening'); void ir.offsetWidth; ir.classList.add('opening'); }   // the view opens through a growing circle
+  irisOpen(); start = null;
   const first = !save.walked && !TEST_SKIP && ui.tab !== 'online'; if (first) { ui.tab = 'campaign'; ui.event = 0; ui.level = 0; }   // nobody flies before the walk-round: the very first flight is flight school, and it starts on foot
   const def = level(); gen++;
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
@@ -103,10 +107,13 @@ function fly(o = {}) {
 }
 // Story: a chapter opens on a slow turn round the aircraft with the world held still, the tale read over it between two black bars. Any key, click or tap begins.
 let cine = null, lines = [], lineT = 0, photo = null; const TEST_SKIP = TEST && !params.has('cine');
-function opening(def) { cine = { t: 0 }; $('hud').hidden = true; $('top').hidden = true; showPad(); const S = def.story, n = STORY.indexOf(def) + 1;
+function opening(def) { cine = { t: 0 }; toStand(); $('hud').hidden = true; $('top').hidden = true; showPad(); const S = def.story, n = STORY.indexOf(def) + 1;
   $('cineText').innerHTML = `<span class="label">Chapter ${n}. ${esc(S.place)}</span><h2>${esc(def.title)}</h2>${S.intro.map((p, i) => `<p style="animation-delay:${0.5 + i * 1.1}s">${esc(tell(p))}</p>`).join('')}${def.id === 'n9' ? `<ol class="board" style="animation-delay:${0.5 + S.intro.length * 1.1}s">${[...NAMES.slice(0, 9), save.name || 'You'].map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}<button class="go" id="cineGo" style="animation-delay:${0.6 + S.intro.length * 1.1}s">Begin</button><small>or press any key</small>`;
   $('cine').hidden = false; $('cine').onclick = begin; $('cineGo').focus({ preventScroll: true }); }
-function begin() { if (!cine || cine.t < 0.4) return; cine = null; mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
+// A walk-round or a story opening at home happens on your place in the flight line, among the crew and their gear; the flight itself starts on the runway as the level says.
+let start = null; function toStand() { const p = player; if (!p.onGround || Math.abs(p.pos.x - HOME.x) > 90 || Math.abs(p.pos.z - HOME.z) > 1500) return; start = { pos: p.pos.clone(), quat: p.quat.clone() }; p.park(HOME.x + 200, HOME.elev, HOME.z + 95, 4.71); }
+function fromStand() { if (!start) return; player.pos.copy(start.pos); player.quat.copy(start.quat); start = null; irisOpen(); }
+function begin() { if (!cine || cine.t < 0.4) return; cine = null; fromStand(); mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
 addEventListener('keydown', e => { if (intro) { e.preventDefault(); if (intro.again && (e.code === 'Escape' || e.code === 'Space')) introEnd(); return; }
   if (cine?.walk) { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); walkNext(); } else if (e.code === 'Escape' && cine.walk.replay) walkEnd(); return; }
   if (cine && !e.repeat && !typing(e)) { e.preventDefault(); begin(); keys.delete(e.code); pressed.delete(e.code); tapped.delete(e.code); } });
@@ -122,7 +129,7 @@ const WALK = [ // cam: [yaw (0 = from behind, pi/2 = from the right), pitch, dis
   { cam: [2.6, 0.2, 1.25], at: [2.6, -3.4], say: 'That is all of her. Your wingman is already overhead, waiting on you. Climb aboard, {you}, and take her off the ground before breakfast.' }];
 let hale = null; const wq = new THREE.Quaternion(), wq2 = new THREE.Quaternion(), wv = new THREE.Vector3(), wv2 = new THREE.Vector3(), wAt = new THREE.Vector3();
 const device = () => { const pad = getPad(), s = scheme(); return pad ? (isStick(pad) ? 'stick' : 'gamepad') : { mouse: 'kbm', pointer: 'pad', touch: 'touch', keys: 'keys' }[s] || 'kbm'; };
-function walkround(replay) { cine = { t: 0, walk: { i: -1, t: 0, replay }, shot: { yaw: 2.3, pitch: 0.1, far: 1.7, at: wAt.copy(player.pos) } }; $('hud').hidden = true; $('top').hidden = true; $('cine').hidden = true; document.body.classList.add('walk'); showPad();
+function walkround(replay) { toStand(); cine = { t: 0, walk: { i: -1, t: 0, replay }, shot: { yaw: 2.3, pitch: 0.1, far: 1.7, at: wAt.copy(player.pos) } }; $('hud').hidden = true; $('top').hidden = true; $('cine').hidden = true; document.body.classList.add('walk'); showPad();
   loadPilot().then(ok => { if (ok && cine?.walk && !hale) hale = cast(scene, { helmet: 'black', trim: 'gold', art: 'twin', visor: 'smoke', suit: 'navy' }, 'HALE'); }); walkNext(true); }
 function walkNext(force) { const W = cine?.walk; if (!W) return; const S = WALK[W.i]; if (!force && (W.t < 1.6 || (S.go && W.t < 5) || (S.need && !W.met))) return;   // not before the line has been read, he has arrived, and the thing asked for is done
   if (++W.i >= WALK.length) return walkEnd(); W.t = 0; W.met = false; const N = WALK[W.i], say = !player.spec.jet && N.prop || N.say, how = N.how && (howTo()[device()].find(r => r[0] === N.how) || howTo().kbm.find(r => r[0] === N.how));

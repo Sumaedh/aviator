@@ -1,0 +1,92 @@
+// The stock: every building, vehicle and piece of street furniture, as real models (assets/stock.glb, packed by tools/stock.mjs; who made them is in assets/CREDITS.md).
+// All of them share one material and one stack of pictures, so a town is a handful of draw calls. Far away each building is its light copy, welded into one mesh per strip of town;
+// close by, the light copy folds away and the full model is drawn in its place from one BatchedMesh, together with the cars and the street furniture.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { air } from './gfx.js';
+
+const PICTURES = { value: null }, OWN = { value: new THREE.DataTexture(new Uint8Array(64 * 64 * 4), 64, 64) }, WASH = { value: new THREE.Color(1, 1, 1) };
+{ const t = new THREE.DataArrayTexture(new Uint8Array([200, 200, 200, 255]), 1, 1, 1); t.needsUpdate = true; PICTURES.value = t; OWN.value.needsUpdate = true; }
+export const wash = c => WASH.value.setRGB(...c);   // the climate's colour over every wall
+
+// aU: place in the picture. aK: which picture, what kind of surface (0 wall with panes, 1 takes the owner's paint, 2 cut out, 3 plain, 4 lamps), roughness, metal. aT: tint, and height above the ground (3 m = 1).
+const material = (far, capped) => air(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }), sh => { capped(sh); Object.assign(sh.uniforms, { uStock: PICTURES, uOwn: OWN, uWash: WASH });
+  sh.vertexShader = `attribute vec2 aU; attribute vec4 aK, aT; varying vec2 vU; flat varying vec4 vK, vOwn; varying vec4 vT;\n${far ? 'attribute float aId; uniform sampler2D uOwn;\n' : ''}` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+ vU = aU / 2048.0; vK = aK; vT = vec4(aT.rgb * aT.rgb, aT.a);
+ ${far ? 'vOwn = texelFetch(uOwn, ivec2(mod(aId, 64.0), floor(aId / 64.0)), 0); if (vOwn.a == 0.0) transformed = vec3(0.0, -9e3, 0.0);   // its full model stands here now' : `
+ { int s_ = textureSize(batchingColorTexture, 0).x, j_ = int(getIndirectIndex(gl_DrawID)); vOwn = texelFetch(batchingColorTexture, ivec2(j_ % s_, j_ / s_), 0); }`}`);
+  sh.fragmentShader = `uniform mediump sampler2DArray uStock; uniform vec3 uWash; varying vec2 vU; flat varying vec4 vK, vOwn; varying vec4 vT; float glass_ = 0.0, rough_; vec3 shine_ = vec3(0.0); vec2 dent_ = vec2(0.0);
+ float h1(float n) { return fract(sin(n) * 43758.5453); }\n` + sh.fragmentShader.replace('#include <color_fragment>', `
+ vec2 gx_ = dFdx(vU), gy_ = dFdy(vU); vec4 t_ = textureGrad(uStock, vec3(vU, vK.x), gx_, gy_); float kind_ = floor(vK.y + 0.5), seed_ = vOwn.a * 97.0, dark_ = clamp(1.4 - uSunCol.g * 1.1, 0.0, 1.0); rough_ = vK.z / 255.0;
+ ${far ? '' : 'if (kind_ == 2.0 && t_.a < 0.64) discard;'}
+ vec3 c_ = t_.rgb * vT.rgb;
+ if (kind_ == 1.0) c_ *= vOwn.rgb;
+ else if (kind_ == 0.0) { glass_ = 1.0 - smoothstep(0.69, 0.74, t_.a); rough_ = mix(0.6, 1.0, clamp(t_.a * 4.0 - 3.0, 0.0, 1.0));
+   float pane_ = floor(t_.a * 255.0 + 0.5) + dot(floor(vU), vec2(17.0, 53.0)) + seed_, far_ = clamp(max(length(gx_), length(gy_)) * 60.0, 0.0, 1.0), on_ = mix(step(0.74, h1(pane_)) * mix(0.25, 1.0, h1(pane_ + 7.7) * h1(pane_ + 1.9)), 0.15, far_), hue_ = h1(pane_ + 3.1);   // a quarter of the panes lit, most of them behind a curtain
+   shine_ = (hue_ > 0.88 ? vec3(0.6, 0.75, 1.0) : vec3(1.0, 0.68, 0.36)) * (0.25 + 1.6 * dot(t_.rgb, vec3(0.33))) * on_ * (0.5 + 0.8 * hue_) * glass_ * dark_ * 1.5; c_ = mix(c_ * mix(vec3(1.0), vOwn.rgb, 0.3), c_ * 0.7, glass_); }
+ else if (kind_ == 4.0) shine_ = t_.rgb * t_.rgb * vOwn.a * dark_ * 5.0;
+ float wear_ = 0.9 + 0.2 * texture2D(uNoise, vFogWorld.xz / 41.0 + vFogWorld.y / 67.0).r; if (kind_ != 1.0 || vK.w < 0.5) wear_ *= mix(0.78, 1.0, smoothstep(0.0, 0.4, vT.a));   // darker at the foot, where rain splashes
+ diffuseColor.rgb = c_ * uWash * wear_;
+ ${far ? '' : `if (kind_ < 4.0 && vViewPosition.z < 70.0 && vK.x > 2.5) { float e_ = 1.0 / 1024.0, k_ = 0.022 * (1.0 - vViewPosition.z / 70.0) * (1.0 - glass_); vec3 w_ = vec3(0.3, 0.6, 0.1);   // the picture's own light and dark, read as relief
+   vec2 g_ = vec2(dot(textureGrad(uStock, vec3(vU + vec2(e_, 0.0), vK.x), gx_, gy_).rgb - t_.rgb, w_), dot(textureGrad(uStock, vec3(vU + vec2(0.0, e_), vK.x), gx_, gy_).rgb - t_.rgb, w_)) / e_; dent_ = vec2(dot(g_, gx_), dot(g_, gy_)) * k_; }`}`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor *= mix(rough_, 0.07, glass_);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = max(vK.w / 255.0, glass_ * 0.3);')
+    .replace('#include <normal_fragment_maps>', far ? '#include <normal_fragment_maps>' : `if (dent_ != vec2(0.0)) { vec3 px_ = dFdx(-vViewPosition), py_ = dFdy(-vViewPosition), a_ = cross(py_, normal), b_ = cross(normal, px_); float d_ = dot(px_, a_); normal = normalize(abs(d_) * normal - sign(d_) * (dent_.x * a_ + dent_.y * b_)); }\n#include <normal_fragment_maps>`)
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += shine_;'); }, 'stock' + far);
+
+// Runs in a worker: fetches pictures, makes their smaller copies, and squeezes each into the graphics chip's own format (BC3: a quarter of the memory, and quicker to read). Without that format, half size and plain.
+function squeeze() { onmessage = async ({ data: { urls, n, bc } }) => { for (const [i, url] of urls) try {
+  const im = await createImageBitmap(await (await fetch(url)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: n, resizeHeight: n }), x = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); let d = x.getImageData(0, 0, n, n).data, s = n; const mips = [];
+  for (;;) { mips.push(bc ? pack(d, s) : new Uint8Array(d.buffer.slice(0))); if (s === 1) break; const h = s >> 1, o = new Uint8ClampedArray(h * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) for (let k = 0; k < 4; k++) { const p = (y * 2 * s + x * 2) * 4 + k; o[(y * h + x) * 4 + k] = (d[p] + d[p + 4] + d[p + s * 4] + d[p + s * 4 + 4] + 2) >> 2; } d = o; s = h; }
+  postMessage([i, mips], mips.map(m => m.buffer)); } catch (e) { postMessage([i, null, String(e)]); } };
+  function pack(d, s) { const w = Math.max(1, s >> 2), out = new Uint8Array(w * w * 16), px = new Uint8Array(64); let o = 0;
+    for (let by = 0; by < w; by++) for (let bx = 0; bx < w; bx++, o += 16) { let r0 = 255, g0 = 255, b0 = 255, a0 = 255, r1 = 0, g1 = 0, b1 = 0, a1 = 0, mr = 0, mg = 0, mb = 0;
+      for (let i = 0; i < 16; i++) { const p = (Math.min(s - 1, by * 4 + (i >> 2)) * s + Math.min(s - 1, bx * 4 + (i & 3))) * 4, r = d[p], g = d[p + 1], b = d[p + 2], a = d[p + 3], q = i * 4; px[q] = r; px[q + 1] = g; px[q + 2] = b; px[q + 3] = a; mr += r; mg += g; mb += b; if (r < r0) r0 = r; if (r > r1) r1 = r; if (g < g0) g0 = g; if (g > g1) g1 = g; if (b < b0) b0 = b; if (b > b1) b1 = b; if (a < a0) a0 = a; if (a > a1) a1 = a; }
+      // the box's diagonal that runs the way the colours do, drawn in a sixteenth at each end
+      mr /= 16; mg /= 16; mb /= 16; let cr = 0, cb = 0; for (let q = 0; q < 64; q += 4) { const g = px[q + 1] - mg; cr += (px[q] - mr) * g; cb += (px[q + 2] - mb) * g; } const ir = (r1 - r0) >> 4, ig = (g1 - g0) >> 4, ib = (b1 - b0) >> 4; r0 += ir; r1 -= ir; g0 += ig; g1 -= ig; b0 += ib; b1 -= ib; if (cr < 0) { const t = r0; r0 = r1; r1 = t; } if (cb < 0) { const t = b0; b0 = b1; b1 = t; }
+      out[o] = a1; out[o + 1] = a0; if (a1 > a0) { let bits = 0, n = 0, at = o + 2; const f = 7 / (a1 - a0); for (let i = 0; i < 16; i++) { const l = Math.round((a1 - px[i * 4 + 3]) * f), c = l === 0 ? 0 : l === 7 ? 1 : l + 1; bits |= c << n; n += 3; if (i === 7 || i === 15) { out[at] = bits; out[at + 1] = bits >> 8; out[at + 2] = bits >> 16; at += 3; bits = n = 0; } } }
+      let c1 = (r1 >> 3) << 11 | (g1 >> 2) << 5 | b1 >> 3, c0 = (r0 >> 3) << 11 | (g0 >> 2) << 5 | b0 >> 3, sw = false; if (c1 < c0) { const t = c1; c1 = c0; c0 = t; sw = true; } out[o + 8] = c1; out[o + 9] = c1 >> 8; out[o + 10] = c0; out[o + 11] = c0 >> 8; if (c1 === c0) continue;
+      const hr = sw ? r0 : r1, hg = sw ? g0 : g1, hb = sw ? b0 : b1, vr = (sw ? r1 : r0) - hr, vg = (sw ? g1 : g0) - hg, vb = (sw ? b1 : b0) - hb, k = 3 / (vr * vr + vg * vg + vb * vb || 1); let bits = 0;
+      for (let i = 0; i < 16; i++) { const q = i * 4, l = Math.max(0, Math.min(3, Math.round(((px[q] - hr) * vr + (px[q + 1] - hg) * vg + (px[q + 2] - hb) * vb) * k))); bits |= (l === 0 ? 0 : l === 3 ? 1 : l + 1) << i * 2; } out[o + 12] = bits; out[o + 13] = bits >> 8; out[o + 14] = bits >> 16; out[o + 15] = bits >>> 24; }
+    return out; } }
+/** base/0.webp and on, as one texture array. */
+export function loadPictures(renderer, base, count) { const bc = renderer.extensions.has('WEBGL_compressed_texture_s3tc') && renderer.extensions.has('WEBGL_compressed_texture_s3tc_srgb'), n = bc ? 1024 : 512, src = URL.createObjectURL(new Blob([`(${squeeze})()`], { type: 'text/javascript' }));
+  const size = l => { const s = n >> l; return bc ? Math.max(1, s >> 2) ** 2 * 16 : s * s * 4; }, mips = Array.from({ length: Math.log2(n) + 1 }, (_, l) => ({ data: new Uint8Array(size(l) * count).fill(bc ? 0 : 160), width: n >> l, height: n >> l }));
+  const t = bc ? new THREE.CompressedArrayTexture(mips, n, n, count, THREE.RGBA_S3TC_DXT5_Format) : Object.assign(new THREE.DataArrayTexture(mips[0].data, n, n, count), { generateMipmaps: true });
+  Object.assign(t, { colorSpace: THREE.SRGBColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
+  const hands = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)), jobs = Array.from({ length: count }, (_, i) => [i, new URL(base + i + '.webp', document.baseURI).href]); let left = count;
+  return new Promise((done, fail) => { for (let h = 0; h < hands; h++) { const w = new Worker(src); w.onerror = e => fail(new Error('picture worker: ' + e.message)); w.onmessage = ({ data: [i, m, why] }) => { if (m) m.forEach((d, l) => { if (mips[l]) mips[l].data.set(d, i * size(l)); }); else console.warn('picture', base + i, why);
+      if (!--left) { t.needsUpdate = true; URL.revokeObjectURL(src); done(t); } if (--w.left === 0) w.terminate(); }; const mine = jobs.filter((_, i) => i % hands === h); w.left = mine.length; w.postMessage({ urls: mine, n, bc }); } }); }
+
+const SHAPES = new Map(); export const SIZE = {}, LAYER = {};
+/** Fetches shapes and pictures. Resolves once the shapes are here; the pictures follow. */
+export async function loadStock(renderer, base = 'assets/') { const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(base + 'stock.glb'), v = new THREE.Vector3(), info = g.scene.userData;
+  g.scene.updateMatrixWorld(true); g.scene.traverse(o => { if (!o.isMesh) return; const s = o.geometry, n = s.attributes.position.count, P = new Float32Array(n * 3), N = new Int8Array(n * 4), U = new Int16Array(n * 2), K = new Uint8Array(n * 4), T = new Uint8Array(n * 4), A = s.attributes, out = new THREE.BufferGeometry();
+    for (let i = 0; i < n; i++) { v.fromBufferAttribute(A.position, i).applyMatrix4(o.matrixWorld).toArray(P, i * 3); v.fromBufferAttribute(A.normal, i).multiplyScalar(127).toArray(N, i * 4); for (let k = 0; k < 2; k++) U[i * 2 + k] = A._uv.getComponent(i, k); for (let k = 0; k < 4; k++) { K[i * 4 + k] = A._stock.getComponent(i, k); T[i * 4 + k] = A._tint.getComponent(i, k); } }
+    out.setAttribute('position', new THREE.BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); out.setAttribute('aU', new THREE.BufferAttribute(U, 2)); out.setAttribute('aK', new THREE.BufferAttribute(K, 4)); out.setAttribute('aT', new THREE.BufferAttribute(T, 4, true)); out.setIndex(new THREE.BufferAttribute(new Uint32Array(s.index.array), 1)); SHAPES.set(o.name, out); });
+  Object.assign(SIZE, info.size); info.layers.forEach((k, i) => { LAYER[k] = i; }); return { pictures: loadPictures(renderer, base + 'stock/', info.layers.length).then(t => { PICTURES.value.dispose(); PICTURES.value = t; }).catch(e => console.warn('stock pictures:', e)) }; }
+
+const m4 = new THREE.Matrix4(), scl = new THREE.Matrix4(), v4 = new THREE.Vector4(), col = new THREE.Color();
+/** Everything that stands somewhere. place() while laying out, weld() once, tick() every frame. */
+export function createStock(capped) { const root = new THREE.Group(), strips = new Map(), near = [], live = [], MOVE = 64, POOL = 1100; root.name = 'stock'; let batch, ids, was = new THREE.Vector3(1e9, 0, 0), count = 0, hidden = [];
+  const strip = k => strips.get(k) || strips.set(k, { P: [], N: [], U: [], K: [], T: [], D: [], I: [], n: 0 }).get(k);
+  /** name, where, turned by ry; o: s size, sx stretch across the front, c paint, strip which far mesh it belongs to (none: only drawn close by), lit its lamps burn */
+  function place(name, x, y, z, ry = 0, o = {}) { const size = SIZE[name]; if (!size) throw new Error('no such model: ' + name); const s = o.s || 1, big = Math.max(...size) * s, it = { name, x, y, z, big, id: -1, m: new THREE.Matrix4().makeRotationY(ry).multiply(scl.makeScale(s * (o.sx || 1), s, s)).setPosition(x, y, z), c: new THREE.Vector4(1, 1, 1, o.lit ? 1 : 0.02 + 0.9 * Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453 % 1)) };
+    if (o.c != null) { col.set(o.c); it.c.x = col.r; it.c.y = col.g; it.c.z = col.b; } near.push(it); if (o.strip == null) return it;
+    it.id = count++; const S = strip(o.strip), g = SHAPES.get(name + '_lo'), n = g.attributes.position.count, p = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(it.m), A = g.attributes;
+    for (let i = 0; i < n; i++) { p.fromBufferAttribute(A.position, i).applyMatrix4(it.m); S.P.push(p.x, p.y, p.z); p.fromBufferAttribute(A.normal, i).applyMatrix3(nm).normalize(); S.N.push(p.x * 127, p.y * 127, p.z * 127, 0); S.D.push(it.id); } for (const [to, from] of [[S.U, A.aU], [S.K, A.aK], [S.T, A.aT]]) for (const q of from.array) to.push(q); for (const q of g.index.array) S.I.push(q + S.n); S.n += n; return it; }
+  /** A flat panel of the stock's material, for what no model covers: corners from outside counter-clockwise from the bottom left, w by h metres of picture. */
+  function panel(k, pts, uv, layer, tint, rough = 0.9) { const S = strip(k), a = new THREE.Vector3(...pts[0]), n = new THREE.Vector3(...pts[1]).sub(a).cross(new THREE.Vector3(...pts[2]).sub(a)).normalize(); col.set(tint); for (let i = 0; i < pts.length; i++) { S.P.push(...pts[i]); S.N.push(n.x * 127, n.y * 127, n.z * 127, 0); S.U.push(uv[i][0] * 2048, uv[i][1] * 2048); S.K.push(LAYER[layer] ?? 0, 3, rough * 255, 0); S.T.push(...[col.r, col.g, col.b].map(v => Math.sqrt(v) * 255), 255); S.D.push(4095); } for (let i = 2; i < pts.length; i++) S.I.push(S.n, S.n + i - 1, S.n + i); S.n += pts.length; }
+  function weld() { const far = material(true, capped), own = OWN.value.image.data; own.fill(255); for (const it of near) if (it.id >= 0) own.set([it.c.x * 255, it.c.y * 255, it.c.z * 255, 1 + it.c.w * 250], it.id * 4); OWN.value.needsUpdate = true; if (count > 4095) throw new Error('more buildings than the far mesh can number');
+    for (const [k, S] of strips) { const g = new THREE.BufferGeometry(), a = (n, d, s, u) => g.setAttribute(n, new THREE.BufferAttribute(d, s, u)); a('position', new Float32Array(S.P), 3); a('normal', new Int8Array(S.N), 4, true); a('aU', new Int16Array(S.U), 2); a('aK', new Uint8Array(S.K), 4); a('aT', new Uint8Array(S.T), 4, true); a('aId', new Float32Array(S.D), 1); g.setIndex(new THREE.BufferAttribute(new Uint32Array(S.I), 1)); const m = new THREE.Mesh(g, far); m.receiveShadow = true; m.name = 'far ' + k; m.userData.strip = k; root.add(m); } strips.clear();
+    const used = new Set(near.map(i => i.name).concat(live.map(i => i.name))), G = [...used].flatMap(n => [n + '_hi', n + '_lo']); let nv = 0, ni = 0; for (const n of G) { nv += SHAPES.get(n).attributes.position.count; ni += SHAPES.get(n).index.count; }
+    batch = new THREE.BatchedMesh(MOVE + POOL, nv, ni, material(false, capped)); batch.name = 'near'; batch.castShadow = batch.receiveShadow = true; batch.frustumCulled = false; ids = new Map(G.map(n => [n, batch.addGeometry(SHAPES.get(n))])); const first = ids.values().next().value; for (let i = 0; i < MOVE + POOL; i++) { batch.addInstance(first); batch.setVisibleAt(i, false); batch.setColorAt(i, v4.set(1, 1, 1, 1)); } root.add(batch); }
+  /** What moves: at most MOVE of them; set x, y, z, ry on what comes back, then call tick. */
+  const mover = (name, c, lit = true) => { const it = { name, x: 0, y: -900, z: 0, ry: 0, c: new THREE.Vector4(...col.set(c).toArray(), lit ? 1 : 0) }; live.push(it); return it; };
+  function tick(cam, reach = 1) { if (!batch) return; live.forEach((u, i) => { const d = (u.x - cam.x) ** 2 + (u.y - cam.y) ** 2 + (u.z - cam.z) ** 2, on = u.y > -500 && d < 1.7e6; batch.setVisibleAt(i, on); if (!on) return; batch.setGeometryIdAt(i, ids.get(u.name + (d < (70 * reach) ** 2 ? '_hi' : '_lo'))); batch.setMatrixAt(i, m4.makeRotationY(u.ry).setPosition(u.x, u.y, u.z)); batch.setColorAt(i, u.c); });
+    if (was.distanceToSquared(cam) < 400) return; was.copy(cam); const own = OWN.value.image.data, list = []; for (const id of hidden) own[id * 4 + 3] = near.byId[id]; hidden = [];
+    for (const it of near) { const d = Math.hypot(it.x - cam.x, it.y - cam.y, it.z - cam.z) - it.big / 2, full = d < it.big * 9 * reach + 12; if (full || (it.id < 0 && d < Math.min(1100, it.big * 170))) list.push([d / it.big, it, full]); }
+    if (list.length > POOL) list.sort((a, b) => a[0] - b[0]).length = POOL;
+    list.forEach(([, it, full], j) => { const i = MOVE + j; batch.setVisibleAt(i, true); batch.setGeometryIdAt(i, ids.get(it.name + (full ? '_hi' : '_lo'))); batch.setMatrixAt(i, it.m); batch.setColorAt(i, it.c); if (it.id >= 0) { own[it.id * 4 + 3] = 0; hidden.push(it.id); } });
+    for (let i = MOVE + list.length; i < MOVE + (tick.n || POOL); i++) batch.setVisibleAt(i, false); tick.n = list.length; OWN.value.needsUpdate = true; }
+  return { root, place, panel, mover, tick, weld() { weld(); near.byId = []; const own = OWN.value.image.data; for (const it of near) if (it.id >= 0) near.byId[it.id] = own[it.id * 4 + 3]; } }; }

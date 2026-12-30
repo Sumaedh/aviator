@@ -3,9 +3,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR, AIR_GLSL, air } from './gfx.js';
 import { buildCarrier } from './carrier.js';
-import { buildTown, buildStation, wallMaterial, inTown, planting } from './town.js';
+import { buildTown, buildStation } from './town.js';
+import { createStock, wash } from './stock.js';
 import { createGrass } from './grass.js';
-export { loadWalls } from './town.js';
+import { createTrees } from './trees.js';
+export { loadTrees } from './trees.js';
+export { loadStock } from './stock.js';
 import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, BRIDGE, FLATS, terrainHeight, RELIEF, dotPixels, DOTS_GLSL, sfbm } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
@@ -149,13 +152,13 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
             col *= 1.0 - 0.45 * smoothstep(12.0, 0.0, ax) * smoothstep(60.0, 320.0, end) * (1.0 - smoothstep(320.0, 700.0, end)) * sNoise(vWp.xz * vec2(0.9, 0.03)); // tyre rubber
             rough = 0.8; trees = 0.0; paved = 1.0;
           } else if (field) { trees = 0.0;
-            float hz = abs(fract((q.y + 430.0) / 150.0 + 0.5) - 0.5) * 150.0, sz = abs(fract((q.y - 395.0) / 46.0 + 0.5) - 0.5) * 46.0;
+            float hz = abs(fract((q.y + 430.0) / 150.0 + 0.5) - 0.5) * 150.0, sz = abs(fract((q.y - 380.0) / 84.0 + 0.5) - 0.5) * 84.0, st = abs(fract((q.y - 45.0) / 25.0 + 0.5) - 0.5) * 25.0; bool row = (q.y > 35.0 && q.y < 155.0) || (q.y > -115.0 && q.y < 5.0);
             col = mix(mown(col, photo) * (1.0 + 0.09 * sin(q.x * 0.35) * (1.0 - smoothstep(1.0, 6.0, px))), col, max(smoothstep(L + 60.0, L + 160.0, ay), max(smoothstep(-200.0, -260.0, q.x), smoothstep(605.0, 640.0, q.x))));   // mown grass, in strips
             if (slabs) {
               vec2 j = abs(fract(q / 7.5) - 0.5), id = floor(q / 7.5); float own = fract(sin(dot(id, vec2(12.99, 78.23))) * 43758.55), near_ = 1.0 - smoothstep(1.0, 5.0, px);                                                                                     // concrete, slab by slab
               col = vec3(0.225, 0.22, 0.208) * mix(vec3(1.0), photo, 0.6) * (0.9 + 0.2 * own * near_) * (0.86 + 0.28 * nMid) * (1.0 - 0.4 * near_ * smoothstep(0.483, 0.492, max(j.x, j.y)));
               col *= 1.0 - 0.22 * smoothstep(0.74, 0.95, sNoise(q / 6.0)) * near_;                                                    // oil and tyre marks
-              float mark = step(abs(q.x - 44.0), 0.3) + step(abs(ay - 560.0), 0.3) * step(58.0, q.x) * step(q.x, 262.0) + step(q.y, 245.0) * step(-505.0, q.y) * step(hz, 0.25) * step(108.0, q.x) * step(q.x, 306.0) + step(372.0, q.y) * step(q.y, 556.0) * step(sz, 0.25) * step(108.0, q.x) * step(q.x, 172.0) + step(abs(q.x - 125.0), 0.3) * step(ay, 650.0);
+              float mark = step(abs(q.x - 44.0), 0.3) + step(abs(ay - 560.0), 0.3) * step(58.0, q.x) * step(q.x, 262.0) + step(q.y, 245.0) * step(-505.0, q.y) * step(hz, 0.25) * step(108.0, q.x) * step(q.x, 306.0) + step(340.0, q.y) * step(q.y, 590.0) * step(sz, 0.25) * step(108.0, q.x) * step(q.x, 212.0) + (row ? step(st, 0.15) * step(168.0, q.x) * step(q.x, 208.0) + step(abs(q.x - 192.0), 0.15) * step(st, 1.6) + step(abs(q.x - 168.0), 0.2) : 0.0) + step(abs(q.x - 125.0), 0.3) * step(ay, 650.0);
               col = mix(col, vec3(0.6, 0.45, 0.05), min(mark, 1.0) * 0.85); paved = 1.0; }
             else if (lane < 0.0) { col = vec3(0.088, 0.087, 0.086) * photo; paved = 1.0; }
             if (paved > 0.5) rough = 0.85;
@@ -254,7 +257,6 @@ const capped = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <
 const M = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, ...o }), color === 0x202326 || o.emissive ? null : capped, 'capped');   // not the carrier's deck: its crew sweeps it
 const MATS = { concrete: M(0x8d8c86), steel: M(0x565b62, { metalness: 0.6, roughness: 0.5 }), dark: M(0x1c1e21), roof: M(0x3d4a52, { metalness: 0.5, roughness: 0.55 }), white: M(0xd8d8d2), red: M(0x9c2b20), olive: M(0x3a4028), sandc: M(0x8a7a58),
   glass: M(0x16323c, { metalness: 0.9, roughness: 0.1 }), navy: M(0x4a5058, { metalness: 0.4, roughness: 0.6 }), deck: M(0x202326, { roughness: 0.85 }), rust: M(0x5a3a28), lamp: M(0xfff0c0, { emissive: 0xffd890, emissiveIntensity: 3 }), fire: M(0x110a06, { emissive: 0xff5a10, emissiveIntensity: 3 }) };
-const TOWNMAT = wallMaterial(capped);
 const box = (w, h, d, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; return m; };
 const cyl = (r, h, mat, x = 0, y = 0, z = 0, seg = 16, r2 = r) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, h, seg), mat); m.position.set(x, y + h / 2, z); m.castShadow = m.receiveShadow = true; return m; };
 
@@ -269,36 +271,25 @@ Object.assign(MATS, { wall: M(0xffffff, { map: W1, emissiveMap: W2, emissive: 0x
 // A box whose painted tile covers `tile` metres on the walls, whatever the box's size.
 function tbox(w, h, d, mat, x = 0, y = 0, z = 0, tile = 12) { const m = box(w, h, d, mat, x, y, z), uv = m.geometry.attributes.uv; for (let i = 0; i < 24; i++) { const f = i >> 2, su = f < 2 ? d : w, sv = f === 2 || f === 3 ? d : h; uv.setXY(i, uv.getX(i) * su / tile, uv.getY(i) * sv / tile); } return m; }
 const at = (o, x, y, z, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; return o; };
-function tower() { const g = new THREE.Group(); g.add(cyl(4.2, 24, MATS.concrete, 0, 8, 0, 10, 3.4), cyl(6.2, 1, MATS.concrete, 0, 31.5, 0, 10, 7.4), cyl(6.4, 4.2, MATS.glass, 0, 32.5, 0, 10, 7.8), cyl(8.4, 0.7, MATS.roof, 0, 36.7, 0, 10), cyl(2.2, 1.6, MATS.steel, 0, 37.4, 0, 8), cyl(0.12, 9, MATS.steel, 1, 39, 0, 5), cyl(0.1, 6, MATS.steel, -1.2, 39, 0.8, 5), box(0.6, 0.6, 0.6, MATS.beacon, 0, 39, 0));
-  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; g.add(cyl(0.07, 1.2, MATS.steel, Math.cos(a) * 7.3, 32.5, Math.sin(a) * 7.3, 4)); }
-  const rail = new THREE.Mesh(new THREE.TorusGeometry(7.3, 0.07, 4, 20), MATS.steel); rail.rotation.x = Math.PI / 2; rail.position.y = 33.7; g.add(rail);
-  for (let y = 12; y < 30; y += 5) g.add(box(1.4, 1.8, 0.3, MATS.glass, 0, y, 3.75 - (y - 8) * 0.033)); return g; }
 function radome() { const g = new THREE.Group(); g.add(tbox(12, 5, 12, MATS.wall, 0, 0, 0, 9)); for (const [x, z] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) g.add(cyl(0.25, 14, MATS.steel, x, 5, z, 5)); for (let y = 8; y < 19; y += 4) g.add(box(8.4, 0.2, 0.2, MATS.steel, 0, y, -4), box(8.4, 0.2, 0.2, MATS.steel, 0, y, 4), box(0.2, 0.2, 8.4, MATS.steel, -4, y, 0), box(0.2, 0.2, 8.4, MATS.steel, 4, y, 0));
   g.add(box(11, 0.5, 11, MATS.steel, 0, 19)); const d = new THREE.Mesh(new THREE.IcosahedronGeometry(6.5, 1), M(0xe4e4de, { flatShading: true, roughness: 0.6 })); d.position.y = 24.5; d.castShadow = true; g.add(d, box(0.5, 0.5, 0.5, MATS.beacon, 0, 31, 0)); return g; }
-function tank() { const g = new THREE.Group(); g.add(cyl(8, 10, MATS.white, 0, 0, 0, 20), cyl(8.15, 0.5, MATS.red, 0, 7.5, 0, 20), cyl(8, 1.3, MATS.white, 0, 10, 0, 20, 2), box(0.9, 10.6, 0.2, MATS.steel, 0, 0, 8.2), box(1.2, 0.2, 2, MATS.steel, 0, 10.5, 7.4), cyl(0.3, 12, MATS.steel, 8.6, 0.6, 0, 6)); g.children[5].rotation.x = Math.PI / 2; return g; }
 function mast(h = 22) { const g = new THREE.Group(); g.add(cyl(0.28, h, MATS.steel, 0, 0, 0, 6, 0.14), box(4.4, 0.25, 0.4, MATS.steel, 0, h)); for (const x of [-1.6, -0.55, 0.55, 1.6]) g.add(box(0.8, 0.6, 0.3, MATS.flood, x, h - 0.75, -0.25)); return g; }
 const wheels = (g, w, zs, r = 0.5) => { for (const z of zs) for (const x of [-w / 2, w / 2]) { const t = cyl(r, 0.4, MATS.tyre, 0, 0, 0, 10); t.rotation.z = Math.PI / 2; t.position.set(x, r, z); g.add(t); } return g; };
-function bowser() { const g = new THREE.Group(), t = cyl(1.25, 7, MATS.white, 0, 0, 0, 12); t.rotation.x = Math.PI / 2; t.position.set(0, 2.2, 1.2); g.add(t, box(2.5, 0.5, 9.6, MATS.dark, 0, 0.7), box(2.5, 2.1, 2.2, MATS.yellow, 0, 1.2, -3.7), box(2.3, 0.9, 0.2, MATS.glass, 0, 2.2, -4.82), box(2.52, 0.4, 7, MATS.red, 0, 2, 1.2)); return wheels(g, 2.4, [-3.6, 1.6, 3.2]); }
-function tug() { const g = new THREE.Group(); g.add(box(1.9, 0.8, 3.4, MATS.yellow, 0, 0.45), box(1.7, 0.9, 1.2, MATS.yellow, 0, 1.25, 0.6), box(1.5, 0.5, 0.1, MATS.glass, 0, 1.6, -0.02), box(0.15, 0.15, 3.2, MATS.steel, 0, 0.5, -3.2)); return wheels(g, 1.9, [-1.1, 1.1], 0.42); }
-function jeep(m = MATS.olive) { const g = new THREE.Group(); g.add(box(1.9, 0.8, 4.2, m, 0, 0.55), box(1.8, 0.85, 2.1, m, 0, 1.35, 0.5), box(1.7, 0.6, 0.1, MATS.glass, 0, 1.5, -0.58)); return wheels(g, 1.9, [-1.3, 1.3], 0.45); }
-function crates(n = 5) { const g = new THREE.Group(), C = [MATS.rust, MATS.navy, MATS.olive, MATS.red, MATS.sandc]; for (let i = 0; i < n; i++) g.add(tbox(2.5, 2.6, 6.1, C[i % 5], (i % 3) * 2.8, i >= 3 ? 2.6 : 0, (i % 2) * 0.4, 3)); return g; }
 function windsock() { const g = new THREE.Group(), s = cyl(0.45, 3.2, MATS.orange, 0, 0, 0, 8, 0.2); s.rotation.z = Math.PI / 2 + 0.25; s.position.set(1.7, 6.6, 0); g.add(cyl(0.08, 7, MATS.steel, 0, 0, 0, 5), s); return g; }
 // Every mesh that shares a material becomes one mesh: a base is a few hundred boxes, and a slow graphics chip pays per mesh, not per triangle.
 function fuse(g, skip = []) { g.updateMatrixWorld(true); const by = new Map(); g.traverse(o => { if (!o.isMesh || skip.some(s => s === o || s === o.parent)) return; const k = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); k.applyMatrix4(o.matrixWorld); for (const n of Object.keys(k.attributes)) if (!['position', 'normal', 'uv'].includes(n)) k.deleteAttribute(n); (by.get(o.material) || by.set(o.material, []).get(o.material)).push(k); });
   const out = new THREE.Group(); for (const [m, list] of by) { const mesh = new THREE.Mesh(mergeGeometries(list), m); mesh.castShadow = mesh.receiveShadow = true; out.add(mesh); } return out; }
 function buildBase(B) {
   const g = new THREE.Group(), put = (o, x, z, ry = 0) => { const w = new THREE.Group(); w.add(o); g.add(at(w, x, 0, z, ry)); };
-  put(tower(), 215, 250); put(radome(), 395, 655);
-  for (let i = 0; i < 6; i++) put(tank(), 350 + (i % 3) * 22, -600 - (i / 3 | 0) * 22); g.add(box(74, 1.2, 0.6, MATS.concrete, 372, 0, -586), box(74, 1.2, 0.6, MATS.concrete, 372, 0, -636), box(0.6, 1.2, 50, MATS.concrete, 335, 0, -611), box(0.6, 1.2, 50, MATS.concrete, 409, 0, -611));
+  put(radome(), 395, 655);
+  g.add(box(74, 1.2, 0.6, MATS.concrete, 372, 0, -586), box(74, 1.2, 0.6, MATS.concrete, 372, 0, -636), box(0.6, 1.2, 50, MATS.concrete, 335, 0, -611), box(0.6, 1.2, 50, MATS.concrete, 409, 0, -611));
   for (let z = -650; z <= 650; z += 130) put(mast(), 262, z, Math.PI / 2);                                 // floodlights over the flight line
-  put(bowser(), 150, 330, 0.3); put(bowser(), 300, -150, 1.6); put(tug(), 128, 372, -0.4); put(tug(), 240, 60, 2); put(jeep(), 196, 268, 1.2); put(jeep(MATS.sandc), 206, 274, 1.3); put(jeep(), 330, 300, 0); put(jeep(), 140, -200, 0.2);
-  put(crates(6), 300, 480, 0.2); put(crates(5), 310, 505, 1.4); put(crates(4), 250, -480, 0.5); put(windsock(), 46, 560); put(windsock(), 46, -560);
-  for (const z of [372, 418, 464, 510, 556]) g.add(box(0.5, 3.2, 18, MATS.sheetG, 150, 0, z));                                  // blast fences in front of the shelters would block them: these stand between the spots, end on to the runway
+  put(windsock(), 46, 560); put(windsock(), 46, -560);
   for (const z of [640, 380, 0, -380, -640]) for (const x of [52, 110]) g.add(box(1.6, 0.9, 0.25, MATS.yellow, x, 0.3, z));       // taxiway signs
   const lights = [], lamp = new THREE.SphereGeometry(0.22, 6, 4); // runway edge lights
   for (let z = -B.halfLen; z <= B.halfLen; z += 60) for (const x of [-29, 29]) lights.push(lamp.clone().translate(x, 0.5, z));
   g.add(new THREE.Mesh(mergeGeometries(lights), MATS.lamp));
-  const out = fuse(g); out.add(buildStation(TOWNMAT)); out.position.set(B.x, B.elev, B.z); return out;
+  const out = fuse(g); out.position.set(B.x, B.elev, B.z); return out;
 }
 // One mesh group per ground unit kind; destroyed units swap to a burnt shell.
 export function buildGroundUnit(kind, team) {
@@ -339,80 +330,6 @@ function lighthouse() { const g = new THREE.Group(); // on the bridge headland
   lh.add(cyl(4.2, 36, MATS.white, 0, 0, 0, 14, 2.6), cyl(4.3, 5, MATS.red, 0, 12, 0, 14, 3.9), cyl(3.4, 4, MATS.glass, 0, 36, 0, 10), cyl(3.8, 1.6, MATS.red, 0, 40, 0, 10, 0.3), box(9, 6, 12, MATS.white, 9, 0, 0), lamp); g.add(lh);
   return g;
 }
-// Trees near the camera: placed by the same forest pattern the terrain shader paints, a few map cells per frame.
-function createTrees(scene) {
-  const CELL = 160, R = 9, STEP = 15, MAX = 24000, parts = [], green = new THREE.Color(), tint = (geo, a, b) => { const p = geo.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) green.set(a).lerp(new THREE.Color(b), p.getY(i) / 11).toArray(c, i * 3); geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); return geo.index ? geo.toNonIndexed() : geo; };
-  const rr = n => { const h = Math.sin(n * 91.7) * 43758.5453; return h - Math.floor(h); };
-  // every vertex's normal leans out from the middle of the crown, so a tree shades as one soft mass instead of a stack of facets
-  const crown = (geo, cy) => { const p = geo.attributes.position, nrm = geo.attributes.normal, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.set(p.getX(i), (p.getY(i) - cy) * 0.6 + 1.5, p.getZ(i)).normalize(); nrm.setXYZ(i, v.x, v.y, v.z); } return geo; };
-  // a spruce: six ragged tiers that droop at the edge and get lighter toward the tips
-  const fir = [tint(new THREE.CylinderGeometry(0.16, 0.34, 4, 5).translate(0, 2, 0), 0x2a1e14, 0x2a1e14)];
-  for (let t = 0; t < 6; t++) { const r = 3.3 - t * 0.5, y = 2.2 + t * 1.85, g = new THREE.ConeGeometry(r, 3.4 - t * 0.2, 9, 1, true), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) { const k = 0.72 + 0.55 * rr(t * 31 + Math.round(Math.atan2(p.getZ(i), p.getX(i)) * 10)); p.setXYZ(i, p.getX(i) * k, p.getY(i) - 0.5 * k, p.getZ(i) * k); }
-    fir.push(crown(tint(g.rotateY(t * 0.7).translate(0, y, 0), 0x071407, 0x1f4424), 6)); }
-  // a broadleaf: a short trunk under a clump of lumpy balls
-  const oak = [tint(new THREE.CylinderGeometry(0.22, 0.42, 4.5, 5).translate(0, 2.25, 0), 0x2e2218, 0x2e2218)];
-  for (const [x, y, z, r] of [[0, 7.2, 0, 3.4], [2.1, 6.2, 0.6, 2.5], [-1.8, 6.5, 1.3, 2.6], [0.4, 6.0, -2.2, 2.4], [-0.9, 8.8, -0.5, 2.3], [1.2, 8.4, 1.2, 2.0]]) { const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const k = 0.82 + 0.3 * rr(Math.round(p.getX(i) * 7) + Math.round(p.getY(i) * 13) * 3 + Math.round(p.getZ(i) * 5) * 7 + r * 100); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k); }
-    oak.push(crown(tint(g.translate(x, y, z), 0x0a1a07, 0x2b4517), 7)); }
-  // a palm: a leaning trunk and a crown of fronds, each folded along its rib and hanging at the tip
-  const frond = (n, seg, wide) => Array.from({ length: n }, (_, f) => { const g = new THREE.PlaneGeometry(2, 1, 2, seg), p = g.attributes.position, up = 0.55 + 0.5 * rr(f * 17 + n), L = 4.3 + 1.2 * rr(f * 5 + 3);
-    for (let i = 0; i < p.count; i++) { const t = p.getY(i) + 0.5, s = p.getX(i) * wide * Math.sin(Math.min(1, t * 1.15 + 0.12) * Math.PI * 0.92); p.setXYZ(i, s, 9.1 + up * 2.2 * t - 3.6 * t * t - Math.abs(s) * 0.55, t * L); }
-    return crown(tint(g.rotateY(f / n * 6.283 + 0.4 * rr(f)).translate(1.5, 0, 0), 0x1a3a0c, 0x3f6a1c), 7); });
-  const bole = (r, seg) => { const g = new THREE.CylinderGeometry(0.17, 0.3, 9.4, r, seg, true).translate(0, 4.7, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + (p.getY(i) / 9.4) ** 2 * 1.5); return tint(g, 0x4a3a28, 0x6a5840); };
-  const palm = [bole(6, 4), ...frond(11, 5, 0.62)], palm2 = [bole(3, 1), ...frond(6, 2, 0.85)];
-  const mat = (leaf, close) => air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: leaf === 2 ? THREE.DoubleSide : THREE.FrontSide }), sh => { sh.uniforms.uClimate = CLIMATE; sh.uniforms.uTropic = TROPIC;
-    if (close) sh.fragmentShader = 'varying vec4 vTree;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
- float leaves = 0.5; if (vTree.w > 0.5) { vec4 L = texture(uVol, vTree.xyz * ${leaf ? '0.17' : '0.21'}), K = texture(uVol, vTree.zxy * 0.47 + 0.3); leaves = L.g * 0.45 + K.b * 0.55;                  // close by, a crown is made of leaves: light and dark sprays, holes in its rim where the sky shows
-  float face = abs(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))).z), much = smoothstep(420.0, 120.0, vViewPosition.z); if (leaves < (0.62 - face * 1.1) * much + 0.16) discard; diffuseColor.rgb *= mix(1.0, 0.25 + 1.5 * leaves, 0.4 + 0.6 * much); }`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
- ${close ? 'normal = normalize(normal + (leaves - 0.5) * 0.9 * vec3(0.3, 1.0, 0.3));' : ''}
- if (uCap.w > 0.0 && uCap.b > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, uCap.rgb, uCap.w * 0.9 * ${close ? 'smoothstep(0.3, 0.6, leaves) *' : '0.8 *'} smoothstep(0.3, 0.8, inverseTransformDirection(normal, viewMatrix).y));   // snow on the boughs`);
-    sh.vertexShader = 'uniform float uTime, uTropic; uniform vec4 uClimate; varying vec4 vTree;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
- vTree = vec4(position + instanceMatrix[3].xyz * 0.37, step(vColor.r, vColor.g));
- transformed *= 1.0 - smoothstep(${(CELL * R * 0.7).toFixed(1)}, ${(CELL * R * 0.98).toFixed(1)}, distance(instanceMatrix[3].xyz, cameraPosition)); // shrink into the distance instead of popping
- float own = fract(sin(dot(instanceMatrix[3].xz, vec2(39.35, 11.13))) * 24634.63);
- ${leaf === 1 ? `if (vColor.g > vColor.r) { float lum = dot(vColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.042;                                                                 // the crown, not the trunk: leaves take the colour of the season, each tree its own
-  vColor.rgb = mix(vColor.rgb, lum * (own < 0.22 ? vec3(0.34, 0.045, 0.012) : own < 0.62 ? vec3(0.44, 0.15, 0.014) : own < 0.9 ? vec3(0.5, 0.3, 0.025) : vec3(0.07, 0.1, 0.02)), uClimate.z);
-  vColor.rgb = mix(vColor.rgb, lum * (own < 0.24 ? vec3(0.78, 0.5, 0.56) : own < 0.32 ? vec3(0.8, 0.76, 0.7) : vec3(0.1, 0.19, 0.03)), uClimate.w);
-  vColor.rgb = mix(vColor.rgb, lum * vec3(0.03, 0.095, 0.014), uTropic); }` : ''}
- vColor.rgb *= 0.65 + 0.6 * fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
- transformed.xz += (transformed.y * transformed.y) * 0.0025 * vec2(sin(uTime * 1.3 + instanceMatrix[3].x * 0.05), cos(uTime * 1.1 + instanceMatrix[3].z * 0.05)); // the tops sway                     // no two trees the same green`); }, 'trees' + leaf + !!close);
-  const mats = [mat(0, true), mat(1, true), mat(2, true), mat(0), mat(1), mat(2)];
-  // the same two trees for the distance, a tenth of the work: two plain cones, and two rough balls
-  const lump = (x, y, z, r, d) => { const g = new THREE.IcosahedronGeometry(r, d), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.85 + 0.3 * rr(Math.round(p.getX(i) * 7) + Math.round(p.getY(i) * 13) * 3 + Math.round(p.getZ(i) * 5) * 7); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k); } return crown(tint(g.translate(x, y, z), 0x0a1a07, 0x2b4517), 7); };
-  const fir2 = [[2.9, 6.5, 4.6], [1.9, 6.5, 9.4]].map(([r, h, y]) => crown(tint(new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y, 0), 0x071407, 0x1f4424), 6)), oak2 = [lump(0.4, 6.6, 0, 3.9, 0), lump(-0.6, 8.2, 0.6, 2.8, 0)];
-  const meshes = [fir, oak, palm, fir2, oak2, palm2].map((parts, k) => { const mesh = new THREE.InstancedMesh(mergeGeometries(parts.map(g => { g.deleteAttribute('uv'); return g; })), mats[k], MAX); mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = k < 3; scene.add(mesh); return mesh; });
-  const cells = new Map(), queue = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), yAxis = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3(), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const hash = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
-  let land = 'temperate', streets;
-  function build(cx, cz) {
-    const out = [[], [], []], hot = land === 'tropic', dry = land === 'desert', low = hot ? 0.24 : 0.42;
-    for (let i = 0; i < CELL / STEP; i++) for (let j = 0; j < CELL / STEP; j++) {
-      const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, h = terrainHeight(x, z);
-      if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300)) continue; if (inTown(x, z, 40)) continue;
-      const forest = sm(low, low + 0.16, sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz) || (dry && hash(x, z) > 0.3)) continue;
-      if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > (hot ? 10 : 5)) continue; // too steep: rock
-      const s = 0.7 + hash(x, z) * 1.1; m.compose(v.set(x, h - 0.4, z), q.setFromAxisAngle(yAxis, hash(z, x) * 6.28), sc.set(s, s * (0.9 + hash(x + 1, z) * 0.5), s)); out[dry || (hot && hash(x * 3, z * 7) < (h < 60 ? 0.75 : 0.12)) ? 2 : hot || (land !== 'winter' && h < 520 + 300 * hash(cx, cz) && hash(x * 3, z * 7) < (h < 200 ? 0.75 : 0.4)) ? 1 : 0].push(...m.elements);   // broadleaf woods low down, spruce higher up; all spruce in winter; palms on a hot shore
-    }
-    for (const [x, z, s, leafy] of streets ??= planting()) if (Math.floor(x / CELL) === cx && Math.floor(z / CELL) === cz) { m.compose(v.set(x, terrainHeight(x, z) - 0.2, z), q.setFromAxisAngle(yAxis, hash(z, x) * 6.28), sc.set(s, s * (0.9 + hash(x + 1, z) * 0.4), s)); out[hot || dry ? 2 : land === 'winter' && hash(x, z) < 0.6 ? 0 : !leafy && hash(x * 3, z) < 0.15 ? 0 : 1].push(...m.elements); }
-    return out.map(o => new Float32Array(o));
-  }
-  const look = new THREE.Vector3(); let centre = '', dirty = false, facing = 9;
-  return { grow(name) { if (name !== land) { land = name; cells.clear(); centre = ''; } }, update(p, agl, camera, lite) {
-    const NEAR = lite ? 1 : 2; if (agl > 3200) { for (const m of meshes) m.count = 0; centre = ''; return; }
-    camera.getWorldDirection(look); const yaw = Math.atan2(look.x, look.z), wide = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.max(camera.aspect, 1)) + 0.5, all = Math.abs(look.y) > 0.6; if (all !== (facing === 7) || (!all && Math.abs(Math.atan2(Math.sin(yaw - facing), Math.cos(yaw - facing))) > 0.35)) { facing = all ? 7 : yaw; dirty = true; }   // only woods in front of the camera are handed over, chosen again when it has turned twenty degrees
-    const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL), key = cx + ',' + cz;
-    if (key !== centre) { centre = key; queue.length = 0; for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) if (i * i + j * j <= R * R && !cells.has((cx + i) + ',' + (cz + j))) queue.push([cx + i, cz + j, i * i + j * j]); queue.sort((a, b) => b[2] - a[2]); dirty = true;
-      if (cells.size > 700) for (const k of cells.keys()) { const [a, b] = k.split(',').map(Number); if ((a - cx) ** 2 + (b - cz) ** 2 > (R + 3) ** 2) cells.delete(k); } }
-    for (let n = 0; n < 5 && queue.length; n++) { const [a, b] = queue.pop(); cells.set(a + ',' + b, build(a, b)); dirty = true; }
-    if (!dirty) return; dirty = false;
-    meshes.forEach((mesh, s) => { let n = 0; const arr = mesh.instanceMatrix.array, close = s < 3;
-      for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const d = i * i + j * j; if (d > R * R || (d <= NEAR * NEAR) !== close) continue; const c = cells.get((cx + i) + ',' + (cz + j))?.[s % 3]; if (!c?.length || n + c.length > MAX * 16) continue;
-        if (!all && d > 4 && Math.abs(Math.atan2(Math.sin(Math.atan2(i, j) - facing), Math.cos(Math.atan2(i, j) - facing))) > wide + 0.9 / Math.sqrt(d)) continue; arr.set(c, n); n += c.length; }
-      mesh.count = n / 16; mesh.instanceMatrix.clearUpdateRanges(); mesh.instanceMatrix.addUpdateRange(0, n); mesh.instanceMatrix.needsUpdate = true; });
-  } };
-}
 
 // The seasons and places the same islands are seen in. mix: winter, desert, autumn, spring; hot: the tropics; shoal: colour of shallow water and the depth it reaches to; deep; town: a wash over its walls.
 const CLIMATE = { value: new THREE.Vector4() }, TROPIC = { value: 0 };
@@ -421,11 +338,14 @@ export const CLIMATES = {
   winter: { mix: [1, 0, 0, 0], shoal: [0.03, 0.11, 0.14, 20], deep: [0.006, 0.016, 0.026], ice: 1 }, spring: { mix: [0, 0, 0, 1], shoal: [0.03, 0.24, 0.2, 30], deep: [0.006, 0.034, 0.05] },
   desert: { mix: [0, 1, 0, 0], shoal: [0.05, 0.34, 0.3, 45], deep: [0.005, 0.045, 0.07], town: [1.05, 0.8, 0.55] }, tropic: { mix: [0, 0, 0, 0], hot: 1, shoal: [0.07, 0.52, 0.46, 75], deep: [0.003, 0.055, 0.09], town: [1.15, 1.12, 1.05] } };
 export function createWorld(scene, renderer) {
-  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene), town = buildTown(TOWNMAT), light = lighthouse();
-  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, sheet, rnd }); scene.add(...bases, carrier, buildBridge(), town, light);
+  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), light = lighthouse();
+  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, sheet, rnd }); scene.add(...bases, carrier, buildBridge(), stock.root, light);
+  let land, traffic = null;
   const grass = terrain.near && createGrass(scene, terrain.near, N / 2, { uDots: DOTS, uClimate: CLIMATE, uTropic: TROPIC });
   const lamp = light.getObjectByName('lamp');
-  return { update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite || quality < 1); grass?.update(agl, lite ? -1 : quality); lamp.visible = Math.sin(clock * 1.6) > 0.55; const on = AIR.uLamps.value; MATS.flood.emissiveIntensity = 0.2 + 5.8 * on; MATS.wall.emissiveIntensity = 1.6 * on; MATS.pane.emissiveIntensity = 0.7 * on; carrier.userData.tick(camPos, clock); town.userData.tick(camPos, clock); },
-    climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; sea.tone(c); TOWNMAT.color.setRGB(...(c.town || [1, 1, 1])); trees.grow(name); } };
+  return { update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality]); grass?.update(agl, lite ? -1 : quality); lamp.visible = Math.sin(clock * 1.6) > 0.55; const on = AIR.uLamps.value; MATS.flood.emissiveIntensity = 0.2 + 5.8 * on; MATS.wall.emissiveIntensity = 1.6 * on; MATS.pane.emissiveIntensity = 0.7 * on; carrier.userData.tick(camPos, clock); if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality]); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } },
+    /** Once the stock has loaded: the town, the airbases and their vehicles are put up. */
+    furnish() { traffic = buildTown(stock); buildStation(stock, HOME, 'home'); buildStation(stock, ENEMY_BASE, 'enemy'); stock.weld(); trees.grow(land, true); }, forest: () => trees.ready(),
+    climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };
 }
 export { MATS, box, cyl, fuse };
