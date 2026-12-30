@@ -2,6 +2,7 @@
 // while the shutter is open, so standing still it falls and at speed it comes at you. The lamps are points that never get smaller than a pixel or two, as far lights do.
 import * as THREE from 'three';
 import { AIR, AIR_GLSL } from './gfx.js';
+import { late } from './post.js';
 import { HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, terrainHeight } from './terrain.js';
 
 const BOX = 46, DROPS = 9000, NAV = 32;
@@ -17,7 +18,7 @@ export function createWeather(scene) {
         vQ = vec2(position.x, position.y * 2.0 - 1.0); vA = min(1.0, w / W * 1.4) / (1.0 + length(uRel) * mix(0.15, 0.55, uSnow)) * smoothstep(0.7, 2.5, min(-a.z, -b.z)) * smoothstep(${BOX / 2}.0, ${BOX * 0.36}, distance(p, uMid)); gl_Position = projectionMatrix * vec4(c, 1.0); }`,
     fragmentShader: `varying vec2 vQ; varying float vA; uniform float uSnow, uAmt;\n${AIR_GLSL}
       void main() { float a = max(1.0 - vQ.x * vQ.x, 0.0) * max(0.0, 1.0 - pow(abs(vQ.y), mix(6.0, 3.0, uSnow))) * vA * uAmt * mix(0.44, 0.95, uSnow); gl_FragColor = vec4((uHaze * 0.55 + uZenith * 0.6 + uSunCol * 0.2) * mix(1.25, 1.5, uSnow), a); }` }));
-  fall.frustumCulled = false; fall.renderOrder = 5; fall.visible = false; scene.add(fall);
+  fall.frustumCulled = false; fall.renderOrder = 5; fall.visible = false; scene.add(late(fall));
 
   // Every lamp in the world: metres right, up and south; colour; how big its glow is; flashing (0 steady, else its beat). The last slots are the lights the aircraft carry.
   const P = [], C = [], S = [], lamp = (x, y, z, r, gr, b, size = 1, beat = 0) => { P.push(x, y, z); C.push(r, gr, b); S.push(size, beat); };
@@ -36,7 +37,7 @@ export function createWeather(scene) {
       void main() { vec4 mv = viewMatrix * vec4(position, 1.0); float d = max(-mv.z, 1.0), s = aLamp.x * 2.6 / (d * uPx), on = aLamp.y > 0.0 ? smoothstep(0.75, 0.8, fract(uTime * aLamp.y * 0.7)) * smoothstep(1.0, 0.9, fract(uTime * aLamp.y * 0.7)) : 1.0;
         gl_PointSize = clamp(s, 3.0, 120.0); vC = aCol * on * uLamps * exp(-uHazeK * d * 1.6) * mix(1.0, 0.35, smoothstep(2000.0, 15000.0, d)) * min(1.0, 0.45 + s * 0.2); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec3 vC; void main() { vec2 p = gl_PointCoord * 2.0 - 1.0; float r = dot(p, p); if (r > 1.0) discard; float g = 1.0 - r; gl_FragColor = vec4(vC * (g * g * g * 0.5 + 3.5 * smoothstep(0.12, 0.0, r)), 0.0); }` }));
-  lamps.frustumCulled = false; lamps.renderOrder = 11; lamps.visible = false; scene.add(lamps);
+  lamps.frustumCulled = false; lamps.renderOrder = 11; lamps.visible = false; scene.add(late(lamps));
   const v = new THREE.Vector3();
   return { fall, lamps,
     px(camera, h) { px.value = 2 / (camera.projectionMatrix.elements[5] * h); },   // how wide one pixel is a metre away, for the picture about to be drawn

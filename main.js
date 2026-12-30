@@ -37,7 +37,7 @@ if (new URLSearchParams(location.search).get('relief') !== '0') loadRelief().cat
 loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
-const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; hud.say(`${who}: ${text}`, color, 4); };
+const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; if (mode === 'fly' && !cine && capT <= 0) caption(who, text, 2.6); else hud.say(`${who}: ${text}`, color, 4); };
 stage.onThunder = () => audio.thunder();
 const aim = { yaw: 0, pitch: 0 }, aimDir = new THREE.Vector3(0, 0, -1), camDir = new THREE.Vector3(0, 0, -1), camUp = new THREE.Vector3(0, 1, 0);
 const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), rp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), q0 = new THREE.Quaternion();
@@ -126,7 +126,7 @@ function walkround(replay) { cine = { t: 0, walk: { i: -1, t: 0, replay }, shot:
   loadPilot().then(ok => { if (ok && cine?.walk && !hale) hale = cast(scene, { helmet: 'black', trim: 'gold', art: 'twin', visor: 'smoke', suit: 'navy' }, 'HALE'); }); walkNext(true); }
 function walkNext(force) { const W = cine?.walk; if (!W) return; const S = WALK[W.i]; if (!force && (W.t < 1.6 || (S.go && W.t < 5) || (S.need && !W.met))) return;   // not before the line has been read, he has arrived, and the thing asked for is done
   if (++W.i >= WALK.length) return walkEnd(); W.t = 0; W.met = false; const N = WALK[W.i], say = !player.spec.jet && N.prop || N.say, how = N.how && (howTo()[device()].find(r => r[0] === N.how) || howTo().kbm.find(r => r[0] === N.how));
-  $('capWho').textContent = 'Wing Commander Hale'; $('capText').innerHTML = esc(tell(say)) + (how ? `<em>${how[0]}: ${how[1]}</em>` : ''); $('capGo').textContent = ''; $('cap').hidden = false; $('cap').classList.add('in'); void $('cap').offsetWidth; $('cap').classList.remove('in'); audio.click?.(); }
+  subtitle('Wing Commander Hale', tell(say), how ? `<em>${how[0]}: ${how[1]}</em>` : ''); $('capGo').textContent = ''; audio.click?.(); }
 function walkStep(dt) { const W = cine.walk, S = WALK[W.i], p = player, k = (crafts.find(x => x.ac === p)?.group.userData.len ?? 15) / 15, gy = p.pos.y - p.spec.restY; W.t += dt;
   control(dt); tapped.clear(); p.engine(dt, 0); if (S.need) W.met ||= S.need === 'full' ? (p.spec.jet ? p.ab > 0.6 : p.thr > 0.9) : p.thr < 0.25;                                  // the throttle is live: the engine answers
   const put = ([x, z], out) => out.set(x * k, 0, z * k).applyQuaternion(wq.setFromAxisAngle(UP, -p.heading)).add(p.pos).setY(gy), u = S.go ? Math.min(1, W.t / 5) : 1, e = u * u * (3 - 2 * u);
@@ -139,7 +139,11 @@ function walkEnd(quiet) { if (hale) { cast(null); hale = null; } document.body.c
   cine.walk = null; cine.t = 1; if (!quiet) { if (!save.walked) { save.walked = true; keep(); } begin(); } }   // left for the menu half way: it starts again next time
 $('cap').onclick = () => walkNext();
 let capT = 0;   // radio in flight goes on the caption strip, high on the screen where no instrument is, and clears itself
-function caption(who, text, secs) { const c = $('cap'); $('capWho').textContent = who; $('capText').textContent = text; c.classList.add('radio', 'in'); c.hidden = false; void c.offsetWidth; c.classList.remove('in'); capT = secs; }
+// Every spoken line goes through here: the strip opens, the words come in as they are said, and the bars beside the name move for as long as he is talking. `rest` is markup shown once he has finished.
+function subtitle(who, text, rest = '', secs = 0.5 + text.length * 0.052) { const c = $('cap'); let at = 0; $('capWho').innerHTML = who ? `${esc(who)}<i><u></u><u></u><u></u><u></u><u></u></i>` : '';
+  $('capText').innerHTML = text.split(' ').map(w => { const t = at / Math.max(1, text.length) * secs; at += w.length + 1; return `<span style="--t:${t.toFixed(2)}s">${esc(w)}</span>`; }).join(' ') + rest; $('capText').style.setProperty('--end', secs.toFixed(2) + 's');
+  c.style.setProperty('--end', secs.toFixed(2) + 's'); c.classList.add('in'); c.hidden = false; void c.offsetWidth; c.classList.remove('in'); }
+function caption(who, text, secs) { $('cap').classList.add('radio'); subtitle(who, text); capT = secs; }
 const capOff = () => { capT = 0; $('cap').hidden = true; $('cap').classList.remove('radio'); };
 function script(dt, done) { // the chapter's radio: lines due by the clock, and lines waiting on an objective (done: the index of one just completed)
   lineT -= dt; for (let i = 0; i < lines.length; i++) { const [when, who, text] = lines[i]; if (typeof when === 'number' ? mission.time >= when && lineT <= 0 : when === 'o' + done) { lines.splice(i, 1); lineT = 4; caption(who, tell(text), 3.5 + text.length * 0.055); audio.click?.(); break; } } }
@@ -155,7 +159,7 @@ const INTRO = [['', 'The north coast. Forty miles of rock, cold water and weathe
 let intro = null;
 function prologue(again) { intro = { i: -1, t: 99, again }; document.body.classList.add('intro', 'walk'); $('capGo').textContent = ''; }
 function introStep(dt) { const I = intro; if ((I.t += dt) < 5.2) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
-  $('capWho').textContent = INTRO[I.i][0]; $('capText').textContent = INTRO[I.i][1]; $('cap').hidden = false; $('cap').classList.add('in'); void $('cap').offsetWidth; $('cap').classList.remove('in'); }
+  subtitle(...INTRO[I.i]); }
 function introEnd() { intro = null; document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (!save.opened) { save.opened = true; keep(); } }
 function toMenu() { if (cine?.walk) walkEnd(true); capOff(); cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
 
@@ -300,8 +304,8 @@ function events() {
   for (const e of battle.events) {
     const d = e.pos ? e.pos.distanceTo(camera.position) : 0;
     if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground); audio.explosion(d); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
-    else if (e.type === 'gun') { if (e.ac.pos.distanceTo(camera.position) < 2500) for (const port of e.ac.spec.gun.ports) fx.muzzle(a.set(port[0], port[1], port[2] - 1).multiplyScalar(e.ac.spec.scale || 1).applyQuaternion(e.ac.quat).add(e.ac.pos), e.ac.vel); if (e.ac === player) shake = Math.max(shake, 0.12); }
-    else if (e.type === 'spark') { fx.spark(e.pos); if (e.on && e.on !== player && mode === 'fly' && d < 1500) audio.hit(); }
+    else if (e.type === 'gun') { const far = e.ac.pos.distanceTo(camera.position); if (far < 2500) fx.guns(e.ac, e.n || 1, far); if (e.ac === player) shake = Math.max(shake, 0.12); }
+    else if (e.type === 'spark') { fx.spark(e.pos, e.on); if (e.on && e.on !== player && mode === 'fly' && d < 1500) audio.hit(); }
     else if (e.type === 'puff') fx.puff(e.pos, e.water);
     else if (e.type === 'hit') { lens.uFlash.value = 0.5; shake = Math.max(shake, 0.7); audio.hit(); }
     else if (e.type === 'launch') { if (d < 3000) audio.launch(); if (net && e.ac === player && e.kind === 'aam' && player.target?.remote) net.send({ t: 'msl', to: player.target.netId });
@@ -327,7 +331,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 22, NEWS = ['Much faster: clouds cost a quarter of what they did, and Auto finds the right picture size for your computer in one step instead of many', 'Performance mode for old and low-end computers: Settings, Display, Graphics', 'Six seasons and climates: spring blossom, summer, autumn colour, winter with ice on the sea, desert, and the tropics with palms and white beaches', 'Every mode has its own scene: flight school in spring, dogfights in autumn, strikes over the desert, intercepts in winter, races in the tropics', 'Dogfights are no longer always over the bay: the peak, the western isle, the fjord, the home mountains, the carrier', 'Snow lies on roofs, hangars and boughs, and trees are leafier close by', 'Cleaner outlines where land and trees stand against cloud'];
+const RELEASE = 23, NEWS = ['Guns fire rounds you can see: glowing tracers, flame at the muzzle, and brass cases falling away', 'Missiles, rockets, flares, bombs and bullet hits are rebuilt: motor flame and smoke, fire that burns down into black smoke, earth thrown up, sparks off metal', 'Fire, smoke and tracers now show in front of clouds instead of vanishing behind them', 'Subtitles come in word by word as they are spoken, with the speaker\'s name and a voice meter', 'A new aircraft carrier: island with bridge windows and masts, deck crew, tractors, a crane and deck markings'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -335,6 +339,7 @@ const flyby = { t: 0, pos: new THREE.Vector3() };
 function updateCamera(dt, alpha) {
   const p = player, entry = crafts.find(x => x.ac === p), len = (entry?.group.userData.len ?? 12) * (p.spec.scale || 1), speed = p.vel.length();
   rp.copy(p.pos).addScaledVector(p.vel, p.alive ? alpha : 0); p.forward(a);
+  if (window.__spot) { const s = window.__spot; camera.position.set(s[0], s[1], s[2]); camera.up.copy(UP); camera.lookAt(s[3], s[4], s[5]); camera.fov = s[6] || 50; camera.near = 0.5; camera.updateProjectionMatrix(); return; }   // tests only: a camera anywhere
   let fov = 58;
   const wide = mode === 'menu' && innerWidth > 900, vw = innerWidth, vh = innerHeight;                                       // in the menu the aircraft is framed to the right of the panel
   if (wide) { if (!camera.view?.enabled || camera.view.fullWidth !== vw || camera.view.fullHeight !== vh) camera.setViewOffset(vw, vh, -240, 0.03 * vh, vw, vh); } else if (camera.view?.enabled) camera.clearViewOffset();   // -240: half the 480-wide panel
@@ -374,7 +379,7 @@ function updateCamera(dt, alpha) {
   shake = Math.max(0, shake - dt * 2.2); const s = (shake + (mode === 'fly' && p.alive ? clamp((speed - 150) / 900, 0, 0.12) * (p.agl < 150 ? 2 : 1) + p.ab * 0.05 + Math.max(0, p.g - 6) * 0.04 + (p.sep > 0.25 && !p.onGround ? 0.5 : 0) : 0)) * (save.shake ?? 1); // the airframe shakes when the wing stalls
   if (s > 0) { camera.rotateX((Math.random() - 0.5) * 0.012 * s); camera.rotateY((Math.random() - 0.5) * 0.012 * s); camera.rotateZ((Math.random() - 0.5) * 0.02 * s); }
   const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive, P = entry?.group.userData; stage.pit.enabled = inPit;
-  if (P && !!P.inPit !== inPit) { P.inPit = inPit; entry.group.traverse(o => o.layers.set(inPit ? 1 : 0)); if (P.pilot) P.pilot.visible = !inPit; if (P.skin) { P.skin.visible = !inPit; P.frame.visible = inPit; } }                // from the cockpit, the aircraft is drawn in its own pass, without the pilot's head
+  if (P && !!P.inPit !== inPit) { P.inPit = inPit; entry.group.traverse(o => { if (!o.userData.late) o.layers.set(inPit ? 1 : 0); }); if (P.pilot) P.pilot.visible = !inPit; if (P.skin) { P.skin.visible = !inPit; P.frame.visible = inPit; } }                // from the cockpit, the aircraft is drawn in its own pass, without the pilot's head
   camera.fov += (fov - camera.fov) * ease(dt, 3); camera.near = cine?.walk ? 0.8 : clamp(p.agl * 0.03, 2, 9);   // the walk-round's camera stands on the apron: the ground at its feet must not be cut away
   camera.updateProjectionMatrix();
   // The lens reacts: streaks at speed down low, grey-out under sustained g, red-out pushing over.

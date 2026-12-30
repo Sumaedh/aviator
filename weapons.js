@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { air } from './gfx.js';
+import { late } from './post.js';
 
 // k: which finish a part has. 0 paint, 1 bare metal, 2 glass. It travels in the texture coordinate, which nothing else here uses, so a whole weapon is one draw.
 const tint = (g, hex, k = 0) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2).fill(k), 2)); const o = g.index ? g.toNonIndexed() : g; o.userData.k = k; return o; };
@@ -75,7 +76,7 @@ export class Trails {
         void main() { float edge = clamp(1.0 - vSide * vSide, 0.0, 1.0), lump = 0.75 + 0.25 * sin(vSeed * 37.0 + vSide * 2.0) * sin(vSeed * 11.0);
           float a = edge * sqrt(edge) * lump * vK * smoothstep(0.0, 0.015, vAge) * pow(clamp(1.0 - vAge, 0.0, 1.0), 1.6) * 0.6 * vNear;
           gl_FragColor = vec4(uSun * (0.62 + 0.3 * edge), a); }` }));
-    this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; scene.add(this.mesh);
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; scene.add(late(this.mesh, 2));
   }
   // one point of trail for `key` (any object) at p, at most every `gap` metres; k = thickness 0..1, life in seconds
   add(key, p, k, life, gap = 9) {

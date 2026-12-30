@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { AIR, AIR_GLSL } from './gfx.js';
 import { terrainHeight } from './terrain.js';
 import { weaponGeo, weaponMat, Trails } from './weapons.js';
+import { createGuns } from './guns.js';
+import { late } from './post.js';
 
 // Every particle is a lumpy puff, not a disc: its edge is eaten away by noise, more as it ages, and each has its own turn.
 // Smoke is lit like a ball by the sun and the sky. Fire cools as it ages: white-hot, yellow, orange, red, gone.
@@ -12,8 +14,10 @@ const FRAG = lit => `varying vec3 vCol, vWp, vSun, vP;\n${AIR_GLSL}
   void main(){ vec2 p = gl_PointCoord * 2.0 - 1.0; p.y = -p.y; float r2 = dot(p, p); if (r2 > 1.0) discard;   // vP: opacity, a number of its own, life left (1 new, 0 gone)
     float ang = vP.y * 6.283 + (1.0 - vP.z) * (vP.y - 0.5) * 2.5, cs = cos(ang), sn = sin(ang); vec2 uv = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) * 0.009 + vP.y * 7.3;
     float n = texture2D(uNoise, uv).r * 0.62 + texture2D(uNoise, uv * 2.6 + 0.37).r * 0.38, body = (1.0 - r2) - (1.0 - n) * mix(0.5, 1.0, 1.0 - vP.z), a = smoothstep(0.0, 0.3, body) * vP.x;
-    ${lit ? `vec3 nrm = normalize(vec3(p, sqrt(1.0 - r2) + 0.25)); float sun = max(dot(nrm, normalize(vSun)) * 0.62 + 0.38, 0.0) * (0.55 + 0.45 * n);
-    gl_FragColor = vec4(applyAir(vCol * (uSunCol * sun * sunlit(vWp) + uZenith * 1.0 + uHaze * 0.3), vWp), a);`
+    ${lit ? `vec3 nrm = normalize(vec3(p + (vec2(n, texture2D(uNoise, uv * 1.9 + 0.61).r) - 0.5) * 1.5, sqrt(1.0 - r2) + 0.25)); float sun = max(dot(nrm, normalize(vSun)) * 0.62 + 0.38, 0.0) * (0.55 + 0.45 * n);
+    float burn = vCol.b < 0.0 ? vCol.g : 0.0; vec3 c = (burn > 0.0 ? vec3(vCol.r) : vCol) * (uSunCol * sun * sunlit(vWp) + uZenith * 1.0 + uHaze * 0.3);   // blue below zero marks burning soot: red is how light the soot is, green how fiercely it burns
+    if (burn > 0.0) { float h = clamp((vP.z - 0.5) * 2.1 + (0.55 - n) * 2.4 * vP.z - r2 * 0.35, 0.0, 1.0); c += burn * h * h * mix(vec3(1.0, 0.13, 0.015), vec3(1.0, 0.5, 0.13), h); }   // it glows in the cracks between the lumps, and the glow dies from the outside in
+    gl_FragColor = vec4(applyAir(c, vWp), a);`
     : `float heat = vP.z * (0.5 + 0.5 * n) + body * 0.35; vec3 c = mix(vec3(1.0, 0.1, 0.01), mix(vec3(1.0, 0.42, 0.05), vec3(1.0, 0.86, 0.6), smoothstep(0.5, 0.95, heat)), smoothstep(0.12, 0.55, heat));
     gl_FragColor = vec4(vCol * c * a * (0.35 + heat), 1.0);`} }`;
 class Particles {
@@ -24,7 +28,7 @@ class Particles {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', this.pa = new THREE.BufferAttribute(this.p, 3)); g.setAttribute('aCol', this.ca = new THREE.BufferAttribute(this.col, 3)); g.setAttribute('aSA', this.sat = new THREE.BufferAttribute(this.sa, 4));
     const m = new THREE.ShaderMaterial({ uniforms: { ...AIR, uScale }, vertexShader: VERT, fragmentShader: FRAG(!additive), transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
-    this.points = new THREE.Points(g, m); this.points.frustumCulled = false; this.points.renderOrder = additive ? 3 : 2; scene.add(this.points);
+    this.points = new THREE.Points(g, m); this.points.frustumCulled = false; this.points.renderOrder = additive ? 3 : 2; scene.add(late(this.points, additive ? 1.5 : 4));
   }
   emit(x, y, z, vx, vy, vz, size, life, r, g, b, grow = 2, drag = 1, grav = 0, alpha = 1) {
     const i = this.i++ % this.max, o = i * 3;
@@ -51,53 +55,52 @@ const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v1 = new THREE.Vecto
 export function createFx(scene, camera, renderer) {
   const uScale = { value: 1 };
   const smoke = new Particles(scene, 7000, false, uScale), fire = new Particles(scene, 3500, true, uScale);
-  const tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 1), new THREE.MeshBasicMaterial({ fog: false }), 3000); tracers.frustumCulled = false; tracers.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(tracers);
+  const guns = createGuns(scene);
   const rounds = {}, counts = {}; for (const k of ['aam', 'rocket', 'bomb', 'rocket0', 'bomb0']) { const r = rounds[k] = new THREE.InstancedMesh(weaponGeo(k), weaponMat(), 64); r.frustumCulled = false; r.count = 0; scene.add(r); } // each weapon flies as the same model that hung under the wing
   const trails = new Trails(scene, 72);
   // the star a very bright point makes in a lens: one small picture, drawn on a few sprites that are handed to the flares in the air each frame
   const glintTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.globalCompositeOperation = 'lighter';
     const ray = (w, h, a) => { const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)'); x.save(); x.translate(128, 128); x.scale(w, h); x.fillStyle = g; x.beginPath(); x.arc(0, 0, 1, 0, 6.283); x.fill(); x.restore(); };
     ray(22, 22, 1); ray(60, 60, 0.35); ray(128, 5, 0.9); ray(5, 70, 0.6); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-  const glints = Array.from({ length: 16 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; s.renderOrder = 4; scene.add(s); return s; });
+  const glints = Array.from({ length: 16 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; s.renderOrder = 4; scene.add(late(s, 1)); return s; });
   const glow = new THREE.PointLight(0xfff0d0, 0, 160, 1.6); scene.add(glow);                                // your own flares light your aircraft from below
+  const bits = []; const blast = { t: 0, k: 0, pos: new THREE.Vector3() };                                          // burning pieces thrown out of a burst, each drawing its own thread of smoke; the light of the latest burst nearby
   const fires = []; // long-burning wrecks: { pos, until, size }
 
   function explosion(pos, size, water, ground) { // a flash, a fireball that boils and cools, smoke rising out of it, burning fragments thrown clear
     const n = Math.min(60, 12 + size * 1.5);
-    fire.emit(pos.x, pos.y + size * 0.2, pos.z, 0, 0, 0, size * 6.5, 0.09, 13, 12, 9.5, 0.6, 0);
-    for (let i = 0; i < n; i++) { const s = size * (0.4 + Math.random()); fire.emit(pos.x + R(size * 0.25), pos.y + R(size * 0.25) + size * 0.25, pos.z + R(size * 0.25), R(s * 1.4), Math.abs(R(s * 1.4)) + s * 0.3, R(s * 1.4), size * (0.7 + Math.random() * 0.8), 0.5 + Math.random() * 0.9, 3.4, 2.6, 1.6, 1.8, 2.2, -1); }
-    for (let i = 0; i < n; i++) { const s = size * (0.3 + Math.random() * 0.9), g = (0.025 + Math.random() * 0.06) * (ground ? 2.6 : 1); smoke.emit(pos.x + R(size * 0.35), pos.y + R(size * 0.3) + size * 0.3, pos.z + R(size * 0.35), R(s), Math.abs(R(s)) + 2.5, R(s), size * (0.8 + Math.random() * 0.9), 3 + Math.random() * 5, g, g, g * 0.95, 2.6, 1.1, -1.6, 0.9); }
+    fire.emit(pos.x, pos.y + size * 0.2, pos.z, 0, 0, 0, size * 4.4, 0.075, 11, 10, 8, 0.6, 0);
+    for (let i = 0; i < n * 0.4; i++) { const s = size * (0.4 + Math.random()); fire.emit(pos.x + R(size * 0.25), pos.y + R(size * 0.25) + size * 0.25, pos.z + R(size * 0.25), R(s * 1.6), Math.abs(R(s * 1.4)) + s * 0.3, R(s * 1.6), size * (0.5 + Math.random() * 0.5), 0.14 + Math.random() * 0.2, 1.7, 1.2, 0.65, 1.8, 2.2, -1); }
+    for (let i = 0; i < n * 0.5; i++) { const s = size * (0.3 + Math.random() * 0.9), g = (0.012 + Math.random() * 0.03) * (ground ? 1.8 : 1); smoke.emit(pos.x + R(size * 0.35), pos.y + R(size * 0.3) + size * 0.3, pos.z + R(size * 0.35), R(s), Math.abs(R(s)) + 2.5, R(s), size * (0.8 + Math.random() * 0.9), 3 + Math.random() * 5, g, g, g * 0.95, 2.6, 1.1, -1.6, 0.9); }
+    if (pos.distanceToSquared(camera.position) < 9e6) for (let i = 0; i < Math.min(9, 3 + size * 0.3) && bits.length < 40; i++) { const s = 14 + size * 1.6; bits.push({ p: pos.clone(), v: new THREE.Vector3(R(s), Math.abs(R(s)) * (ground || water ? 1.3 : 0.8) + 5, R(s)), t: 1.4 + Math.random() * 1.8, k: 0.5 + Math.random() * 0.5 }); }
+    if (pos.distanceToSquared(camera.position) < 4e5) { blast.pos.copy(pos).y += size * 1.6; blast.t = 0.45; blast.k = size * 45; }
     for (let i = 0; i < 26; i++) fire.emit(pos.x, pos.y, pos.z, R(size * 5.5), Math.abs(R(size * 5.5)), R(size * 5.5), 0.5 + Math.random() * 0.9, 0.7 + Math.random() * 1.3, 4, 3, 1.6, 0, 0.5, 15);
     if (ground) {                                                                                       // a burst on land: earth thrown up and falling back, a ring of dust running out along the ground, a stem of dark smoke that climbs for many seconds
-      for (let i = 0; i < 30; i++) { const a = Math.random() * 6.283, sp = size * (0.5 + Math.random() * 1.3), g = 0.15 + Math.random() * 0.08; smoke.emit(pos.x, pos.y + 0.5, pos.z, Math.cos(a) * sp, size * (1.2 + Math.random() * 2.2), Math.sin(a) * sp, size * (0.35 + Math.random() * 0.5), 2.2 + Math.random() * 2.2, g * 1.28, g, g * 0.7, 2.2, 1.4, 9, 0.95); }
-      for (let i = 0; i < 36; i++) { const a = i / 36 * 6.283 + R(0.1), sp = size * (1.6 + Math.random() * 0.8), g = 0.3 + Math.random() * 0.1; smoke.emit(pos.x + Math.cos(a) * size * 0.3, pos.y + 0.6, pos.z + Math.sin(a) * size * 0.3, Math.cos(a) * sp, 0.4, Math.sin(a) * sp, size * 0.45, 2.5 + Math.random() * 2, g * 1.15, g, g * 0.8, 2.4, 2.6, -0.3, 0.5); }
-      for (let i = 0; i < 24; i++) { const t = i / 24, g = 0.13 + Math.random() * 0.08; smoke.emit(pos.x + R(size * 0.15), pos.y + size * 0.3, pos.z + R(size * 0.15), R(size * 0.12), size * (0.5 + t * 1.1), R(size * 0.12), size * (0.7 + t * 0.6), 7 + Math.random() * 7, g * 1.1, g, g * 0.9, 1.5, 0.75, -0.8, 0.92); }
+      for (let i = 0; i < 30; i++) { const a = Math.random() * 6.283, sp = size * (0.5 + Math.random() * 1.3), g = 0.06 + Math.random() * 0.05; smoke.emit(pos.x, pos.y + 0.5, pos.z, Math.cos(a) * sp, size * (1.2 + Math.random() * 2.2), Math.sin(a) * sp, size * (0.35 + Math.random() * 0.5), 2.2 + Math.random() * 2.2, g * 1.28, g, g * 0.7, 2.2, 1.4, 9, 0.95); }
+      for (let i = 0; i < 36; i++) { const a = i / 36 * 6.283 + R(0.1), sp = size * (1.6 + Math.random() * 0.8), g = 0.12 + Math.random() * 0.05; smoke.emit(pos.x + Math.cos(a) * size * 0.3, pos.y + 0.6, pos.z + Math.sin(a) * size * 0.3, Math.cos(a) * sp, 0.4, Math.sin(a) * sp, size * 0.45, 2.5 + Math.random() * 2, g * 1.15, g, g * 0.8, 2.4, 2.6, -0.3, 0.5); }
+      for (let i = 0; i < 24; i++) { const t = i / 24, g = 0.035 + Math.random() * 0.04; smoke.emit(pos.x + R(size * 0.15), pos.y + size * 0.3, pos.z + R(size * 0.15), R(size * 0.12), size * (0.5 + t * 1.1), R(size * 0.12), size * (0.7 + t * 0.6), 7 + Math.random() * 7, g * 1.1, g, g * 0.9, 1.5, 0.75, -0.8, 0.92); }
     }
+    for (let i = 0; i < n * 0.9; i++) { const s = size * (0.5 + Math.random() * 1.2); smoke.emit(pos.x + R(size * 0.3), pos.y + R(size * 0.3) + size * 0.3, pos.z + R(size * 0.3), R(s * 1.7), Math.abs(R(s * 1.5)) + s * 0.35, R(s * 1.7), size * (0.55 + Math.random() * 0.6), 1.6 + Math.random() * 2.6, 0.028 + Math.random() * 0.03, 7 + Math.random() * 6, -1, 1.7, 2.1, -1.8, 1); }   // last, so that it is drawn over the plain smoke
     if (water) for (let i = 0; i < 40; i++) smoke.emit(pos.x + R(size * 0.4), 1, pos.z + R(size * 0.4), R(size * 0.5), size * (0.8 + Math.random() * 2), R(size * 0.5), size * 0.5, 1.5 + Math.random() * 1.5, 0.9, 0.93, 0.95, 2, 0.8, 16, 0.8);
   }
   function update(dt, battle, crafts) {
     uScale.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan(camera.fov * Math.PI / 360));
-    // Tracers: every round in the air, stretched along its flight.
-    const B = battle.b; let n = Math.min(battle.nb, 3000);
-    for (let i = 0; i < n; i++) {
-      const o = i * 3; v1.set(B.v[o], B.v[o + 1], B.v[o + 2]); const sp = v1.length(); v1.divideScalar(sp); q.setFromUnitVectors(Z, v1);
-      v2.set(B.p[o], B.p[o + 1], B.p[o + 2]); const far = Math.max(1, v2.distanceTo(camera.position) / 250);
-      tracers.setMatrixAt(i, m4.compose(v2, q, v3.set(far, far, sp * 0.022))); tracers.setColorAt(i, B.team[i] ? col.setRGB(7, 1.6, 0.9) : col.setRGB(7, 4.2, 1.2));
-    }
-    tracers.count = n; tracers.instanceMatrix.needsUpdate = true; if (tracers.instanceColor) tracers.instanceColor.needsUpdate = true;
     // Missiles, rockets and bombs, with their smoke.
     for (const k in rounds) counts[k] = 0;
     for (const m of battle.missiles) {
       const old = m.old ??= !!(m.owner && m.owner.spec.power), k = m.kind === 'bomb' ? (old ? 'bomb0' : 'bomb') : m.kind === 'rocket' ? (old ? 'rocket0' : 'rocket') : 'aam', r = rounds[k]; if (counts[k] >= 64) continue;
       if (m.wait > 0 && m.quat) q.copy(m.quat); else { v1.copy(m.vel).normalize(); q.setFromUnitVectors(Z, v1.negate()); }                                  // falls off the rail level, then flies where it points
       const far = Math.max(1, m.pos.distanceTo(camera.position) / 420) * (m.kind === 'sam' ? 1.7 : 1); r.setMatrixAt(counts[k]++, m4.compose(m.pos, q, v3.set(far, far, far)));   // kept a few pixels long at range, so a shot can be followed
-      if (m.burn > 0 && !(m.wait > 0)) { v1.copy(m.vel).normalize(); const fl = m.kind === 'rocket' ? 0.8 : 1.5;
-        fire.emit(m.pos.x + v1.x * fl, m.pos.y + v1.y * fl, m.pos.z + v1.z * fl, m.vel.x * 0.97, m.vel.y * 0.97, m.vel.z * 0.97, m.kind === 'rocket' ? 1.3 : 2.4, 0.05, 9, 6.5, 3.4, 0, 0);          // the motor: a short white-hot flame that blooms
-        trails.add(m, v2.copy(m.pos).addScaledVector(v1, 2.5), m.kind === 'rocket' ? 0.55 : 1, m.kind === 'rocket' ? 5 : m.kind === 'sam' ? 18 : 13); }
+      if (m.burn > 0 && !(m.wait > 0)) { v1.copy(m.vel).normalize(); const small = m.kind === 'rocket', fl = -(small ? 0.7 : 1.42) * far; v2.copy(m.pos).addScaledVector(v1, fl);
+        guns.flame(v2, v3.copy(v1).negate(), (small ? 2.6 : 5.2) * far * (0.85 + Math.random() * 0.3), (small ? 0.42 : 0.8) * far, 16, true);          // the motor: a white-hot tongue behind the nozzle
+        if (!m.lit) { m.lit = true; for (let i = 0; i < (small ? 5 : 14); i++) { const b = 0.75 + Math.random() * 0.2; smoke.emit(v2.x, v2.y, v2.z, m.vel.x * 0.75 - v1.x * 25 * Math.random() + R(5), m.vel.y * 0.75 - v1.y * 25 * Math.random() + R(5), m.vel.z * 0.75 - v1.z * 25 * Math.random() + R(5), small ? 0.7 : 1.2, 0.8 + Math.random() * 0.9, b, b, b, 5, 1.6, -0.3, 0.7); } }   // it lights in a burst of white smoke
+        trails.add(m, v2.addScaledVector(v1, -1), m.kind === 'rocket' ? 0.55 : 1, m.kind === 'rocket' ? 5 : m.kind === 'sam' ? 18 : 13); }
       else if (m.kind !== 'bomb' && !(m.wait > 0)) trails.add(m, m.pos, 0.22, 6, 14);                                                                           // burnt out: a thin haze
     }
     for (const k in rounds) { rounds[k].visible = (rounds[k].count = counts[k]) > 0; rounds[k].instanceMatrix.needsUpdate = true; }
+    const gun = guns.update(dt, battle, camera, 1 / uScale.value);
     trails.update(battle.time, battle.air, col.copy(AIR.uSunCol.value).multiplyScalar(0.22).addScalar(0.62));
+    for (let i = bits.length - 1; i >= 0; i--) { const f = bits[i]; f.t -= dt; if (f.t <= 0 || f.p.y < 0) { bits.splice(i, 1); continue; } f.v.y -= 9.8 * dt; f.v.multiplyScalar(1 - 0.35 * dt); f.p.addScaledVector(f.v, dt); trails.add(f, f.p, 0.2 * f.k, 3.5, 2.5); if (f.t > 0.5) fire.emit(f.p.x, f.p.y, f.p.z, f.v.x, f.v.y, f.v.z, 1.1 * f.k, 0.05, 7, 4.5, 2, 0, 0); }
     let gi = 0, lit = 0;                                                                                  // flares: each a white-hot point with a lens star, sparks, lit smoke and a rope of white smoke; it flares up, flickers and gutters out
     for (const f of battle.flares) { const on = Math.min(1, f.age / 0.12) * Math.min(1, f.life / 0.8), k = on * (0.72 + Math.random() * 0.45), x = f.pos.x, y = f.pos.y, z = f.pos.z;
       fire.emit(x, y, z, f.vel.x, f.vel.y, f.vel.z, 2.6 * k, 0.05, 22, 20, 16, 0, 0);
@@ -105,7 +108,7 @@ export function createFx(scene, camera, renderer) {
       if (f.owner && f.owner.player && k > lit && f.age < 2.5) { lit = k; glow.position.copy(f.pos); }
       if (dt > 0) { fire.emit(x, y, z, f.vel.x * 0.5 + R(10), f.vel.y * 0.5 + R(10), f.vel.z * 0.5 + R(10), 0.4, 0.3 + Math.random() * 0.45, 7, 4.6, 1.8, 0, 1.5, 12);
         const b = 0.55 + 0.9 * on; smoke.emit(x + R(0.6), y + R(0.6), z + R(0.6), f.vel.x * 0.12 + R(1.5), f.vel.y * 0.12 + 1 + R(1.5), f.vel.z * 0.12 + R(1.5), 1.6, 2.2 + Math.random() * 1.6, b, b * 0.97, b * 0.9, 3.2, 0.8, -0.4, 0.42); trails.add(f, f.pos, 1.7, 7, 5); } }
-    for (; gi < glints.length; gi++) glints[gi].visible = false; glow.intensity = lit * 900;
+    for (; gi < glints.length; gi++) glints[gi].visible = false; glow.intensity = lit * 900; if (gun && !lit) { glow.position.copy(gun); glow.intensity = 50 + Math.random() * 110; } else if (blast.t > 0 && !lit) { blast.t -= dt; glow.position.copy(blast.pos); glow.intensity = blast.k * 40 * Math.max(0, blast.t); }   // the muzzle flash lights the nose
     // Aircraft: battle damage smoke, fire on the way down, vapour off the wingtips, contrails, spray off the sea.
     for (const { ac, group } of crafts) {
       const p = ac.pos, s = ac.spec, sc = s.scale || 1, P = group.userData;
@@ -125,9 +128,15 @@ export function createFx(scene, camera, renderer) {
       if (Math.random() < 0.5) fire.emit(f.pos.x + R(f.size * 0.25), f.pos.y + 1, f.pos.z + R(f.size * 0.25), R(1), 4 + Math.random() * 4, R(1), f.size * 0.4, 0.6, 3, 1.1, 0.25, 1, 0.5); }
     smoke.update(dt); fire.update(dt);
   }
-  return { update, explosion, clear() { smoke.clear(); fire.clear(); trails.clear(); fires.length = 0; },
+  return { update, explosion, clear() { smoke.clear(); fire.clear(); trails.clear(); guns.clear(); bits.length = 0; blast.t = 0; fires.length = 0; },
     burn(pos, size, until) { fires.push({ pos: pos.clone(), size, until }); },
-    muzzle(pos, vel) { fire.emit(pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, 1.1, 0.04, 6, 4, 1.6, 0, 0); },
-    puff(pos, water) { const c = water ? 0.92 : 0.45; for (let i = 0; i < 3; i++) smoke.emit(pos.x, pos.y + 0.5, pos.z, R(2), 5 + Math.random() * 6, R(2), 2.2, 0.9 + Math.random() * 0.5, c, c, water ? 0.95 : 0.38, 2.5, 1, 9, 0.7); },
-    spark(pos) { for (let i = 0; i < 4; i++) fire.emit(pos.x, pos.y, pos.z, R(25), R(25), R(25), 1.6, 0.16 + Math.random() * 0.2, 5, 3.5, 1.2, 0, 0.5, 6); } };
+    guns(ac, n, d) { guns.fire(ac, n, d < 350); const s = ac.spec.scale || 1;
+      if (d < 900) for (const [x, y, z] of ac.spec.gun.ports) if (Math.random() < 0.5) { v1.set(x, y, z - 1.2).multiplyScalar(s).applyQuaternion(ac.quat).add(ac.pos); smoke.emit(v1.x, v1.y, v1.z, ac.vel.x * 0.93 + R(2), ac.vel.y * 0.93 + R(2), ac.vel.z * 0.93 + R(2), 0.5, 0.5 + Math.random() * 0.3, 0.6, 0.6, 0.6, 4, 1.2, 0, 0.3); } },   // powder smoke, left behind in the wake
+    puff(pos, water) { const c = water ? 0.9 : 0.2 + Math.random() * 0.1;                               // a shell striking: a spurt of earth and a blink of fire, or a thin white column of water
+      for (let i = 0; i < 6; i++) { const u = i / 5; smoke.emit(pos.x + R(0.3), pos.y + 0.3, pos.z + R(0.3), R(1.6), (water ? 5 + 13 * u : 3 + 9 * u) * (0.8 + Math.random() * 0.4), R(1.6), water ? 0.9 : 0.8, 0.7 + u * 0.7, c * (water ? 1 : 1.3), c, c * (water ? 1.04 : 0.72), water ? 1.4 : 2.4, 0.9, water ? 13 : 9, water ? 0.75 : 0.9); }
+      if (!water) { fire.emit(pos.x, pos.y + 0.4, pos.z, 0, 0, 0, 1.7, 0.05, 9, 7, 4, 0.3, 0); for (let i = 0; i < 3; i++) fire.emit(pos.x, pos.y + 0.3, pos.z, R(14), 4 + Math.random() * 12, R(14), 0.22, 0.3 + Math.random() * 0.3, 6, 3.5, 1.2, 0, 0.6, 14); } },
+    spark(pos, on) { const V = on?.vel, x = V ? V.x : 0, y = V ? V.y : 0, z = V ? V.z : 0;                 // a shell bursting on metal: a white blink, sparks, a grey puff and flakes of skin torn away
+      fire.emit(pos.x, pos.y, pos.z, x, y, z, 3.4, 0.06, 13, 11, 8, 0.5, 0); for (let i = 0; i < 9; i++) fire.emit(pos.x, pos.y, pos.z, x * 0.9 + R(38), y * 0.9 + R(38), z * 0.9 + R(38), 0.35, 0.2 + Math.random() * 0.35, 8, 5.5, 2.2, 0, 1.2, 8);
+      for (let i = 0; i < 3; i++) { const g = 0.12 + Math.random() * 0.25; smoke.emit(pos.x + R(0.4), pos.y + R(0.4), pos.z + R(0.4), x * 0.8 + R(6), y * 0.8 + R(6), z * 0.8 + R(6), 0.9, 0.5 + Math.random() * 0.6, g, g, g, 3.2, 1.6, 0, 0.7); }
+      for (let i = 0; i < 2; i++) smoke.emit(pos.x, pos.y, pos.z, x * 0.85 + R(16), y * 0.85 + R(16), z * 0.85 + R(16), 0.16 + Math.random() * 0.2, 0.8 + Math.random() * 0.7, 0.25, 0.26, 0.28, 0, 0.8, 9, 1); } };
 }

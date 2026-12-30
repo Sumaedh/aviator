@@ -26,7 +26,7 @@ export function leadDirection(from, fromVel, to, toVel, muzzle, out) {
 }
 
 export class Battle {
-  constructor() { this.air = { x: 0, z: 0, gust: 0 }; this.env = { surface, wind: (pos, out, agl) => this.wind(pos, out, agl) }; this.b = { p: new Float32Array(MAXB * 3), v: new Float32Array(MAXB * 3), life: new Float32Array(MAXB), dmg: new Float32Array(MAXB), team: new Uint8Array(MAXB), owner: new Int16Array(MAXB) }; this.reset(); }
+  constructor() { this.air = { x: 0, z: 0, gust: 0 }; this.env = { surface, wind: (pos, out, agl) => this.wind(pos, out, agl) }; this.b = { p: new Float32Array(MAXB * 3), v: new Float32Array(MAXB * 3), life: new Float32Array(MAXB), dmg: new Float32Array(MAXB), team: new Uint8Array(MAXB), owner: new Int16Array(MAXB), born: new Float32Array(MAXB), glow: new Uint8Array(MAXB) }; this.reset(); }
   reset() { this.air.x = this.air.z = this.air.gust = 0; this.aircraft = []; this.ground = []; this.missiles = []; this.flares = []; this.events = []; this.nb = 0; this.time = 0; this.era = 'jet'; this.kills = [0, 0]; }
 
   // The air itself moves: a steady wind that slackens toward the ground, and rough air that is worst low down among the hills.
@@ -81,7 +81,7 @@ export class Battle {
     if (tr.gun && ac.ammo > 0) {
       ac.gunAcc += s.gun.rate * dt; let n = 0;
       while (ac.gunAcc >= 1 && ac.ammo > 0) { ac.gunAcc -= 1; ac.ammo--; n++; const p = s.gun.ports[ac.port++ % s.gun.ports.length]; this.shoot(ac, a.set(p[0], p[1], p[2]).multiplyScalar(s.scale || 1).applyQuaternion(ac.quat).add(ac.pos), this.gunLine(ac, b), s.gun, ac.idx); }
-      if (n) this.events.push({ type: 'gun', ac });
+      if (n) this.events.push({ type: 'gun', ac, n });
     } else ac.gunAcc = Math.min(ac.gunAcc, 1);
     // Missile lock: hold the target inside the seeker cone.
     const t = ac.target;
@@ -119,7 +119,7 @@ export class Battle {
     const i = this.nb++, B = this.b, vel = owner.vel || ZERO;
     B.p[i * 3] = pos.x; B.p[i * 3 + 1] = pos.y; B.p[i * 3 + 2] = pos.z;
     B.v[i * 3] = vel.x + (dir.x + rnd(gun.spread)) * gun.speed; B.v[i * 3 + 1] = vel.y + (dir.y + rnd(gun.spread)) * gun.speed; B.v[i * 3 + 2] = vel.z + (dir.z + rnd(gun.spread)) * gun.speed;
-    B.life[i] = gun.life || 2.4; B.dmg[i] = gun.dmg; B.team[i] = owner.team; B.owner[i] = ownerIdx;
+    B.life[i] = gun.life || 2.4; B.dmg[i] = gun.dmg; B.team[i] = owner.team; B.owner[i] = ownerIdx; B.born[i] = this.time; B.glow[i] = (owner.shots = (owner.shots || 0) + 1) % 3 === 0 ? 1 : 0;   // every third round is a tracer
   }
   stepBullets(dt) {
     const B = this.b, P = B.p, V = B.v;
@@ -142,7 +142,7 @@ export class Battle {
         for (const g of this.ground) if (g.alive && g.team !== team && (P[o] - g.pos.x) ** 2 + (P[o + 1] - g.pos.y) ** 2 + (P[o + 2] - g.pos.z) ** 2 < g.r * g.r) { dead = true; this.hurtGround(g, B.dmg[i] * 0.6, this.aircraft[B.owner[i]]); this.events.push({ type: 'spark', pos: a.set(P[o], P[o + 1], P[o + 2]).clone() }); break; }
         if (!dead && (i + (this.time * 60 | 0)) % 3 === 0) { const h = Math.max(0, terrainHeight(P[o], P[o + 2])); if (P[o + 1] < h) { dead = true; this.events.push({ type: 'puff', pos: a.set(P[o], h, P[o + 2]).clone(), water: h === 0 }); } }
       }
-      if (dead) { const l = --this.nb, lo = l * 3; P[o] = P[lo]; P[o + 1] = P[lo + 1]; P[o + 2] = P[lo + 2]; V[o] = V[lo]; V[o + 1] = V[lo + 1]; V[o + 2] = V[lo + 2]; B.life[i] = B.life[l]; B.dmg[i] = B.dmg[l]; B.team[i] = B.team[l]; B.owner[i] = B.owner[l]; }
+      if (dead) { const l = --this.nb, lo = l * 3; P[o] = P[lo]; P[o + 1] = P[lo + 1]; P[o + 2] = P[lo + 2]; V[o] = V[lo]; V[o + 1] = V[lo + 1]; V[o + 2] = V[lo + 2]; B.life[i] = B.life[l]; B.dmg[i] = B.dmg[l]; B.team[i] = B.team[l]; B.owner[i] = B.owner[l]; B.born[i] = B.born[l]; B.glow[i] = B.glow[l]; }
       else { P[o] += V[o] * dt; P[o + 1] += V[o + 1] * dt; P[o + 2] += V[o + 2] * dt; }
     }
   }
@@ -259,7 +259,7 @@ export class Battle {
       const wp = ai.waypoint;
       if (wp) { d.set(wp.x - ac.pos.x, 0, wp.z - ac.pos.z); ai.wpDist = d.length(); d.normalize(); d.y = clamp((wp.y - ac.pos.y) / 1500, -0.2, 0.2); steer(ac, d.normalize(), 0.6); }
       inp.throttle = 0.8;
-      if (!ai.noGuns) for (const o of this.aircraft) { if (!o.alive || o.team === ac.team) continue; const dist = o.pos.distanceTo(ac.pos); if (dist < 650 && (ac.gunAcc += s.gun.rate * dt) >= 1) { ac.gunAcc -= 1; leadDirection(ac.pos, ac.vel, o.pos, o.vel, s.gun.speed, b); this.shoot(ac, ac.pos, b, s.gun, ac.idx); this.events.push({ type: 'gun', ac }); break; } }
+      if (!ai.noGuns) for (const o of this.aircraft) { if (!o.alive || o.team === ac.team) continue; const dist = o.pos.distanceTo(ac.pos); if (dist < 650 && (ac.gunAcc += s.gun.rate * dt) >= 1) { ac.gunAcc -= 1; leadDirection(ac.pos, ac.vel, o.pos, o.vel, s.gun.speed, b); this.shoot(ac, ac.pos, b, s.gun, ac.idx); this.events.push({ type: 'gun', ac, n: 1 }); break; } }
       return;
     }
     // 6. Attack.

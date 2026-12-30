@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR, AIR_GLSL, air } from './gfx.js';
+import { buildCarrier } from './carrier.js';
 import { TERRAIN_GLSL, TOWN, HOME, ENEMY_BASE, CARRIER, BRIDGE, FLATS, terrainHeight, RELIEF, dotPixels, DOTS_GLSL, sfbm } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
@@ -267,7 +268,7 @@ function jeep(m = MATS.olive) { const g = new THREE.Group(); g.add(box(1.9, 0.8,
 function crates(n = 5) { const g = new THREE.Group(), C = [MATS.rust, MATS.navy, MATS.olive, MATS.red, MATS.sandc]; for (let i = 0; i < n; i++) g.add(tbox(2.5, 2.6, 6.1, C[i % 5], (i % 3) * 2.8, i >= 3 ? 2.6 : 0, (i % 2) * 0.4, 3)); return g; }
 function windsock() { const g = new THREE.Group(), s = cyl(0.45, 3.2, MATS.orange, 0, 0, 0, 8, 0.2); s.rotation.z = Math.PI / 2 + 0.25; s.position.set(1.7, 6.6, 0); g.add(cyl(0.08, 7, MATS.steel, 0, 0, 0, 5), s); return g; }
 // Every mesh that shares a material becomes one mesh: a base is a few hundred boxes, and a slow graphics chip pays per mesh, not per triangle.
-function fuse(g) { g.updateMatrixWorld(true); const by = new Map(); g.traverse(o => { if (!o.isMesh) return; const k = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); k.applyMatrix4(o.matrixWorld); for (const n of Object.keys(k.attributes)) if (!['position', 'normal', 'uv'].includes(n)) k.deleteAttribute(n); (by.get(o.material) || by.set(o.material, []).get(o.material)).push(k); });
+function fuse(g, skip = []) { g.updateMatrixWorld(true); const by = new Map(); g.traverse(o => { if (!o.isMesh || skip.some(s => s === o || s === o.parent)) return; const k = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); k.applyMatrix4(o.matrixWorld); for (const n of Object.keys(k.attributes)) if (!['position', 'normal', 'uv'].includes(n)) k.deleteAttribute(n); (by.get(o.material) || by.set(o.material, []).get(o.material)).push(k); });
   const out = new THREE.Group(); for (const [m, list] of by) { const mesh = new THREE.Mesh(mergeGeometries(list), m); mesh.castShadow = mesh.receiveShadow = true; out.add(mesh); } return out; }
 function buildBase(B) {
   const g = new THREE.Group(), put = (o, x, z, ry = 0) => { const w = new THREE.Group(); w.add(o); g.add(at(w, x, 0, z, ry)); };
@@ -285,27 +286,6 @@ function buildBase(B) {
   for (let z = -B.halfLen; z <= B.halfLen; z += 60) for (const x of [-29, 29]) lights.push(lamp.clone().translate(x, 0.5, z));
   g.add(new THREE.Mesh(mergeGeometries(lights), MATS.lamp));
   const out = fuse(g); out.position.set(B.x, B.elev, B.z); return out;
-}
-function buildCarrier() {
-  const g = new THREE.Group(), C = CARRIER; g.position.set(C.x, 0, C.z);
-  const hull = new THREE.Shape(); hull.moveTo(-17, -150); hull.lineTo(17, -150); hull.lineTo(19, 60); hull.quadraticCurveTo(15, 130, 0, 162); hull.quadraticCurveTo(-15, 130, -19, 60); hull.closePath();
-  const hm = new THREE.Mesh(new THREE.ExtrudeGeometry(hull, { depth: 17, bevelEnabled: false }), MATS.navy); hm.rotation.x = -Math.PI / 2; g.add(hm);
-  const deckShape = new THREE.Shape(); [[-30, -150], [26, -150], [34, -60], [34, 70], [22, 150], [-14, 150], [-34, 60], [-34, -90]].forEach(([x, z], i) => i ? deckShape.lineTo(x, z) : deckShape.moveTo(x, z));
-  const c = document.createElement('canvas'); c.width = 512; c.height = 2048; const x = c.getContext('2d'), sx = v => (v + 34) / 68 * 512, sz = v => (150 - v) / 300 * 2048;
-  x.fillStyle = '#26292c'; x.fillRect(0, 0, 512, 2048);
-  for (let i = 0; i < 9000; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '90,90,90'},${Math.random() * 0.1})`; x.fillRect(Math.random() * 512, Math.random() * 2048, 2 + Math.random() * 30, 1 + Math.random() * 3); }
-  x.strokeStyle = '#d8d8d0'; x.lineWidth = 5; x.beginPath(); x.moveTo(sx(-22), sz(-150)); x.lineTo(sx(-22), sz(60)); x.moveTo(sx(4), sz(-150)); x.lineTo(sx(4), sz(60)); x.stroke();       // landing area
-  x.strokeStyle = '#d9b62a'; x.setLineDash([40, 26]); x.beginPath(); x.moveTo(sx(-9), sz(-150)); x.lineTo(sx(-9), sz(60)); x.stroke(); x.setLineDash([]);
-  x.strokeStyle = '#d8d8d0'; x.lineWidth = 4; x.beginPath(); x.moveTo(sx(12), sz(-20)); x.lineTo(sx(6), sz(148)); x.moveTo(sx(-4), sz(20)); x.lineTo(sx(-6), sz(148)); x.stroke();     // catapult tracks
-  x.strokeStyle = '#111'; x.lineWidth = 3; for (const z of [-110, -98, -86, -74]) { x.beginPath(); x.moveTo(sx(-24), sz(z)); x.lineTo(sx(6), sz(z)); x.stroke(); }                    // arrestor wires
-  x.fillStyle = '#d8d8d0'; x.font = 'bold 150px Arial'; x.textAlign = 'center'; x.fillText('71', sx(2), sz(110));
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const dg = new THREE.ExtrudeGeometry(deckShape, { depth: 3, bevelEnabled: false }); const uv = dg.attributes.uv, p = dg.attributes.position;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (p.getX(i) + 34) / 68, (p.getY(i) + 150) / 300);
-  const dm = new THREE.Mesh(dg, air(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.1 }))); dm.rotation.x = -Math.PI / 2; dm.position.y = C.deck - 3; dm.receiveShadow = true; g.add(dm);
-  const isl = new THREE.Group(); isl.position.set(26, C.deck, -20);
-  isl.add(box(9, 12, 34, MATS.navy), box(7, 5, 20, MATS.navy, 0, 12, 2), box(7.4, 1.6, 20.4, MATS.glass, 0, 13.4, 2), cyl(1.2, 16, MATS.steel, 0, 17, -4, 8), box(6, 1, 1, MATS.steel, 0, 28, -4), cyl(3.5, 1, MATS.steel, 0, 22, 8, 12)); g.add(isl);
-  return g;
 }
 // One mesh group per ground unit kind; destroyed units swap to a burnt shell.
 export function buildGroundUnit(kind, team) {
@@ -442,9 +422,9 @@ export const CLIMATES = {
   desert: { mix: [0, 1, 0, 0], shoal: [0.05, 0.34, 0.3, 45], deep: [0.005, 0.045, 0.07], town: [1.05, 0.8, 0.55] }, tropic: { mix: [0, 0, 0, 0], hot: 1, shoal: [0.07, 0.52, 0.46, 75], deep: [0.003, 0.055, 0.09], town: [1.15, 1.12, 1.05] } };
 export function createWorld(scene, renderer) {
   const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene), town = buildTown();
-  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)]; scene.add(...bases, buildCarrier(), buildBridge(), town);
+  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, sheet, rnd }); scene.add(...bases, carrier, buildBridge(), town);
   const lamp = town.getObjectByName('lamp');
-  return { update(camera, agl, clock, lite) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite); lamp.visible = Math.sin(clock * 1.6) > 0.55; const on = AIR.uLamps.value; MATS.flood.emissiveIntensity = 0.2 + 5.8 * on; MATS.wall.emissiveIntensity = 1.6 * on; },
+  return { update(camera, agl, clock, lite) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite); lamp.visible = Math.sin(clock * 1.6) > 0.55; const on = AIR.uLamps.value; MATS.flood.emissiveIntensity = 0.2 + 5.8 * on; MATS.wall.emissiveIntensity = 1.6 * on; MATS.pane.emissiveIntensity = 0.7 * on; carrier.userData.tick(camPos, clock); },
     climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; sea.tone(c); TOWNMAT.color.setRGB(...(c.town || [1, 1, 1])); trees.grow(name); } };
 }
 export { MATS, box, cyl, fuse };

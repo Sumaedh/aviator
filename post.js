@@ -7,6 +7,19 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', V2 = (x = 0, y = 0) => ({ value: new THREE.Vector2(x, y) });
 export const MOVERS = 6;   // aircraft near the camera whose own motion the motion blur knows
 
+// What glows, smokes or falls is drawn after the clouds have been laid over the picture (layer 2): it leaves no depth, so drawn with the rest it would be painted over wherever cloud lies behind it.
+// Each such material asks the finished depth how far the solid world is, fades out softly where it meets it (`soft`, metres), and is veiled by as much cloud as lies in front.
+const LATE = { lDepth: { value: null }, lCloud: { value: null }, lDist: { value: null }, lNF: { value: new THREE.Vector4() }, lD: { value: 4 } };   // lNF: near, far, cockpit on, and 1 while the late pass runs
+export function late(o, soft = 0.05, lead = 0) {   // lead: metres it counts as nearer than it is, for a flame that rises out of the thing that would hide its root
+  const m = o.material, whole = m.blending === THREE.CustomBlending, was = m.onBeforeCompile; o.layers.set(2); o.userData.late = true; if (m.userData.late) return o; m.userData.late = true;
+  m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); Object.assign(sh.uniforms, LATE); sh.fragmentShader = sh.fragmentShader.replace(/void main\s*\(\s*\)/, 'void inner_()') + `
+    uniform sampler2D lDepth, lCloud, lDist; uniform vec4 lNF; uniform float lD;
+    void main() { inner_(); if (lNF.w < 0.5) return; ivec2 p = ivec2(gl_FragCoord.xy); float d = 1.0 / gl_FragCoord.w, z = texelFetch(lDepth, p, 0).x; z = z >= 0.9999999 ? 1e9 : z < 0.0202 && lNF.z > 0.0 ? 0.5 : lNF.x * lNF.y / (lNF.y - z * (lNF.y - lNF.x));
+      vec2 g = texelFetch(lDist, min(p / int(lD), textureSize(lDist, 0) - 1), 0).rg; float k = smoothstep(0.0, min(${soft.toFixed(3)}, d * 0.1), z - d + ${lead.toFixed(3)}) * mix(1.0, texture2D(lCloud, gl_FragCoord.xy / vec2(textureSize(lDepth, 0))).a, smoothstep(g.y, max(g.x, g.y + 300.0), d));
+      ${whole ? 'gl_FragColor *= k;' : 'gl_FragColor.a *= k;'} }`; };
+  m.customProgramCacheKey = () => 'late' + soft + lead + whole; return o;
+}
+
 // Two kinds of cellular noise and one smooth one in a block that repeats in every direction: r billowy cloud shape, g b a ever finer wisps. Made once, at start-up.
 export function cloudVolume(n = 64) {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, out = new Uint8Array(n * n * n * 4);
@@ -157,6 +170,9 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
       cloudU.uCamWorld.value.copy(camera.matrixWorld); cloudU.uCamPos.value.copy(camera.position); cloudU.uFrame.value = frame = (frame + 1) % 512; keep.value = fresh ? 0 : 0.88;
       draw(M.cloud, now); flip ^= 1; M.gather.uniforms.tOld.value = old[flip ^ 1].texture; draw(M.gather, old[flip]); if (!plain) { draw(M.shade, shade[0]); draw(M.soften, shade[1]); } else if (fresh) { renderer.getClearColor(was); const a = renderer.getClearAlpha(); renderer.setClearColor(0xffffff, 1); renderer.setRenderTarget(shade[1]); renderer.clear(); renderer.setClearColor(was, a); }   // Performance: no contact shade
       M.lay.uniforms.tCloud.value = old[flip].texture; draw(M.lay, lit);
+      LATE.lDepth.value = world.depthTexture; LATE.lCloud.value = old[flip].texture; LATE.lDist.value = now.textures[1]; LATE.lD.value = D.uD.value; LATE.lNF.value.set(camera.near, camera.far, pit.on ? 1 : 0, 1);
+      const mask = camera.layers.mask; camera.layers.set(2); renderer.autoClear = renderer.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = false; renderer.setRenderTarget(lit); renderer.render(scene, camera);
+      camera.layers.mask = mask; renderer.autoClear = renderer.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = true; LATE.lNF.value.w = 0;
       down.forEach((t, i) => { const u = M.down.uniforms, src = i ? down[i - 1] : lit; u.tDiffuse.value = src.texture; u.uPx.value.set(0.5 / src.width, 0.5 / src.height); u.uFirst.value = i ? 0 : 1; draw(M.down, t); });
       let low = down[4]; for (let i = 3; i >= 0; i--) { const u = M.up.uniforms; u.tDiffuse.value = low.texture; u.tSharp.value = down[i].texture; u.uPx.value.set(1 / low.width, 1 / low.height); u.uMix.value = 0.9; draw(M.up, up[i]); low = up[i]; } lensU.tBloom.value = low.texture;
       if (lensU.uSunVis.value > 0.001 && !plain) { draw(M.shaft, beam); shafts = true; } else if (shafts) { renderer.setRenderTarget(beam); renderer.clear(); shafts = false; }

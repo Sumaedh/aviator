@@ -2,6 +2,7 @@
 // Body axes: nose toward -z, up +y, right wing +x. Metres.
 import * as THREE from 'three';
 import { air, AIR } from './gfx.js';
+import { late } from './post.js';
 import { SPECS } from './sim.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -204,7 +205,7 @@ function horizonTex() { // sky above, earth below, a bar every ten degrees: turn
 function cockpit(D, M, craft) { // everything here is measured from the pilot's eye: +y up, -z ahead
   const jet = !D.prop, c = D.canopy[2], hw = c.w * 0.36, zf = jet ? -0.75 : -0.6, g = new THREE.Group(), pilot = new THREE.Group(), stick = new THREE.Group(), B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
   PIT ||= { tub: air(new THREE.MeshStandardMaterial({ color: 0x25282c, roughness: 0.9, side: THREE.BackSide })), matt: air(new THREE.MeshStandardMaterial({ color: 0x0b0c0d, roughness: 0.95 })), suit: air(new THREE.MeshStandardMaterial({ color: SUIT, roughness: 0.9 })), adi: horizonTex(),
-    glass: new THREE.MeshBasicMaterial({ color: 0x8dffc0, transparent: true, opacity: 0.11, depthWrite: false, fog: false, side: THREE.DoubleSide }), mark: new THREE.MeshBasicMaterial({ color: 0xffc21a, fog: false }) };
+    glass: new THREE.MeshLambertMaterial({ color: 0x8dffc0, transparent: true, opacity: 0.11, depthWrite: false, fog: false, side: THREE.DoubleSide }), mark: new THREE.MeshBasicMaterial({ color: 0xffc21a, fog: false }) };
   const tex = PIT['tex' + jet] ||= panelTex(jet), face = PIT['panel' + jet] ||= air(new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: jet ? 1.1 : 0.3, roughness: 0.6 }));
   const add = (geo, m, x, y, z, rx = 0, to = g) => { const o = mesh(geo, m, false); o.receiveShadow = true; o.position.set(x, y, z); o.rotation.x = rx; to.add(o); return o; };
   const limb = (x0, y0, z0, x1, y1, z1, r, m, to = g) => { vA.set(x1 - x0, y1 - y0, z1 - z0); const o = add(new THREE.CylinderGeometry(r, r * 0.85, vA.length(), 8), m, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, 0, to); o.quaternion.setFromUnitVectors(UPV, vA.normalize()); };
@@ -361,7 +362,7 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
   for (const [x, y, z, r] of D.nozzles) { // jet pipes: dark petals, a hot core, and an afterburner plume
     for (const [a, b2, len, m, dz] of [[0.8, 1.02, 1.1, M.hot, 0.45], [0.76, 0.9, 1.0, M.dark, 0.42]]) { const pipe = mesh(new THREE.CylinderGeometry(r * a, r * b2, len, 24, 1, true), m, m === M.hot); pipe.rotation.x = Math.PI / 2; pipe.position.set(x, y, z + dz); g.add(pipe); parts.pipes.push(pipe); }
     const glow = new THREE.Mesh(new THREE.CircleGeometry(1, 28), bore()); glow.scale.setScalar(r * 0.74); glow.position.set(x, y, z + 0.05); g.add(glow); parts.glows.push(glow);
-    const f = new THREE.Mesh(BOX, plume(pit ? 18 : 9)); f.position.set(x, y, z); f.userData = { z: z + 0.75, len: r * 13, wide: r * 3.6 }; f.frustumCulled = false; g.add(f); parts.burners.push(f);   // the player's own flame is walked in finer steps than anyone else's
+    const f = late(new THREE.Mesh(BOX, plume(pit ? 18 : 9)), 0.05, 0.7); f.position.set(x, y, z); f.userData = { z: z + 0.75, len: r * 13, wide: r * 3.6 }; f.frustumCulled = false; g.add(f); parts.burners.push(f);   // the player's own flame is walked in finer steps than anyone else's
   }
   if (D.prop) { // propeller: blades that blur into a disc at speed
     const hub = new THREE.Group(); hub.position.z = D.prop.z;
