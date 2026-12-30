@@ -100,7 +100,7 @@ export const ACTS = [
       ['nell', 'The harbour. Corrie, the whole harbour is alight, and there is nobody up there.', { cam: [[-0.55, 1.5, -0.5], [-1.35, 1.43, 0.55], 30] }],
       ['corrie', 'There will be.', { cam: [[-1.25, 1.52, -0.55], [-0.6, 1.52, 0.95], 26] }],
       [null, '', { cam: [[-0.7, 1.6, 2.3], [0.1, 1.42, -2.9], 40], to: [[-0.78, 1.6, 2.0], [0.2, 1.42, -2.9], 36], secs: 4, act: { nell: [-1.1, 0.0, 165, 'stand'], corrie: [-0.35, 0.35, 172, 'stand'] }, look: { nell: [3, 1.4, -20], corrie: [3, 1.4, -20] } }]] },
-  { id: 'h8', before: 'n8', title: 'Where the Light Should Have Been', place: 'Skerry Point. The first snow', sky: ['winter', 'day', 'snow'], light: { sky: [0.2, 0.23, 0.28], lamp: [1.35, 1.18, 0.94], fire: [0.8, 0.34, 0.11] }, lay: [...tea, ...boards, ['tools', 0.95, 0.745, -1.45, 20], ['lamp', 0.3, 0.745, -1.78, 0, 1], letter],
+  { id: 'h8', before: 'n8', title: 'Where the Light Should Have Been', place: 'Skerry Point. The first snow', sky: ['winter', 'day', 'snow'], light: { sky: [0.2, 0.23, 0.28], lamp: [1.35, 1.18, 0.94], fire: [0.8, 0.34, 0.11] }, lay: [...tea, ...boards, ['tools', 0.95, 0.745, -1.45, 20], ['lamp', 0.8, 0.745, -1.0, 0, 1], letter],
     cast: { nell: [-0.86, -1.42, 90, 'sit'], pilot: [0.3, -0.7, 180, 'sit'], tully: [1.46, -1.42, -90, 'chair'], pike: [-1.62, 1.36, 52, 'chair'], rook: [-2.12, 0.2, 85, 'hold'] }, beats: [
       [null, '', { cam: 'wide', to: [[2.35, 1.55, 1.95], [-0.8, 0.95, -1.0], 56], secs: 3.4 }],
       ['pilot', 'I left you. They were over this house, and I was a thousand miles away.', { cam: 'c' }],
@@ -109,7 +109,7 @@ export const ACTS = [
       ['nell', 'You were in the water, Mister Pike. Drink that and hold your tongue.', { cam: 'a', look: { nell: [-1.62, 1.1, 1.36] } }],
       ['pike', 'Two nights in the dinghy. I had no compass. So I steered for where the light should have been, and there was the ferry.', { cam: 'armchair', to: [[-0.7, 1.15, 0.5], [-1.62, 0.98, 1.36], 30] }],
       ['rook', 'Two hundred holes in mine. Somebody landed in front of me and would not get out until they had carried me off. I shall be flying his wing until I am ninety.', { cam: [[-0.65, 1.5, -0.5], [-2.12, 1.45, 0.2], 32], look: { rook: 'pilot' } }],
-      ['tully', 'Mantle is cracked. The clockwork is sound. He looked after it, your father. I could have it turning by Friday.', { cam: 'b', look: { tully: [0.3, 0.9, -1.78] } }],
+      ['tully', 'Mantle is cracked. The clockwork is sound. He looked after it, your father. I could have it turning by Friday.', { cam: 'b', look: { tully: [0.8, 0.95, -1.0] } }],
       ['nell', 'It is for sale, Mister Tully.', { cam: 'a' }],
       ['tully', 'Then it will fetch more if it works, will it not.', { cam: 'b' }],
       ['pilot', 'Nell. Let him.', { cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 29] }],
