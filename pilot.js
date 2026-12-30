@@ -46,7 +46,7 @@ export function loadPilot(base = 'assets/') { // resolves true when the figure c
 }
 const dark = hex => { const c = new THREE.Color(hex).convertLinearToSRGB(); return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b < 0.47; };
 function nameTex(name) { if (name === nameKey) return; nameKey = name; U.uName.value?.dispose(); const c = document.createElement('canvas'); c.width = 512; c.height = 116; const x = c.getContext('2d');
-  x.fillStyle = '#fff'; x.font = '800 70px Archivo, "Arial Narrow", Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText((name || '').toUpperCase(), 256, 62, 470); U.uName.value = new THREE.CanvasTexture(c); }
+  x.fillStyle = '#fff'; x.font = '700 62px B612, "Arial Narrow", Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText((name || '').toUpperCase(), 256, 62, 470); U.uName.value = new THREE.CanvasTexture(c); }
 
 // One picture of the pilot, drawn with the game's own renderer into a side buffer and handed back as an image address ('' until the model has loaded). shot: 'full' or 'bust'.
 // env: the sky's reflection map, so a mirror visor has something to mirror. turn: radians the figure is turned from facing the camera.

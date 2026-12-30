@@ -25,7 +25,7 @@ grading, procedural instancing, PBR textures, planar reflectors, emissive bloom,
 - `battle.js`: `air` + `wind()` (steady wind and four sizes of gust); proportional-navigation missiles with a 0.22 s drop before the motor lights (`m.wait`),
   `m.quat` at launch; heat-seeker lock range by aspect and afterburner (`ac.heat`); `gunLine()` aim help (`ac.aimHelp`).
 - `main.js`: key ramp `kb`, `AIRS` per sky, aim help per control scheme, mouse aim calls `aimAt`, B612 Mono preloaded for the HUD canvas.
-- `index.html`, `hud.js`: Archivo (`assets/fonts/archivo.woff2`, width axis) and B612 Mono, hosted with the game. No Google Fonts call any more.
+- `index.html`, `hud.js`: B612 and B612 Mono, hosted with the game. No Google Fonts call any more.
   The HUD in the new font has not been looked at in a picture yet.
 - `deploy.sh`: copies `assets/` with its subfolders (it skipped `assets/fonts/` before and would have stopped on it).
 

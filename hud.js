@@ -6,11 +6,11 @@ import { leadDirection } from './battle.js';
 import { marker } from './missions.js';
 
 const v = new THREE.Vector3(), w = new THREE.Vector3(), f = new THREE.Vector3(), u = new THREE.Vector3();
-const WEAPON_NAME = { aam: 'MISSILE', rocket: 'ROCKET', bomb: 'BOMB' };
+const WEAPON_NAME = { aam: 'Missile', rocket: 'Rocket', bomb: 'Bomb' };
 
 export function createHud(canvas, camera, lens) {
   const x = canvas.getContext('2d'); let W = 1, H = 1, S = 1; const msgs = [];
-  function resize() { const r = Math.min(devicePixelRatio || 1, 2); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = W * r; canvas.height = H * r; x.setTransform(r, 0, 0, r, 0, 0); S = clamp(H / 900, 0.7, 1.4); }
+  function resize() { const r = Math.min(devicePixelRatio || 1, 2); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = W * r; canvas.height = H * r; x.setTransform(r, 0, 0, r, 0, 0); S = clamp(H / 900, 0.7, 1.4); for (const m of msgs) m.rows = null; }
   new ResizeObserver(resize).observe(canvas); resize();
   // World point to screen pixels, bent the same way the lens bends the picture. Returns null when behind the camera.
   function project(p, out) {
@@ -20,25 +20,42 @@ export function createHud(canvas, camera, lens) {
     out.x = (0.5 + cx) * W; out.y = (0.5 - cy) * H; out.on = Math.abs(cx) < 0.5 && Math.abs(cy) < 0.5; return out;
   }
   const P = { x: 0, y: 0, on: false }, P2 = { x: 0, y: 0, on: false };
-  const font = (px, weight = 600) => { x.font = `${weight >= 650 ? 700 : 400} ${Math.round(px * S * 0.82)}px "B612 Mono", ui-monospace, Menlo, Consolas, monospace`; };   // B612 Mono: the face drawn for cockpit screens; wider than the old condensed type, so set smaller
-  const text = (t, px, py, align = 'left') => { x.textAlign = align; x.fillText(t, px, py); };
-  const line = (...p) => { x.beginPath(); x.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) x.lineTo(p[i], p[i + 1]); x.stroke(); };
-  const circle = (cx, cy, r) => { x.beginPath(); x.arc(cx, cy, r, 0, 6.2832); x.stroke(); };
-  const say = (t, color = '#fff', life = 5) => { msgs.unshift({ t, color, life }); msgs.length = Math.min(msgs.length, 5); };
+  const font = (px, weight = 600) => { x.font = `${weight >= 650 ? 700 : 400} ${Math.max(11, Math.round(px * S * 0.86))}px "B612 Mono", ui-monospace, Menlo, Consolas, monospace`; };   // B612 Mono: the face drawn for cockpit screens; wider than the old condensed type, so set smaller
+  // Everything is drawn twice: a wide dark pass, then the light. It reads against snow and sun, and costs far less than a blurred canvas shadow.
+  const SHADE = 'rgba(0, 14, 9, 0.66)';
+  const ink = () => { const c = x.strokeStyle, l = x.lineWidth; x.strokeStyle = SHADE; x.lineWidth = l + 2.4; x.stroke(); x.strokeStyle = c; x.lineWidth = l; x.stroke(); };
+  const text = (t, px, py, align = 'left') => { const c = x.strokeStyle, l = x.lineWidth; x.textAlign = align; x.strokeStyle = SHADE; x.lineWidth = 2.6; x.strokeText(t, px, py); x.strokeStyle = c; x.lineWidth = l; x.fillText(t, px, py); };
+  const line = (...p) => { x.beginPath(); x.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) x.lineTo(p[i], p[i + 1]); ink(); };
+  const circle = (cx, cy, r) => { x.beginPath(); x.arc(cx, cy, r, 0, 6.2832); ink(); };
+  const glass = (px, py, w, h, a = 0.55) => { const c = x.fillStyle; x.fillStyle = `rgba(4, 16, 12, ${a})`; x.fillRect(px, py, w, h); x.fillStyle = c; };
+  const boxed = (t, px, py, w, h) => { glass(px, py, w, h); x.strokeRect(px, py, w, h); text(t, px + w / 2, py + h * 0.5 + h * 0.27, 'center'); };   // h is about 1.5 times the figures' height
+  const gauge = (px, py, w, h, share, n) => { glass(px, py, w, h, 0.4); const g = w / n; x.beginPath(); for (let i = 0; i < n; i++) if (share * n > i) x.rect(px + i * g, py, Math.min(1, share * n - i) * (g - 2), h); x.fill(); };   // a bar of n lit segments
+  // A moving scale: value at the middle, in a box with a pointer; side -1 puts the figures to the left of the line, 1 to the right.
+  function tape(px, cy, half, side, value, minor, major, k, unit) {
+    x.save(); x.beginPath(); x.rect(side < 0 ? px - 90 * S : px - 2, cy - half, 90 * S + 2, 2 * half); x.clip();
+    x.beginPath(); x.moveTo(px, cy - half); x.lineTo(px, cy + half); const lo = Math.max(0, Math.ceil((value - half / k) / minor)), hi = Math.floor((value + half / k) / minor);
+    for (let i = lo; i <= hi; i++) { const y = cy + (value - i * minor) * k; x.moveTo(px, y); x.lineTo(px + side * (i * minor % major ? 6 : 11) * S, y); } ink();
+    font(14); for (let i = Math.ceil(lo * minor / major); i * major <= hi * minor; i++) { const y = cy + (value - i * major) * k; if (Math.abs(y - cy) > 24 * S) text(String(i * major), px + side * 15 * S, y + 4 * S, side < 0 ? 'right' : 'left'); }
+    x.restore(); font(25, 700); const w = 80 * S, h = 30 * S, bx = side < 0 ? px - 12 * S - w : px + 12 * S; boxed(String(Math.round(value)), bx, cy - h / 2, w, h); line(px + side * 12 * S, cy - 6 * S, px + side * 3 * S, cy, px + side * 12 * S, cy + 6 * S);
+    font(13); text(unit, px + side * 4 * S, cy - half - 7 * S, side < 0 ? 'right' : 'left');
+  }
+  const say = (t, color = '#fff', life = 5) => { msgs.unshift({ t: String(t), color, life, rows: null }); msgs.length = Math.min(msgs.length, 5); };
+  const wrap = (t, wide = Math.min(W - 48, 760 * S)) => { const rows = ['']; for (const word of t.split(' ')) { const long = rows.at(-1) + (rows.at(-1) && ' ') + word; if (rows.at(-1) && x.measureText(long).width > wide) rows.push(word); else rows[rows.length - 1] = long; } return rows; };
 
   function draw(dt, st) {
     x.clearRect(0, 0, W, H);
     const { player: p, battle, mission, aimDir, view } = st; if (!p) return;
-    const jet = !p.spec.power, col = st.color || (jet ? '#6dff9a' : '#ffd98a'), red = '#ff5a4a', blue = '#7cc4ff';
-    x.lineWidth = 1.6 * S; x.strokeStyle = col; x.fillStyle = col; x.shadowColor = 'rgba(0,0,0,0.75)'; x.shadowBlur = 4;
+    const jet = !p.spec.power, col = st.color || (jet ? '#7df7a6' : '#ffd98a'), red = '#ff6b58', blue = '#7cc4ff';
+    x.lineWidth = 1.6 * S; x.lineJoin = 'round'; x.strokeStyle = col; x.fillStyle = col;
     p.forward(f); const speed = p.vel.length();
 
     if (p.alive) {
       // Horizon and pitch ladder (jets), where the nose points, where the aircraft is going, where the mouse asks it to go.
-      if (jet) { x.globalAlpha = 0.55; const hd = Math.atan2(f.x, -f.z);
-        for (let deg = -60; deg <= 60; deg += 10) { const e = deg * Math.PI / 180, half = deg ? 0.07 : 0.2;
+      if (jet) { x.globalAlpha = 0.6; const hd = Math.atan2(f.x, -f.z);
+        for (let deg = -60; deg <= 60; deg += 10) { if (deg && p.onGround) continue; const e = deg * Math.PI / 180, half = (deg ? 0.085 : 0.2) / Math.cos(e);
           const a = project(v.set(Math.sin(hd - half) * Math.cos(e), Math.sin(e), -Math.cos(hd - half) * Math.cos(e)).multiplyScalar(5000).add(camera.position), P), b = a && project(w.set(Math.sin(hd + half) * Math.cos(e), Math.sin(e), -Math.cos(hd + half) * Math.cos(e)).multiplyScalar(5000).add(camera.position), P2);
-          if (a && b && (a.on || b.on)) { x.setLineDash(deg < 0 ? [6 * S, 5 * S] : []); line(a.x, a.y, b.x, b.y); if (deg) { font(13); text(String(deg), b.x + 6, b.y + 4); } } }
+          if (a && b && (a.on || b.on) && Math.min(a.y, b.y) > 72 * S && (view !== 'cockpit' || Math.max(a.y, b.y) < H * 0.6)) { x.setLineDash(deg < 0 ? [6 * S, 5 * S] : []); const dx = b.x - a.x, dy = b.y - a.y, q = 0.32, e2 = deg ? Math.sign(deg) * 0.07 : 0, nx = -dy * e2, ny = dx * e2;   // a bar either side of a gap; the ends turn toward the horizon
+            line(a.x + nx, a.y + ny, a.x, a.y, a.x + dx * q, a.y + dy * q); line(b.x - dx * q, b.y - dy * q, b.x, b.y, b.x + nx, b.y + ny); if (deg) { x.setLineDash([]); font(13); text(String(Math.abs(deg)), b.x + 7 * S, b.y + 5 * S); text(String(Math.abs(deg)), a.x - 7 * S, a.y + 5 * S, 'right'); } } }
         x.setLineDash([]); x.globalAlpha = 1;
         if (speed > 20 && project(w.copy(p.vel).multiplyScalar(1500 / speed).add(p.pos), P)) { circle(P.x, P.y, 7 * S); line(P.x - 18 * S, P.y, P.x - 7 * S, P.y); line(P.x + 7 * S, P.y, P.x + 18 * S, P.y); line(P.x, P.y - 7 * S, P.x, P.y - 13 * S); } }
       if (project(w.copy(f).multiplyScalar(1200).add(p.pos), P)) { const s = 9 * S; line(P.x - s, P.y, P.x - s * 0.35, P.y); line(P.x + s * 0.35, P.y, P.x + s, P.y); line(P.x, P.y - s, P.x, P.y - s * 0.35); line(P.x, P.y + s * 0.35, P.x, P.y + s); if (!jet) circle(P.x, P.y, 26 * S); }
@@ -52,8 +69,8 @@ export function createHud(canvas, camera, lens) {
     const tgt = p.target;
     for (const ac of battle.aircraft) { if (ac === p || !ac.alive) continue; const d = ac.pos.distanceTo(p.pos); if (d > 30000 || !project(ac.pos, P) || !P.on) continue;
       const foe = ac.team !== p.team, s = clamp(1400 / d, 0.5, 1) * 12 * S; x.strokeStyle = x.fillStyle = foe ? red : blue; x.globalAlpha = ac === tgt ? 1 : 0.8;
-      if (foe) x.strokeRect(P.x - s, P.y - s, 2 * s, 2 * s); else line(P.x - s, P.y + s * 0.6, P.x, P.y - s * 0.6, P.x + s, P.y + s * 0.6);
-      font(12); text(foe ? (d / 1852).toFixed(1) : ac.name, P.x, P.y + s + 13 * S, 'center'); }
+      if (ac === tgt && p.weapon === 'aam' && p.lock >= 1) continue; if (foe) line(P.x - s, P.y - s, P.x + s, P.y - s, P.x + s, P.y + s, P.x - s, P.y + s, P.x - s, P.y - s - 0.8 * S); else line(P.x - s, P.y + s * 0.6, P.x, P.y - s * 0.6, P.x + s, P.y + s * 0.6);
+      if (ac !== tgt) { font(12); text(foe ? (d / 1852).toFixed(1) : ac.name, P.x, P.y + s + 16 * S, 'center'); } }
     for (const g of battle.ground) { if (!g.alive || g.team === p.team || g.parent) continue; const d = g.pos.distanceTo(p.pos); if (d > 16000 || !project(g.pos, P) || !P.on) continue;
       x.strokeStyle = x.fillStyle = g.tag ? red : '#ff9a4a'; x.globalAlpha = g === tgt ? 1 : 0.75; const s = 7 * S; line(P.x, P.y - s, P.x + s, P.y, P.x, P.y + s, P.x - s, P.y, P.x, P.y - s); if (d < 9000) { font(11); text(g.kind.toUpperCase(), P.x, P.y + s + 12 * S, 'center'); } }
     x.globalAlpha = 1;
@@ -61,41 +78,46 @@ export function createHud(canvas, camera, lens) {
     if (tgt && tgt.alive && p.alive) {
       const d = tgt.pos.distanceTo(p.pos), tv = tgt.vel || u.set(0, 0, 0), closure = -(w.copy(tv).sub(p.vel).dot(v.copy(tgt.pos).sub(p.pos)) / d);
       x.strokeStyle = x.fillStyle = red;
-      if (project(tgt.pos, P) && P.on) { const s = 20 * S; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line(P.x + a * s, P.y + b * s * 0.5, P.x + a * s, P.y + b * s, P.x + a * s * 0.5, P.y + b * s);
-        font(14); text(`${tgt.spec ? tgt.spec.name : tgt.kind.toUpperCase()}  ${(d / 1852).toFixed(1)} NM  ${closure >= 0 ? '+' : ''}${(closure * KT).toFixed(0)} KT`, P.x, P.y - 28 * S, 'center');
+      if (project(tgt.pos, P) && P.on) { const s = 20 * S; if (!(p.weapon === 'aam' && p.lock >= 1)) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line(P.x + a * s, P.y + b * s * 0.5, P.x + a * s, P.y + b * s, P.x + a * s * 0.5, P.y + b * s);
+        font(14, 700); text(`${tgt.spec ? tgt.spec.name : tgt.kind.toUpperCase()}  ${(d / 1852).toFixed(1)} nm  ${closure >= 0 ? '+' : ''}${(closure * KT).toFixed(0)} kt`, P.x, P.y - 38 * S, 'center');
         if (tgt.spec) { x.fillRect(P.x - 20 * S, P.y + 26 * S, 40 * S * clamp(tgt.hp / tgt.spec.hp, 0, 1), 3 * S); }
-        if (p.weapon === 'aam' && p.lock > 0) { x.strokeStyle = p.lock >= 1 ? red : '#ffd24a'; const r = 30 * S; x.beginPath(); x.arc(P.x, P.y, r, -1.57, -1.57 + 6.283 * p.lock); x.stroke(); if (p.lock >= 1) { font(18, 700); x.fillStyle = red; text('SHOOT', P.x, P.y + 52 * S, 'center'); } }
+        if (p.weapon === 'aam' && p.lock > 0) { x.strokeStyle = p.lock >= 1 ? red : '#ffd24a'; const r = 30 * S; x.beginPath(); x.arc(P.x, P.y, r, -1.57, -1.57 + 6.283 * p.lock); ink(); if (p.lock >= 1) line(P.x, P.y - r, P.x + r, P.y, P.x, P.y + r, P.x - r, P.y, P.x, P.y - r); if (p.lock >= 1) { font(18, 700); x.fillStyle = red; text('SHOOT', P.x, P.y + 52 * S, 'center'); } }
       } else { // off screen: an arrow on a ring round the centre
         v.copy(tgt.pos).sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()); const a = Math.atan2(v.x, v.y), r = Math.min(W, H) * 0.36, ax = W / 2 + Math.sin(a) * r, ay = H / 2 - Math.cos(a) * r;
         x.save(); x.translate(ax, ay); x.rotate(a); x.beginPath(); x.moveTo(0, -12 * S); x.lineTo(8 * S, 8 * S); x.lineTo(-8 * S, 8 * S); x.closePath(); x.fill(); x.restore(); font(12); text((d / 1852).toFixed(1), ax, ay + 24 * S, 'center'); }
-      if (tgt.spec && d < 1800 && project(leadDirection(p.pos, p.vel, tgt.pos, tv, p.spec.gun.speed, w).multiplyScalar(d).add(p.pos), P) && P.on) { x.strokeStyle = '#ffe14a'; x.lineWidth = 2.2 * S; circle(P.x, P.y, 8 * S); x.lineWidth = 1.6 * S; }
+      if (tgt.spec && d < 1800 && project(leadDirection(p.pos, p.vel, tgt.pos, tv, p.spec.gun.speed, w).multiplyScalar(d).add(p.pos), P) && P.on) { x.strokeStyle = '#ffe14a'; x.lineWidth = 2.2 * S; circle(P.x, P.y, 11 * S); x.fillStyle = '#ffe14a'; x.fillRect(P.x - 1.5, P.y - 1.5, 3, 3); x.lineWidth = 1.6 * S; }
     }
     // Next gate or landing spot.
     const mk = mission && marker(mission);
     if (mk) { v.set(mk.x, mk.y, mk.z); const d = v.distanceTo(p.pos); x.strokeStyle = x.fillStyle = '#ffe14a';
-      if (project(v, P) && P.on) { const s = 12 * S; line(P.x, P.y - s, P.x + s, P.y, P.x, P.y + s, P.x - s, P.y, P.x, P.y - s); font(13); text(`${mk.label}  ${(d / 1852).toFixed(1)} NM`, P.x, P.y - 18 * S, 'center'); }
+      if (project(v, P) && P.on) { const s = 12 * S; line(P.x, P.y - s, P.x + s, P.y, P.x, P.y + s, P.x - s, P.y, P.x, P.y - s); font(13); text(`${mk.label}  ${(d / 1852).toFixed(1)} nm`, P.x, P.y - 18 * S, 'center'); }
       else { v.sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()); const a = Math.atan2(v.x, v.y), r = Math.min(W, H) * 0.3; x.save(); x.translate(W / 2 + Math.sin(a) * r, H / 2 - Math.cos(a) * r); x.rotate(a); x.beginPath(); x.moveTo(0, -10 * S); x.lineTo(7 * S, 7 * S); x.lineTo(-7 * S, 7 * S); x.closePath(); x.fill(); x.restore(); } }
 
-    // Flight data, bottom left: speed in knots and altitude in feet, large.
-    x.strokeStyle = x.fillStyle = col; const L = 28 * S, Bm = H - 30 * S - H * (st.lift || 0);   // lift: the share of the screen the on-screen controls take at the bottom, so the instruments sit above them, not under the thumbs
-    font(15); x.globalAlpha = 0.8; text(st.metric ? 'KM/H' : 'KTS', L, Bm - 62 * S); text(st.metric ? 'M' : 'FT', L + 150 * S, Bm - 62 * S); x.globalAlpha = 1;
-    font(58, 700); text((p.ias * (st.metric ? 3.6 : KT)).toFixed(0), L, Bm - 8 * S); text((p.pos.y * (st.metric ? 1 : FT)).toFixed(0), L + 150 * S, Bm - 8 * S);
-    font(15); text(`G ${p.g.toFixed(1)}    AOA ${(p.alpha * 57.3).toFixed(0)}°    ${jet ? 'M ' + p.mach.toFixed(2) : 'VS ' + (p.vel.y * FT * 60).toFixed(0)}    HDG ${String(Math.round(p.heading * 57.3) % 360).padStart(3, '0')}`, L, Bm + 14 * S);
-    x.strokeRect(L, Bm - 112 * S, 150 * S, 9 * S); x.fillRect(L, Bm - 112 * S, 150 * S * Math.min(p.thr, 0.9) / 0.9 * (jet ? 0.82 : 1), 9 * S); if (jet && p.ab > 0) { x.fillStyle = '#ff9a3a'; x.fillRect(L + 150 * S * 0.82, Bm - 112 * S, 150 * S * 0.18 * p.ab, 9 * S); x.fillStyle = col; }
-    font(12); text(jet && p.ab > 0 ? 'AFTERBURNER' : 'THROTTLE', L, Bm - 118 * S);
-    const tags = [p.gearDown ? 'GEAR' : '', p.flapsDown ? 'FLAPS' : '', p.input.brake ? 'BRAKE' : '', p.trapped ? 'WIRE' : ''].filter(Boolean).join('  '); font(15, 700); text(tags, L + 170 * S, Bm - 104 * S);
-    // Weapons and damage, bottom right.
-    const Rr = W - 28 * S; font(18, 700); text(`GUN ${p.ammo}`, Rr, Bm - 54 * S, 'right');
-    ['aam', 'rocket', 'bomb'].filter(k => p.spec.stores[k]).forEach((k, i) => { x.globalAlpha = k === p.weapon ? 1 : 0.45; text(`${k === p.weapon ? '▸ ' : ''}${WEAPON_NAME[k]} ${p.stores[k]}`, Rr, Bm - (30 - i * 22) * S, 'right'); }); x.globalAlpha = 1;
-    if (p.spec.flares) { font(15); text(`FLARES ${p.flares}`, Rr, Bm - 78 * S, 'right'); }
-    const hp = p.hp / p.spec.hp; x.fillStyle = hp > 0.6 ? col : hp > 0.3 ? '#ffd24a' : red; x.fillRect(Rr - 150 * S, Bm - 112 * S, 150 * S * hp, 9 * S); x.strokeStyle = x.fillStyle; x.strokeRect(Rr - 150 * S, Bm - 112 * S, 150 * S, 9 * S); font(12); text('AIRFRAME', Rr, Bm - 118 * S, 'right');
-    // Heading tape, top centre.
-    x.strokeStyle = x.fillStyle = col; const hdg = p.heading * 57.3; font(13); x.save(); x.beginPath(); x.rect(W / 2 - 170 * S, 0, 340 * S, 50 * S); x.clip();
-    for (let d = Math.floor(hdg / 10) * 10 - 40; d <= hdg + 40; d += 10) { const px = W / 2 + (d - hdg) * 4.2 * S, n = ((d % 360) + 360) % 360; line(px, 30 * S, px, 38 * S); text(n % 90 === 0 ? 'NESW'[n / 90] : String(n / 10).padStart(2, '0'), px, 24 * S, 'center'); }
-    x.restore(); line(W / 2, 40 * S, W / 2 - 5 * S, 48 * S, W / 2 + 5 * S, 48 * S, W / 2, 40 * S);
+    // Speed and height, on moving scales either side of the aim, where your eyes already are.
+    x.strokeStyle = x.fillStyle = col; const lift = st.lift || 0, slim = W < 600, L = 28 * S, Rr = W - 28 * S, Bm = H - 30 * S - H * lift;   // lift: the share of the screen the on-screen controls take at the bottom, so the instruments sit above them, not under the thumbs
+    // With the touch buttons up there is less room: shorter scales, and only what the buttons do not already say.
+    const D = Math.min(W * (lift && !slim ? 0.22 : 0.27), 340 * S), cy = H * (!lift ? 0.46 : slim ? (1 - lift) * 0.56 : 0.36), half = (slim ? 80 : lift ? 62 : 122) * S, met = st.metric, row = (px, i, t, al) => text(t, px, cy + half + (20 + i * 19) * S, al);
+    tape(W / 2 - D, cy, half, -1, p.ias * (met ? 3.6 : KT), met ? 20 : 10, met ? 100 : 50, (met ? 0.62 : 1.15) * S, met ? 'km/h' : 'kt'); tape(W / 2 + D, cy, half, 1, Math.max(0, p.pos.y * (met ? 1 : FT)), met ? 20 : 100, met ? 100 : 500, (met ? 0.5 : 0.13) * S, met ? 'm' : 'ft');
+    font(15); let n = 0; if (jet) row(W / 2 - D, n++, `M ${p.mach.toFixed(2)}`, 'right'); row(W / 2 - D, n++, `G ${p.g.toFixed(1)}`, 'right'); if (!lift) row(W / 2 - D, n++, `AoA ${(p.alpha * 57.3).toFixed(0)}`, 'right');
+    const vs = p.vel.y * (met ? 1 : FT * 60), low = p.agl < 1500; if (!lift || !low) row(W / 2 + D, 0, `VS ${vs < 0 ? '−' : '+'}${met ? Math.abs(vs).toFixed(0) : Math.round(Math.abs(vs) / 50) * 50}`); if (low) row(W / 2 + D, lift ? 0 : 1, `R ${Math.max(0, p.agl * (met ? 1 : FT)).toFixed(0)}`);   // R: height over what is below
+    // Engine, and what is hanging out in the wind, bottom left.
+    if (!lift) { const w1 = (slim ? 116 : 168) * S, thr = Math.min(p.thr, 0.9) / 0.9; font(14); text('Throttle', L, Bm - 17 * S); font(15, 700); text(jet && p.ab > 0 ? 'A/B' : Math.round(thr * 100) + '%', L + w1, Bm - 17 * S, 'right');
+      gauge(L, Bm - 10 * S, w1 * (jet ? 0.8 : 1), 10 * S, thr, jet ? 12 : 15); if (jet) { x.fillStyle = '#ffab45'; gauge(L + w1 * 0.8 + 2, Bm - 10 * S, w1 * 0.2 - 2, 10 * S, p.ab, 3); x.fillStyle = col; } }
+    font(13, 700); let tx = L; for (const [t, on] of [['GEAR', p.gearDown], ['FLAPS', p.flapsDown], ['BRAKE', p.input.brake], ['WIRE', p.trapped]]) if (on) { const w2 = (t.length * 9.6 + 12) * S; boxed(t, tx, Bm - (lift ? 20 : 58) * S, w2, 20 * S); tx += w2 + 6 * S; }
+    // Weapons and damage, bottom right: a light for each round still on its rail, the one in hand in a box.
+    const arms = ['aam', 'rocket', 'bomb'].filter(k => p.spec.stores[k]), hp = p.hp / p.spec.hp, w3 = (slim ? 160 : 190) * S, X = Rr - w3; let y = Bm - 48 * S;
+    const stock = (name, left, full, lit) => { x.globalAlpha = lit || !left ? 1 : 0.85; if (lit) { glass(X - 8 * S, y - 16 * S, w3 + 16 * S, 22 * S); x.strokeRect(X - 8 * S, y - 16 * S, w3 + 16 * S, 22 * S); } font(15, lit ? 700 : 400); if (!left) x.fillStyle = red; text(name, X, y); text(String(left), Rr, y, 'right');
+      if (full <= 8) { x.beginPath(); for (let i = 0; i < left; i++) x.rect(Rr - (34 + i * 9) * S, y - 11 * S, 5 * S, 12 * S); x.fill(); } x.fillStyle = col; x.globalAlpha = 1; y -= 25 * S; };
+    if (p.spec.flares && !lift) stock('Flares', p.flares, 99); for (const k of arms.reverse()) if (!lift || k === p.weapon) stock(WEAPON_NAME[k], p.stores[k], p.spec.stores[k], k === p.weapon); stock('Gun', p.ammo, 999);
+    x.fillStyle = hp > 0.6 ? col : hp > 0.3 ? '#ffd24a' : red; font(14); text('Airframe', X, Bm - 17 * S); font(15, 700); text(Math.max(0, Math.round(hp * 100)) + '%', Rr, Bm - 17 * S, 'right'); gauge(X, Bm - 10 * S, w3, 10 * S, Math.max(0, hp), 15);
+    // Heading tape, top centre, with the heading itself in a box under it.
+    x.strokeStyle = x.fillStyle = col; const hdg = p.heading * 57.3; font(13); x.save(); x.beginPath(); x.rect(W / 2 - (slim ? 82 : 150) * S, 0, (slim ? 164 : 300) * S, 40 * S); x.clip(); x.beginPath(); const from = Math.floor(hdg / 5) * 5 - 40;
+    for (let d = from; d <= hdg + 40; d += 5) { const px = W / 2 + (d - hdg) * 4.2 * S; x.moveTo(px, (d % 10 ? 28 : 24) * S); x.lineTo(px, 33 * S); } ink();
+    for (let d = from + (from % 10 ? 5 : 0); d <= hdg + 40; d += 10) { const m = ((d % 360) + 360) % 360; text(m % 90 === 0 ? 'NESW'[m / 90] : String(m / 10).padStart(2, '0'), W / 2 + (d - hdg) * 4.2 * S, 19 * S, 'center'); }
+    x.restore(); font(16, 700); boxed(String(Math.round(hdg + 360) % 360).padStart(3, '0'), W / 2 - 23 * S, 37 * S, 46 * S, 21 * S);
     // Radar, top right: you at the centre, nose up.
-    const rr = 66 * S, rx = W - 28 * S - rr, ry = 26 * S + rr, range = 12000, hd = p.heading;
-    x.globalAlpha = 0.35; x.fillStyle = '#04100a'; x.beginPath(); x.arc(rx, ry, rr, 0, 6.2832); x.fill(); x.globalAlpha = 0.6; x.strokeStyle = col; circle(rx, ry, rr); circle(rx, ry, rr / 2); line(rx, ry - rr, rx, ry + rr); line(rx - rr, ry, rx + rr, ry); x.globalAlpha = 1;
+    const rr = (slim ? 46 : 66) * S, rx = W - (slim ? 14 : 28) * S - rr, ry = 26 * S + rr, range = 12000, hd = p.heading;
+    x.fillStyle = 'rgba(4, 16, 12, 0.5)'; x.beginPath(); x.arc(rx, ry, rr, 0, 6.2832); x.fill(); x.fillStyle = x.strokeStyle = col; circle(rx, ry, rr); x.globalAlpha = 0.5; circle(rx, ry, rr / 2); x.beginPath(); for (let i = 0; i < 12; i++) { const a = i * 0.5236 - hd, q = i % 3 ? 0.93 : 0.86; x.moveTo(rx + Math.sin(a) * rr, ry - Math.cos(a) * rr); x.lineTo(rx + Math.sin(a) * rr * q, ry - Math.cos(a) * rr * q); } ink(); x.globalAlpha = 1; font(12, 700); text('N', rx - Math.sin(hd) * rr * 0.74, ry - Math.cos(hd) * rr * 0.74 + 4 * S, 'center');
     const blip = (pos, color, big, sq) => { const dx = pos.x - p.pos.x, dz = pos.z - p.pos.z, c = Math.cos(hd), s = Math.sin(hd); let bx = (dx * c + dz * s) / range, by = (-dx * s + dz * c) / range; const m = Math.hypot(bx, by); if (m > 1) { bx /= m; by /= m; } x.fillStyle = color; const z = (big ? 3.4 : 2.4) * S; sq ? x.fillRect(rx + bx * rr - z, ry + by * rr - z, 2 * z, 2 * z) : (x.beginPath(), x.arc(rx + bx * rr, ry + by * rr, z, 0, 6.2832), x.fill()); };
     for (const g of battle.ground) if (g.alive && g.team !== p.team && !g.parent) blip(g.pos, '#ff9a4a', g === tgt, true);
     for (const ac of battle.aircraft) if (ac.alive && ac !== p) blip(ac.pos, ac.team === p.team ? blue : red, ac === tgt);
@@ -103,16 +125,21 @@ export function createHud(canvas, camera, lens) {
     if (mk) blip(mk, '#ffe14a', true, true);
     x.fillStyle = col; x.beginPath(); x.moveTo(rx, ry - 5 * S); x.lineTo(rx + 4 * S, ry + 4 * S); x.lineTo(rx - 4 * S, ry + 4 * S); x.fill();
     // Objectives, top left.
-    if (mission) { font(17, 700); x.fillStyle = '#fff'; text(mission.def.title.toUpperCase(), L, 34 * S); font(15);
-      mission.objectives.forEach((o, i) => { x.fillStyle = o.done ? '#7dff9c' : i === mission.current ? '#fff' : 'rgba(255,255,255,0.5)'; text(`${o.done ? '✓' : i === mission.current ? '▸' : '·'} ${o.text}`, L, (56 + i * 20) * S); });
-      const foes = battle.aircraft.filter(a => a.alive && a.team !== p.team).length; x.fillStyle = 'rgba(255,255,255,0.75)'; text(`${Math.floor(mission.time / 60)}:${String(Math.floor(mission.time % 60)).padStart(2, '0')}   KILLS ${p.kills + (p.groundKills || 0)}${foes ? '   BANDITS ' + foes : ''}`, L, (60 + mission.objectives.length * 20) * S); }
+    if (mission) { x.save(); if (slim) x.translate(-12 * S, 66 * S); else if (lift) x.translate(0, 38); font(17, 700); x.fillStyle = '#fff'; text(mission.def.title, L, 34 * S); font(15);
+      mission.objectives.forEach((o, i) => { x.fillStyle = o.done ? col : i === mission.current ? '#fff' : 'rgba(255,255,255,0.62)'; text(`${o.done ? '✓' : i === mission.current ? '▸' : '·'} ${o.text}`, L, (56 + i * 20) * S); });
+      const foes = battle.aircraft.filter(a => a.alive && a.team !== p.team).length; x.fillStyle = 'rgba(255,255,255,0.75)'; text(`Kills ${p.kills + (p.groundKills || 0)}${foes ? '   Bandits ' + foes : ''}`, L, (60 + mission.objectives.length * 20) * S); x.restore(); }
     // Warnings, centre.
     const warn = []; if (p.alive) { if (p.threat > 0) warn.push(['MISSILE', red]); if (st.pullUp) warn.push(['PULL UP', red]); if (st.stall) warn.push(['STALL', '#ffd24a']); if (p.g > p.spec.gMax - 0.3) warn.push(['MAX G', '#ffd24a']);
       if (!p.gearDown && p.agl < 150 && p.ias < p.spec.vStall * 1.6 && !p.onGround) warn.push(['GEAR', '#ffd24a']); if (p.gearDown && p.ias > p.spec.vStall * 3.2) warn.push(['GEAR DOWN', '#ffd24a']); }
-    font(26, 700); warn.forEach(([t, c], i) => { if (Math.floor(st.clock * 4) % 2 || c !== red) { x.fillStyle = c; text(t, W / 2, H * 0.66 + i * 30 * S, 'center'); } });
-    if (st.hint) { font(18, 600); x.fillStyle = '#fff'; text(st.hint, W / 2, H * 0.8, 'center'); }
+    if (st.pullUp && p.alive && st.clock * 4 % 2 > 1) { x.strokeStyle = red; x.lineWidth = 4 * S; const q = 90 * S; line(W / 2 - q, cy - q, W / 2 + q, cy + q); line(W / 2 + q, cy - q, W / 2 - q, cy + q); x.lineWidth = 1.6 * S; }   // the big cross every fighter shows when the ground is next
+    font(24, 700); warn.forEach(([t, c], i) => { if (c === red && Math.floor(st.clock * 4) % 2) return; x.fillStyle = x.strokeStyle = c; boxed(t, W / 2 - 84 * S, H * 0.64 + i * 37 * S, 168 * S, 32 * S); });
     // Radio messages.
-    font(16, 600); msgs.forEach((m, i) => { m.life -= dt; x.globalAlpha = clamp(m.life, 0, 1); x.fillStyle = m.color; text(m.t, W / 2, H * 0.16 + i * 22 * S, 'center'); }); x.globalAlpha = 1; while (msgs.length && msgs[msgs.length - 1].life <= 0) msgs.pop();
+    font(16, 600); let my = slim ? 178 * S + 20 * S * (mission?.objectives.length || 0) : Math.max(H * 0.16, 74 + 12 * S);
+    const strip = rows => { for (const t of rows) { const w4 = x.measureText(t).width + 24 * S; glass(W / 2 - w4 / 2, my - 16 * S, w4, 22.5 * S, 0.45); text(t, W / 2, my, 'center'); my += 22 * S; } my += 5 * S; };
+    const wide = lift && !slim ? W * 0.41 : undefined;   // between the two scales
+    for (const m of msgs) { m.life -= dt; x.globalAlpha = clamp(m.life, 0, 1); x.fillStyle = m.color; strip(m.rows ||= wrap(m.t, wide)); } x.globalAlpha = 1;
+    if (st.hint) { x.fillStyle = '#fff'; if (!lift) { font(18); my = H * 0.8; } strip(wrap(st.hint, wide)); }   // what to do next: low down, or under the messages where thumbs do not cover it
+    while (msgs.length && msgs[msgs.length - 1].life <= 0) msgs.pop();
   }
   return { draw, say, clear() { x.clearRect(0, 0, W, H); msgs.length = 0; } };
 }

@@ -99,12 +99,12 @@ function fly(o = {}) {
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
   duel = null; capOff(); lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); else cine = null;
-  hud.say(def.title.toUpperCase(), '#ffb238', 6); if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
+  if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
 }
 // Story: a chapter opens on a slow turn round the aircraft with the world held still, the tale read over it between two black bars. Any key, click or tap begins.
 let cine = null, lines = [], lineT = 0, photo = null; const TEST_SKIP = TEST && !params.has('cine');
 function opening(def) { cine = { t: 0 }; $('hud').hidden = true; $('top').hidden = true; showPad(); const S = def.story, n = STORY.indexOf(def) + 1;
-  $('cineText').innerHTML = `<span class="label">${esc(S.place)}</span><h2><i>${ROMAN[n - 1]}.</i> ${esc(def.title)}</h2>${S.intro.map((p, i) => `<p style="animation-delay:${0.5 + i * 1.1}s">${esc(tell(p))}</p>`).join('')}${def.id === 'n9' ? `<ol class="board" style="animation-delay:${0.5 + S.intro.length * 1.1}s">${[...NAMES.slice(0, 9), save.name || 'You'].map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}<button class="go" id="cineGo" style="animation-delay:${0.6 + S.intro.length * 1.1}s">Begin</button><small>or press any key</small>`;
+  $('cineText').innerHTML = `<span class="label">Chapter ${n}. ${esc(S.place)}</span><h2>${esc(def.title)}</h2>${S.intro.map((p, i) => `<p style="animation-delay:${0.5 + i * 1.1}s">${esc(tell(p))}</p>`).join('')}${def.id === 'n9' ? `<ol class="board" style="animation-delay:${0.5 + S.intro.length * 1.1}s">${[...NAMES.slice(0, 9), save.name || 'You'].map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}<button class="go" id="cineGo" style="animation-delay:${0.6 + S.intro.length * 1.1}s">Begin</button><small>or press any key</small>`;
   $('cine').hidden = false; $('cine').onclick = begin; $('cineGo').focus({ preventScroll: true }); }
 function begin() { if (!cine || cine.t < 0.4) return; cine = null; mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
 addEventListener('keydown', e => { if (intro) { e.preventDefault(); if (intro.again && (e.code === 'Escape' || e.code === 'Space')) introEnd(); return; }
@@ -331,7 +331,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 23, NEWS = ['Guns fire rounds you can see: glowing tracers, flame at the muzzle, and brass cases falling away', 'Missiles, rockets, flares, bombs and bullet hits are rebuilt: motor flame and smoke, fire that burns down into black smoke, earth thrown up, sparks off metal', 'Fire, smoke and tracers now show in front of clouds instead of vanishing behind them', 'Subtitles come in word by word as they are spoken, with the speaker\'s name and a voice meter', 'A new aircraft carrier: island with bridge windows and masts, deck crew, tractors, a crane and deck markings'];
+const RELEASE = 24, NEWS = ['The menus are now cockpit displays: glass set into painted metal, push keys that light up, and an amber key that starts the flight', 'The head-up display is new: speed and height run on moving scales beside your aim, with a proper pitch ladder', 'Each missile, rocket and bomb left is a light, and the weapon in your hand is boxed', 'A red cross flashes across the view when you must pull up', 'The briefing map shows your heading and range rings, and subtitles match the new look'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -397,7 +397,7 @@ function updateCamera(dt, alpha) {
 // ---------------------------------------------------------------- flow: pause, results
 function pause(on) { paused = on && !net; if (on) { document.exitPointerLock?.(); card(net ? 'Room ' + ui.room : 'Paused', net ? 'The fight goes on while this is open.' : mission.def.brief, settingsNow(), [['Resume', () => { pause(false); lockPointer(); }, true], ...(net ? [] : [['Restart', () => { fly(); lockPointer(); }]]), ['Settings', () => openSheet('controls')], ['Sound', () => openSheet('sound')], ['Controllers', () => openSheet('devices')], ...(net ? [] : [['Photo', () => shoot(true)]]), [net ? 'Leave room' : 'Menu', () => net || mission.time < 15 || mission.status !== 'running' ? toMenu() : card('Leave this flight?', 'The sortie ends here and nothing from it is kept.', '', [['Keep flying', () => pause(true), true], ['Leave', toMenu]])]]); } else { $('panel').hidden = true; $('sheet').hidden = true; } }
 const quality = () => stage.lite ? 'Performance' : QUAL[stage.quality];
-const MODELS = { assisted: 'Assisted', pilot: 'Hands-on', realistic: 'Realistic' }, ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii'], QUAL = ['Low', 'Medium', 'High', 'Ultra'];
+const MODELS = { assisted: 'Assisted', pilot: 'Hands-on', realistic: 'Realistic' }, QUAL = ['Low', 'Medium', 'High', 'Ultra'];
 const settingsNow = () => `Controls: ${{ auto: 'Auto', mouse: 'Mouse aim', pointer: 'Point to fly', keys: 'Keyboard', touch: 'Touch' }[save.controls]} · Flight model: ${MODELS[save.model] || 'Assisted'}\nGraphics: ${save.quality === 'auto' ? 'Auto, now ' : ''}${quality()} · Sound: ${save.mute ? 'muted' : save.volume + ' of 12'} · Push forward: ${save.invert ? 'nose down' : 'nose up'}`;   // what the pause card shows of your settings
 let sheetSub = 'controls';
 function openSheet(sub) { if (sub) sheetSub = sub; const tabs = $('sheetTabs'), body = $('sheetBody'); tabs.textContent = body.textContent = '';   // Settings, Sound and Controllers over whatever is on screen: the menu or a paused flight
@@ -437,14 +437,17 @@ function drawMap(def) { // the level from above: north is up, sea dark, land by 
   const cv = $('map'), x = cv.getContext('2d'), W = cv.width, H = cv.height, X = wx => (wx - MAP.x0) / (MAP.x1 - MAP.x0) * W, Y = wz => (wz - MAP.z0) / (MAP.z1 - MAP.z0) * H;
   const L = land(), G = { autumn: [122, 78, 40], winter: [150, 162, 176], spring: [78, 116, 52], desert: [142, 106, 66], tropic: [36, 98, 54] }[L] || [58, 86, 60], R = L === 'tropic' ? [30, 30, 20] : L === 'winter' ? [70, 66, 60] : [90, 60, 80];
   if (mapBg?.land !== L) { mapBg = x.createImageData(W, H); mapBg.land = L; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const h = terrainHeight(MAP.x0 + (i + 0.5) / W * (MAP.x1 - MAP.x0), MAP.z0 + (j + 0.5) / H * (MAP.z1 - MAP.z0)), k = (j * W + i) * 4, t = clamp(h / 900, 0, 1);
-    mapBg.data.set(h <= 0 ? [13, 34, 52, 255] : [G[0] + R[0] * t, G[1] + R[1] * t, G[2] + R[2] * t, 255], k); } }
+    mapBg.data.set(h <= 0 ? [10, 27, 34, 255] : [G[0] + R[0] * t, G[1] + R[1] * t, G[2] + R[2] * t, 255], k); } }
   x.putImageData(mapBg, 0, 0);
+  x.fillStyle = 'rgba(134, 239, 176, 0.75)'; x.strokeStyle = 'rgba(134, 239, 176, 0.13)'; x.lineWidth = 1; x.beginPath(); for (let k = MAP.x0 + 6000; k < MAP.x1; k += 10000) { x.moveTo(X(k), 0); x.lineTo(X(k), H); } for (let k = MAP.z0 + 4000; k < MAP.z1; k += 10000) { x.moveTo(0, Y(k)); x.lineTo(W, Y(k)); } x.stroke();   // a line every 10 km
+  x.font = '700 11px "B612 Mono", monospace'; x.fillText('N', W - 14, 24); x.fillRect(W - 11, 5, 1.5, 8);
   const dot = (wx, wz, col, r = 2.5, sq) => { x.fillStyle = col; x.beginPath(); sq ? x.rect(X(wx) - r, Y(wz) - r, r * 2, r * 2) : x.arc(X(wx), Y(wz), r, 0, 7); x.fill(); };
   dot(HOME.x, HOME.z, '#fff', 2.5, true); dot(CARRIER.x, CARRIER.z, '#7cc4ff', 2.5, true); dot(ENEMY_BASE.x, ENEMY_BASE.z, '#ff9a8a', 2, true);
   const s = startMission(def, scratch, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined });
   if (s.gates.length) { x.strokeStyle = '#ffb238'; x.lineWidth = 1; x.beginPath(); x.moveTo(X(s.player.pos.x), Y(s.player.pos.z)); for (const g of s.gates) x.lineTo(X(g.x), Y(g.z)); x.stroke(); for (const g of s.gates) dot(g.x, g.z, '#ffb238', 2); }
   for (const g of scratch.ground) if (g.tag) dot(g.pos.x, g.pos.z, '#ff4a3a', 2.5, true); for (const e of scratch.aircraft) if (e.team === 1) dot(e.pos.x, e.pos.z, '#ff4a3a', 2);
-  dot(s.player.pos.x, s.player.pos.z, '#6dff9a', 3); return s;
+  const px = X(s.player.pos.x), py = Y(s.player.pos.z), a = s.player.heading; x.strokeStyle = 'rgba(134, 239, 176, 0.5)'; for (const km of [5, 10]) { x.beginPath(); x.arc(px, py, km * 1000 / (MAP.x1 - MAP.x0) * W, 0, 7); x.stroke(); }   // you, pointing the way you will face, with rings at 5 and 10 km
+  x.save(); x.translate(px, py); x.rotate(a); x.fillStyle = '#86efb0'; x.beginPath(); x.moveTo(0, -7); x.lineTo(5, 5); x.lineTo(0, 2.5); x.lineTo(-5, 5); x.fill(); x.restore(); return s;
 }
 // ---------------------------------------------------------------- settings pages: the same pages serve the menu's Settings tab, the Sound and Controllers buttons in the top bar, and the pause card
 const SETS = [['controls', 'Controls'], ['sound', 'Sound'], ['devices', 'Controllers'], ['display', 'Display'], ['game', 'Game']], HUDC = { auto: '', amber: '#ffc24a', white: '#eef2f4', cyan: '#7fe8ff' }; let resetArmed = false;
@@ -516,9 +519,8 @@ function howTo() { const k = s => `<kbd>${s}</kbd>`;   // what does what, for ea
   return sets; }
 function drawMenu() {
   const page = $('page'); page.textContent = ''; document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === ui.tab));
-  $('fly').hidden = ui.tab !== 'campaign' && ui.tab !== 'free' && ui.tab !== 'story'; $('side').hidden = ui.tab === 'help' || ui.tab === 'settings'; $('wallet').innerHTML = `<span class="cs">${esc(save.name)}${save.name ? ' · ' : ''}</span>◆ ${save.coins} coins`;
-  const TAB = { story: ['i', 'Story'], campaign: ['ii', 'Campaign'], free: ['iii', 'Free flight'], online: ['iv', 'Online'], hangar: ['v', 'Hangar'], help: ['vi', 'How to play'], settings: ['vii', 'Settings'] };
-  $('chap').innerHTML = `<i>${TAB[ui.tab][0]}.</i><span>${TAB[ui.tab][1]}</span><span>${save.owner ? 'Owner · ' : ''}${rank().name} · ${medals()} of 105 medals</span>`; gate();
+  $('fly').hidden = ui.tab !== 'campaign' && ui.tab !== 'free' && ui.tab !== 'story'; $('side').hidden = ui.tab === 'help' || ui.tab === 'settings'; $('wallet').innerHTML = `◆ ${save.coins} coins`;
+  $('chap').innerHTML = `<b>${esc(save.name) || 'Pilot'}</b>${rank().name}${save.owner ? ', owner' : ''}<span>${medals()} of 105 medals</span>`; gate();
   $('fly').textContent = ui.tab === 'story' ? `Fly chapter ${ui.chapter + 1}` : ui.tab === 'campaign' ? 'Fly ' + level().title : 'Fly';
   if (heroKey !== ui.tab + save.aircraft) { heroKey = ui.tab + save.aircraft; heroAt = performance.now(); }                              // a new page or aircraft: the camera starts wide and pushes in
   const heading = (a, b = '') => { const key = ui.tab + a + b, h = el('h2', key !== lastTitle ? 'ttl play' : 'ttl', `<span class="l"><span>${a}</span></span>${b ? `<span class="l" style="--i:1"><span><em>${b}</em></span></span>` : ''}`); lastTitle = key; page.append(h); }, split = name => { const w = name.split(' '); return w.length > 1 ? [w.slice(0, -1).join(' '), w.at(-1)] : [name]; };
@@ -534,13 +536,13 @@ function drawMenu() {
   if (ui.tab === 'story') { const done = save.owner ? STORY.length : Math.min(save.story || 0, STORY.length); ui.chapter = Math.min(ui.chapter, done, STORY.length - 1);
     heading('Operation', 'Northlight'); page.append(el('p', 'note', 'Eleven chapters. A new pilot, a quiet island squadron, and the week the quiet ended. Finish a chapter to open the next.')); const list = el('div', 'list');
     STORY.forEach((l, i) => { const open = i <= done, bt = el('button', 'item'); bt.disabled = !open; bt.setAttribute('aria-pressed', i === ui.chapter);
-      bt.innerHTML = `<b>${ROMAN[i]}.</b><span>${open ? l.title : 'Locked'}</span><i>${open ? esc(l.story.place.split('.')[0]) : ''}</i><span class="medal m${i < done ? 3 : 0}" title="${i < done ? 'flown' : 'not flown yet'}"></span>`; bt.onclick = () => { ui.chapter = i; again(); }; list.append(bt); });
+      bt.innerHTML = `<b>${i + 1}</b><span>${open ? l.title : 'Locked'}</span><i>${open ? esc(l.story.place.split('.')[0]) : ''}</i><span class="medal m${i < done ? 3 : 0}" title="${i < done ? 'flown' : 'not flown yet'}"></span>`; bt.onclick = () => { ui.chapter = i; again(); }; list.append(bt); });
     page.append(list); planes(); const def = level(); drawMap(def); title = def.title; brief = tell(def.story.intro.join(' ')); kick = `Chapter ${ui.chapter + 1} of ${STORY.length}`;
   } else if (ui.tab === 'campaign') {
     heading(...split(EVENTS[ui.event].name)); const row = el('div', 'opts'); EVENTS.forEach((ev, i) => { const got = ev.levels.reduce((n, l) => n + (save.medals[l.id] || 0), 0), bt = el('button', 'chip', `<span class="jersey" style="--j:${JERSEY[ev.id]}"></span>${ev.name} <small>${got}/${ev.levels.length * 3}</small>`); bt.setAttribute('aria-pressed', i === ui.event); bt.onclick = () => { ui.event = i; ui.level = 0; again(); }; row.append(bt); }); page.append(row);
     const ev = EVENTS[ui.event], era = SPECS[save.aircraft].era, list = el('div', 'list'); page.append(el('p', 'note', ev.blurb));
     ev.levels.forEach((l, i) => { const bt = el('button', 'item'), best = save.best[l.id + era]; bt.setAttribute('aria-pressed', i === ui.level);
-      bt.innerHTML = `<b>${ROMAN[i]}.</b><span>${l.title}</span><i>${best ? clockText(best) : ''}</i><span class="medal m${save.medals[l.id] || 0}" title="${MEDAL[save.medals[l.id] || 0] || 'no medal yet'}"></span>`; bt.onclick = () => { ui.level = i; again(); };
+      bt.innerHTML = `<b>${i + 1}</b><span>${l.title}</span><i>${best ? clockText(best) : ''}</i><span class="medal m${save.medals[l.id] || 0}" title="${MEDAL[save.medals[l.id] || 0] || 'no medal yet'}"></span>`; bt.onclick = () => { ui.level = i; again(); };
       bt.onmouseenter = bt.onfocus = () => { if (i !== ui.level) peek(l); }; bt.onmouseleave = bt.onblur = () => peek(level()); list.append(bt); });   // pointing at a sortie shows its briefing and map before you choose it
     page.append(list); planes(); const def = level(), s = drawMap(def); title = def.title; brief = def.brief; parText = parHtml(s);
   } else if (ui.tab === 'free') {
