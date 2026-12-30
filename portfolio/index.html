@@ -96,7 +96,7 @@ main p,main li{max-width:48ch}
 @media (max-width:819px){.auto{padding:0;bottom:14px}.auto span{display:none}.run .note{padding-right:58px}}
 #copyT{display:inline-block;transition:filter .16s,opacity .16s}
 #copyT.sw,#autoT.sw{filter:blur(5px);opacity:0}
-#autoT{display:inline-block;transition:filter .16s,opacity .16s}
+#autoT{transition:filter .16s,opacity .16s}
 @keyframes shake{20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}
 .addr button.bad{animation:shake .4s}
 @keyframes sheen{to{background-position:-150% 0}}
@@ -339,6 +339,7 @@ main p,main li{max-width:48ch}
 .shot.wait img{opacity:0}
 .shot figcaption{font:400 10.5px var(--mono);letter-spacing:.04em;color:var(--mute);padding:10px 14px}
 .shots{display:grid;gap:14px} @media (min-width:620px){.shots{grid-template-columns:1fr 1fr}}
+.vid video{display:block;width:100%;height:auto;aspect-ratio:9/16;background:var(--ink)}.blk .shots .vid{margin-top:0}
 .blk .shot{margin-top:24px}.blk .tags{margin-top:20px}
 #aviD .wrap>*{min-width:0}.scrollx{overflow-x:auto}
 .fleet{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums lining-nums}
@@ -357,6 +358,8 @@ main p,main li{max-width:48ch}
         <p style="margin-top:38px"><a class="btn" href="https://sumaedh.github.io/aviator/">Play Aviator <span aria-hidden="true">&rarr;</span></a></p>
       </div>
       <div>
+        <div class="blk" id="videos"><h3>WATCH</h3>
+          <div class="shots"><figure class="shot vid"><video controls playsinline preload="none" width="720" height="1280" poster="videos/aviator-game-ad.jpg" aria-label="Aviator game video, 28 seconds, with sound"><source src="videos/aviator-game-ad.mp4" type="video/mp4"></video><figcaption>The game. 28 seconds, with sound.</figcaption></figure><figure class="shot vid"><video controls playsinline preload="none" width="720" height="1280" poster="videos/aviator-website-ad.jpg" aria-label="Aviator website video, 28 seconds, with sound"><source src="videos/aviator-website-ad.mp4" type="video/mp4"></video><figcaption>The website. 28 seconds, with sound.</figcaption></figure></div></div>
         <div class="blk"><h3>THE GAME</h3><p>You fly a fighter from a chase view or from the cockpit: take off, fight, and bring it home. It opens in a browser tab, saves your medals on your device, and asks for no account.</p>
           <figure class="shot"><img src="aviator/carrier.jpg" width="1280" height="720" loading="lazy" alt="A twin-engine jet fighter on an aircraft carrier's catapult at golden hour, seen from behind, with islands on the horizon."><figcaption>On the catapult at golden hour. Screenshot from the game.</figcaption></figure></div>
         <div class="blk"><h3>FIVE EVENTS, SEVEN LEVELS EACH</h3>
@@ -522,9 +525,12 @@ if('IntersectionObserver' in window&&!reduce){const io=new IntersectionObserver(
 const cb=$('#copy'),ct=$('#copyT'),morph=t=>{if(ct.textContent===t)return;ct.classList.add('sw');setTimeout(()=>{ct.textContent=t;ct.classList.remove('sw')},160)};
 cb.addEventListener('click',async()=>{try{await navigator.clipboard.writeText('sumaedhk1@gmail.com');morph('Copied');cb.classList.add('ok')}catch(_){morph('Select the address to copy');cb.classList.add('bad')}clearTimeout(cb._t);cb._t=setTimeout(()=>{morph('Copy address');cb.classList.remove('ok','bad')},2400)});
 
+/* starting one video pauses the other */
+$$('.vid video').forEach(v=>v.addEventListener('play',()=>$$('.vid video').forEach(o=>o!==v&&o.pause())));
+
 /* game screenshots: a moving sheen until each picture has loaded, then a slight 3D tilt with a glare under the pointer */
 $$('.shot img').forEach(i=>{if(i.complete)return;const f=i.closest('.shot'),done=()=>f.classList.remove('wait');f.classList.add('wait');i.addEventListener('load',done,{once:true});i.addEventListener('error',done,{once:true})});
-if(matchMedia('(hover:hover)').matches&&!reduce)$$('.shot').forEach(f=>{
+if(matchMedia('(hover:hover)').matches&&!reduce)$$('.shot:not(.vid)').forEach(f=>{
   f.addEventListener('pointermove',ev=>{const r=f.getBoundingClientRect(),x=(ev.clientX-r.left)/r.width,y=(ev.clientY-r.top)/r.height;
     f.style.transform='perspective(900px) rotateY('+((x-.5)*7).toFixed(2)+'deg) rotateX('+((.5-y)*7).toFixed(2)+'deg)';f.style.setProperty('--gx',x*100+'%');f.style.setProperty('--gy',y*100+'%');f.classList.add('tilt')});
   f.addEventListener('pointerleave',()=>{f.style.transform='';f.classList.remove('tilt')})});
