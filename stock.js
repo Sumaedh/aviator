@@ -7,7 +7,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { air } from './gfx.js';
 
 const PICTURES = { value: null }, OWN = { value: new THREE.DataTexture(new Uint8Array(128 * 128 * 4), 128, 128) }, WASH = { value: new THREE.Color(1, 1, 1) };
-{ const t = new THREE.DataArrayTexture(new Uint8Array([200, 200, 200, 255]), 1, 1, 1); t.needsUpdate = true; PICTURES.value = t; OWN.value.needsUpdate = true; }
+{ const t = new THREE.DataArrayTexture(new Uint8Array([132, 124, 115, 255]), 1, 1, 1); t.needsUpdate = true; PICTURES.value = t; OWN.value.needsUpdate = true; }
 export const wash = c => WASH.value.setRGB(...c);   // the climate's colour over every wall
 
 // aU: place in the picture. aK: which picture, what kind of surface (0 wall with panes, 1 takes the owner's paint, 2 cut out, 3 plain, 4 lamps), roughness, metal. aT: tint, and height above the ground (3 m = 1).
