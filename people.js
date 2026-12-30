@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
-const CAST = { pilot: 'm', hale: 'm', rook: 'm', nell: 'f' }, FAR = 30, JAW = 0.15, LID = 1.1, files = new Map();   // the clips a figure uses: men's or women's
+const CAST = { pilot: 'm', nell: 'f', rook: 'm', hale: 'm', sabre: 'f', pike: 'm', ines: 'f', tully: 'm', corrie: 'm', irena: 'f' }, FAR = 30, JAW = 0.15, LID = 1.1, files = new Map();   // the clips a figure uses: men's or women's
 const file = (n, base) => { let f = files.get(n); if (!f) files.set(n, f = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${base}people/${n}.glb`)); return f; };
 const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler(), Z = new THREE.Vector3(0, 0, 1);
 export async function person(name, { base = 'assets/', dress = m => { m.fog = false; } } = {}) { // dress(material) once per material: outdoors pass gfx.js's air
