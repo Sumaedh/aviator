@@ -122,10 +122,10 @@ export function muzzle(T, S, side, p, d) { const w = T.aft ? 1 : -1, c = Math.co
 export const stopped = (ac, i) => ac.engines[i] >= ac.spec.hp * 0.16;
 export const SPECS = {
   peregrine: design(JET_LIGHT), condor: design(JET_HEAVY), swift: design(PROP_LIGHT), marlin: design(PROP_HEAVY),
-  jetBomber: design(enlarge(JET_HEAVY, 1.9, { name: 'B-90 Albatross', role: 'Bomber', S: 165, empty: 40000, fuelMax: 20000, payload: 6000, tAb: 500e3, noAb: true, gMax: 3, aLimit: 0.3, pMax: 0.8, tauRoll: 0.5, wn: 2, radius: 17, hp: 330, ...ALBATROSS,
-    gun: { rate: 14, reach: 650, speed: 850, dmg: 4.2, ammo: 9999, spread: 0.02, ports: [] }, flares: 20 })),
-  propBomber: design(enlarge(PROP_HEAVY, 2.1, { name: 'B-74 Pelican', role: 'Bomber', S: 125, empty: 15000, fuelMax: 4000, payload: 3000, power: 5200e3, gMax: 3, aLimit: 0.2, pMax: 0.6, tauRoll: 0.6, wn: 1.8, radius: 13, hp: 280, ...PELICAN,
-    gun: { rate: 12, reach: 500, speed: 760, dmg: 2.2, ammo: 9999, spread: 0.022, ports: [] } }))
+  jetBomber: design(enlarge(JET_HEAVY, 1.9, { name: 'B-90 Albatross', role: 'Bomber', S: 165, empty: 40000, fuelMax: 20000, payload: 6000, tAb: 500e3, noAb: true, gMax: 3, aLimit: 0.3, pMax: 0.8, tauRoll: 0.5, wn: 2, radius: 17, hp: 260, ...ALBATROSS,
+    gun: { rate: 14, reach: 650, speed: 850, dmg: 2.2, ammo: 9999, spread: 0.02, ports: [] }, flares: 20 })),
+  propBomber: design(enlarge(PROP_HEAVY, 2.1, { name: 'B-74 Pelican', role: 'Bomber', S: 125, empty: 15000, fuelMax: 4000, payload: 3000, power: 5200e3, gMax: 3, aLimit: 0.2, pMax: 0.6, tauRoll: 0.6, wn: 1.8, radius: 13, hp: 210, ...PELICAN,
+    gun: { rate: 12, reach: 500, speed: 760, dmg: 0.9, ammo: 9999, spread: 0.022, ports: [] } }))
 };
 
 const A = { T: 0, p: 0, rho: 0, a: 0 };

@@ -17,3 +17,4 @@ What they call generic: wave after wave of the same enemy, enemies that only fly
 - Part 1 (release 41): 3, 4, 5, 6. Points, chain, call-outs, grade, hit and kill feedback, fight music.
 - Part 2 (release 44): 1 and 2. Six named aces (`aces.js`), 14 levels with a turn halfway (`TURNS` in `missions.js`), a few quiet seconds before each. And wingmen who really catch what they chase.
 - Part 3 (release 47): 7, and wingmen who take orders. An endless run (`endless.js`) with ten kinds of wave and seven things to take along.
+- After that (release 51), from about 1,100 sorties by a simulated player with human delays: guns that come back, a nose that stays on a lined-up enemy without a mouse, a pull-up at the last moment, fairer first waves, and recorded sounds. A simulated player is still not a person.

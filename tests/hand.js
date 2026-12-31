@@ -36,6 +36,6 @@ window.Hand = class {
     const dy = wrap(ty - e.yaw), dp = tp - 0;
     const gun = e.r < 900 && e.off < (0.035 * L.shoot) && p.ammo > 0;
     if (e.lock >= 1 && e.aam > 0 && e.w === 'aam' && e.r > 500) { this.lockT += L.every; if (this.lockT > L.shot && !B.missiles.some(m => m.owner === p && m.target === p.target)) { this.tap('Enter'); this.lockT = -1.5; } } else this.lockT = 0;
-    this.want = { yaw: ty, pitch: tp, x: Math.abs(dy) < L.dead ? dy * 4 : Math.max(-1, Math.min(1, dy * 2.6)), y: Math.max(-1, Math.min(1, dp / 0.95 + (Math.abs(dy) < 0.4 ? (tp - e.pitch) * 0.8 : 0))), thr: e.off < 0.7 && e.r - Math.max(0, shut) * 4 < (jet ? 250 : 120) ? -1 : 1, gun };
+    this.want = { yaw: ty, pitch: tp, x: Math.abs(dy) < L.dead ? dy * 4 : Math.max(-1, Math.min(1, dy * 2.6)), y: Math.max(-1, Math.min(1, dp / 0.95 + (Math.abs(dy) < 0.4 ? (tp - e.pitch) * 0.8 : 0))), thr: e.off < 0.7 && e.r - Math.max(0, shut) * 4 < (p.target?.spec?.bomber ? 300 : jet ? 250 : 120) ? -1 : 1, gun };
   }
 };

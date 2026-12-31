@@ -116,7 +116,7 @@ export class Battle {
       muzzle(T, S, S.side, a, d); a.applyQuaternion(ac.quat).add(ac.pos); qi.copy(ac.quat).invert();
       if (!ac.ai.noGuns) for (const o of this.aircraft) { if (!o.alive || o.team === ac.team) continue; const r = o.pos.distanceTo(a); if (r > near) continue;
         leadDirection(a, ac.vel, o.pos, o.vel, g.speed, b).applyQuaternion(qi); const y = T.aft ? Math.atan2(b.x, b.z) : Math.atan2(-b.x, -b.z), u = Math.asin(clamp(b.y, -1, 1)); if (Math.abs(y) > F[0] || u < F[1] || u > F[2]) continue; near = r; yaw = y; up = u; }
-      const seen = near < g.reach, w = this.time + k * 2.1 + ac.idx; if (seen) { yaw += 0.013 * Math.sin(w * 1.7); up += 0.011 * Math.sin(w * 2.3); }
+      const seen = near < g.reach, w = this.time + k * 2.1 + ac.idx; if (seen) { yaw += 0.024 * Math.sin(w * 1.7); up += 0.02 * Math.sin(w * 2.3); }
       let dy = yaw - S.yaw; if (F[0] > 3) dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const du = up - S.up, turn = 1.6 * dt; S.yaw += clamp(dy, -turn, turn); S.up += clamp(du, -turn, turn);
       S.t -= dt; if (!seen) continue; if (S.t < -0.9) S.t = 1.3; if (S.t <= 0 || Math.abs(dy) + Math.abs(du) > 0.06 || (S.acc += g.rate * dt) < 1) continue;
       S.acc -= 1; S.side = -S.side; muzzle(T, S, S.side, a, d); this.shoot(ac, a.applyQuaternion(ac.quat).add(ac.pos), d.applyQuaternion(ac.quat), g, ac.idx); this.events.push({ type: 'gun', ac, n: 1, turret: S }); }
@@ -356,7 +356,7 @@ export class Battle {
     if (ai.mode === 'cruise') {
       const wp = ai.waypoint;
       if (wp) { d.set(wp.x - ac.pos.x, 0, wp.z - ac.pos.z); ai.wpDist = d.length(); d.normalize(); d.y = clamp((wp.y - ac.pos.y) / 1500, -0.2, 0.2); steer(ac, d.normalize(), 0.6); }
-      inp.throttle = (ai.pace || 0.8) - 0.1 * (ac.dead || 0);
+      inp.throttle = (ai.pace ? clamp(0.3 + (ai.pace - speed) * 0.02, 0.05, 0.8) : 0.8) - 0.1 * (ac.dead || 0);   // pace: the speed he holds, m/s
       return;
     }
     // 6. Attack.
