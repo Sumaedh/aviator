@@ -1,18 +1,10 @@
 // The bridge and its two islands: every road lies on its ground, lamps stand beside it, the farms' yards are level, the bridge comes ashore at the road's height, ships and aircraft fit under it,
 // and its lamps hang where lamplight() in gfx.js thinks they do. Unlike the other tests this one reads the relief picture: without it the islands are the formula's round mounds.
-import fs from 'fs';
-import { inflateSync } from 'zlib';
-import { RELIEF, terrainHeight as H, BRIDGE } from '../terrain.js';
+import './relief.mjs';
+import { terrainHeight as H, BRIDGE } from '../terrain.js';
 import { WAYS, POSTS, QUAY, ARM, track } from '../isles.js';
 import { LIGHTS, cable } from '../bridge.js';
 
-{ // 8-bit RGB, not interlaced
-  const f = fs.readFileSync(new URL('../assets/relief.png', import.meta.url)), idat = []; let w, h, at = 8;
-  while (at < f.length) { const n = f.readUInt32BE(at), kind = f.toString('latin1', at + 4, at + 8), d = f.subarray(at + 8, at + 8 + n); if (kind === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); if (d[8] !== 8 || d[9] !== 2 || d[12]) throw new Error('relief.png: not plain 8-bit RGB'); } if (kind === 'IDAT') idat.push(d); at += n + 12; }
-  const raw = inflateSync(Buffer.concat(idat)), row = w * 3, p = Buffer.alloc(row * h);
-  for (let y = 0; y < h; y++) { const t = raw[y * (row + 1)]; for (let x = 0, i = y * row; x < row; x++, i++) { const a = x > 2 ? p[i - 3] : 0, b = y ? p[i - row] : 0, c = x > 2 && y ? p[i - row - 3] : 0, q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); p[i] = raw[y * (row + 1) + 1 + x] + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][t]; } }
-  RELIEF.data = Int16Array.from({ length: w * h }, (_, i) => p[i * 3] * 256 + p[i * 3 + 1] - 32768);
-}
 let bad = 0; const ok = (name, good, what) => { console.log(good ? 'ok  ' : 'BAD ', name, what); if (!good) bad++; };
 const X = (BRIDGE.ax + BRIDGE.bx) / 2, Z = BRIDGE.z;
 

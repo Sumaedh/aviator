@@ -31,11 +31,11 @@ AIR.uRelief.value.needsUpdate = AIR.uReliefN.value.needsUpdate = true;
 export async function loadRelief(base = 'assets/') {
   const get = url => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; }), [a, b] = await Promise.all([get(base + 'relief.png'), get(base + 'relief_n.webp')]), { nx, nz, unit } = RELIEF;
   if (a.width !== nx || a.height !== nz) throw new Error('relief.png is not the size terrain.js expects');
-  const c = document.createElement('canvas'); c.width = nx; c.height = nz; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0); const px = x.getImageData(0, 0, nx, nz).data, n = nx * nz, D = new Int16Array(n), half = new Uint16Array(n);
-  for (let i = 0; i < n; i++) { const v = (px[i * 4] << 8 | px[i * 4 + 1]) - 32768; D[i] = v; half[i] = THREE.DataUtils.toHalfFloat(v * unit); }
+  const c = document.createElement('canvas'); c.width = nx; c.height = nz; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0); const px = x.getImageData(0, 0, nx, nz).data, n = nx * nz, D = new Int16Array(n), half = new Uint16Array(n), shore = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const v = (px[i * 4] << 8 | px[i * 4 + 1]) - 32768; D[i] = v; shore[i] = px[i * 4 + 2]; half[i] = THREE.DataUtils.toHalfFloat(v * unit); }
   const h = new THREE.DataTexture(half, nx, nz, THREE.RedFormat, THREE.HalfFloatType); h.magFilter = h.minFilter = THREE.LinearFilter; h.needsUpdate = true;
   const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true;
-  RELIEF.data = D; AIR.uRelief.value = h; AIR.uReliefN.value = t; AIR.uReliefOn.value = 1; heights = null; castShadows(AIR.uSunDir.value);
+  RELIEF.data = D; RELIEF.shore = shore; AIR.uRelief.value = h; AIR.uReliefN.value = t; AIR.uReliefOn.value = 1; heights = null; castShadows(AIR.uSunDir.value);
 }
 // Where mist gathers: over ground that lies deep between hills. For every spot, the height it reaches up to there; far below ground where there is none.
 export function mistTops(heights, nx, nz) {

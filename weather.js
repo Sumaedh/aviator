@@ -7,7 +7,7 @@ import { HOME, ENEMY_BASE, CARRIER, edge, TOWN, LAMP, lampAt, terrainHeight } fr
 import { LIGHTS, TOPS } from './bridge.js';
 import { POSTS, ARM } from './isles.js';
 
-const BOX = 46, DROPS = 9000, NAV = 32;
+const BOX = 46, DROPS = 9000, NAV = 32, SEA = 96;
 export function createWeather(scene) {
   const g = new THREE.InstancedBufferGeometry(), seed = new Float32Array(DROPS * 4).map(Math.random), off = new THREE.Vector3(), vel = new THREE.Vector3(), cam = new THREE.Vector3(), was = new THREE.Vector3(), ahead = new THREE.Vector3(), px = { value: 0.001 };
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 4));
@@ -35,6 +35,7 @@ export function createWeather(scene) {
   for (const [x, y, z, a, b] of POSTS) lamp(x + a * 0.95, y + 7, z + b * 0.95, 1, 0.66, 0.3, 1.1); lamp(ARM.head[0], ARM.y + 6.3, ARM.head[1], 0.1, 1, 0.35, 2.2);
   for (let c = 0; c <= TOWN.nx; c++) for (let r = 0; r <= TOWN.nz * 2; r++) { const x = TOWN.x + c * TOWN.px + LAMP - 1.3, z = TOWN.z + r * TOWN.pz / 2, y = terrainHeight(x, z); if (y > 2.5 && lampAt(c, r)) lamp(x, y + 7, z, 1, 0.66, 0.3, 1.1); }
   const fixed = S.length / 2; for (let i = 0; i < NAV; i++) { lamp(0, -900, 0, 1, 0.05, 0.03, 0.26); lamp(0, -900, 0, 0.05, 1, 0.3, 0.26); lamp(0, -900, 0, 1, 1, 1, 0.45, 1.6 + i * 0.07); }
+  const sea = S.length / 2; for (let i = 0; i < SEA; i++) lamp(0, -900, 0, 0, 0, 0);   // what boats and buoys carry; who they are is only known once the models have come
   const lg = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array(P), 3); pos.setUsage(THREE.DynamicDrawUsage); lg.setAttribute('position', pos); lg.setAttribute('aCol', new THREE.Float32BufferAttribute(C, 3)); lg.setAttribute('aLamp', new THREE.Float32BufferAttribute(S, 2));
   const lamps = new THREE.Points(lg, new THREE.ShaderMaterial({ uniforms: { ...AIR, uPx: px }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,   // adds light, leaves the picture's alpha to the sky (see post.js)
     vertexShader: `attribute vec3 aCol; attribute vec2 aLamp; uniform float uPx, uTime, uHazeK, uLamps; varying vec3 vC;
@@ -42,7 +43,7 @@ export function createWeather(scene) {
         gl_PointSize = clamp(s, 3.0, 120.0); vC = aCol * on * uLamps * exp(-uHazeK * d * 1.6) * mix(1.0, 0.03, smoothstep(2500.0, 14000.0, d)) * min(1.0, 0.45 + s * 0.2); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec3 vC; void main() { vec2 p = gl_PointCoord * 2.0 - 1.0; float r = dot(p, p); if (r > 1.0) discard; float g = 1.0 - r; gl_FragColor = vec4(vC * (g * g * g * 0.5 + 3.5 * smoothstep(0.12, 0.0, r)), 0.0); }` }));
   lamps.frustumCulled = false; lamps.renderOrder = 11; lamps.visible = false; scene.add(late(lamps));
-  const v = new THREE.Vector3();
+  const v = new THREE.Vector3(); let known = null;
   return { fall, lamps,
     px(camera, h) { px.value = 2 / (camera.projectionMatrix.elements[5] * h); },   // how wide one pixel is a metre away, for the picture about to be drawn
     update(dt, camera, kind, h) {
@@ -53,11 +54,13 @@ export function createWeather(scene) {
       U.uMid.value.copy(camera.position).addScaledVector(camera.getWorldDirection(ahead), BOX * 0.34); U.uSnow.value = snow ? 1 : 0; U.uAmt.value = 1 - Math.max(0, camera.position.y - 1700) / 400; 
     },
     // The lights aircraft carry (red on the left wing, green on the right, a white flash on the tail), and the player's landing light, which is on while the wheels are down.
-    nav(crafts, player) {
+    nav(crafts, player, boats) {
       if (!lamps.visible) { AIR.uBeamD.value.w = 0; return; } let i = 0;
       for (const { ac, group } of crafts) { if (i >= NAV || !ac.alive || !group.visible) continue; const T = group.userData.tips, k = group.scale.x; if (!T?.length) continue;
         for (let j = 0; j < 2; j++) { v.copy(T[j]).multiplyScalar(k).applyQuaternion(group.quaternion).add(group.position); pos.setXYZ(fixed + i * 3 + j, v.x, v.y, v.z); } (group.userData.tail ? v.copy(group.userData.tail) : v.set(0, 1.6, (group.userData.len ?? 12) * 0.42)).multiplyScalar(k).applyQuaternion(group.quaternion).add(group.position); pos.setXYZ(fixed + i * 3 + 2, v.x, v.y, v.z);
         if (ac === player) { const D = AIR.uBeamD.value; v.set(0, -0.07, -1).normalize().applyQuaternion(group.quaternion); D.set(v.x, v.y, v.z, ac.gearDown ? 2600 * AIR.uLamps.value : 0); AIR.uBeamP.value.copy(group.position).addScaledVector(v, 4 * k); } i++; }
-      for (; i < NAV; i++) for (let j = 0; j < 3; j++) pos.setY(fixed + i * 3 + j, -900); if (!player?.alive) AIR.uBeamD.value.w = 0; pos.needsUpdate = true;
+      for (; i < NAV; i++) for (let j = 0; j < 3; j++) pos.setY(fixed + i * 3 + j, -900); if (!player?.alive) AIR.uBeamD.value.w = 0; pos.needsUpdate = true; if (!boats) return;
+      if (boats !== known) { known = boats; const { aCol, aLamp } = lg.attributes; boats.forEach((l, i) => { aCol.setXYZ(sea + i, ...l.c); aLamp.setXY(sea + i, l.size, l.beat); }); aCol.needsUpdate = aLamp.needsUpdate = true; }
+      boats.forEach(({ b, at }, i) => { v.copy(at).applyMatrix4(b.u.m); pos.setXYZ(sea + i, v.x, b.u.broken ? -900 : v.y, v.z); });
     } };
 }

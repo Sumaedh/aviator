@@ -25,6 +25,7 @@ export const WAYS = ROADS.map(({ w, p }) => { const out = []; let s = 0; for (le
 export function mark(way, s) { let k = 1; while (k < way.length - 1 && way[k][3] < s) k++; const a = way[k - 1], b = way[k], l = b[3] - a[3], t = (s - a[3]) / l; return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t), (b[0] - a[0]) / l, (b[1] - a[1]) / l]; }
 /** The harbour in the western cove: the quay (x and z from, to; the height of its top) and the arm that keeps the sea out: [x from, to, z from, to], its top and the wall along its outside. */
 export const QUAY = { x0: -7122, x1: -6962, z0: -7335, z1: -7288, y: 4.6 }, ARM = { boxes: [[-7130, -7122, -7312, -7192], [-7122, -7068, -7200, -7192]], y: 3.6, wall: 5.1, head: [-7065, -7196] };
+export const BASIN = [-7124, -6976, -7300, -7190];   // the water inside the breakwater, where no swell comes: x from, x to, z from, z to
 /** Street lamps in the village, on the quay and in the hamlet: where each stands, x, y, z, and which way its arm leans (x, z). Weather.js draws them, lamplight() in gfx.js lights the ground. */
 export const POSTS = [...[1345, 1380, 1415, 1450, 1484, 1518, 1552, 1586, 1620, 1654, 1688, 1722, 1756, 1790].map(s => [0, s, 1, 5.2]), ...[40, 85, 130, 175, 220].map(s => [6, s, 1, 3.6]), ...[1452, 1492, 1532, 1572, 1610].map(s => [1, s, 1, 5.2])].map(([w, s, side, off]) => { const [x, z, h, a, b] = mark(WAYS[w], s); return [x + b * off * side, h, z - a * off * side, -b * side, a * side]; })
   .concat([-7105, -7070, -7035, -7000].map(x => [x, QUAY.y, QUAY.z1 - 1.6, 0, -1]));

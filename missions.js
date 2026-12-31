@@ -24,14 +24,14 @@ const school = [
     setup(m) { m.course([[900, -9500, 200], [-900, -11500, 200], [900, -13500, 220], [-900, -15500, 220], [1200, -17500, 250], [-1200, -19500, 250], [900, -21500, 220], [0, -23500, 200]]); m.then('gates', 'Fly the slalom'); } },
   { id: 'd3', title: 'Landing', time: 'golden', start: 'approach', par: [170, 135], pk: 1.35, brief: 'You are lined up on the runway, 7 km out. G lowers the gear, F the flaps. Hold the approach speed, let it settle onto the runway, then hold B to brake.',
     setup(m) { m.then('land', 'Land at home base', 'home'); } },
-  { id: 'd4', title: 'Gunnery', time: 'golden', start: 'air', par: [170, 110], brief: 'Three target tugs are crossing the bay. They fly straight and do not shoot back. Put them in the water.',
-    setup(m) { drones(m, 3); m.then('destroyAir', 'Shoot down the three target aircraft', 'drone'); } },
+  { id: 'd4', title: 'Gunnery', time: 'golden', start: 'air', par: [170, 110], brief: 'Three old bombers are crossing the bay, painted orange and flown by radio. Nobody is aboard: they fly straight and do not shoot back. Put them in the water.',
+    setup(m) { drones(m, 3); m.then('destroyAir', 'Shoot down the three target bombers', 'drone'); } },
   { id: 'd5', title: 'Weapons Range', time: 'day', start: 'air', par: [200, 140], brief: 'Five old trucks are parked on the range island. R switches to rockets or bombs; right click or ENTER lets them go.',
     setup(m) { const [x, z] = land(18300, -18470); for (let i = 0; i < 5; i++) m.ground('truck', x - i * 45, z + i * 22 + (i % 2) * 15, 'range'); m.then('destroyGround', 'Destroy the five targets', 'range'); } },
   { id: 'd6', title: 'Carrier Qualification', time: 'golden', start: 'carrier', par: [260, 190], pk: 1.4, brief: 'Full power and the catapult throws you off the bow. Fly the gate ahead, come back around and trap: gear down, on speed, stern to bow.',
     setup(m) { m.course([[C.x, C.z - 6000, 400]]); m.then('takeoff', 'Launch from the carrier').then('gates', 'Fly the gate').then('land', 'Trap aboard the carrier', 'deck'); } },
-  { id: 'd7', title: 'Check Ride', time: 'dusk', start: 'runway', par: [420, 320], brief: 'Everything at once: take off, run the gates, shoot down the target tug, and bring it home.',
-    setup(m) { m.course([[0, -7500, 260], [3800, -10500, 420], [0, -13500, 600]]); drones(m, 1); m.then('takeoff', 'Take off').then('gates', 'Fly through the gates').then('destroyAir', 'Shoot down the target tug', 'drone').then('land', 'Land at home base', 'home'); } }
+  { id: 'd7', title: 'Check Ride', time: 'dusk', start: 'runway', par: [420, 320], brief: 'Everything at once: take off, run the gates, shoot down the orange target bomber, and bring it home.',
+    setup(m) { m.course([[0, -7500, 260], [3800, -10500, 420], [0, -13500, 600]]); drones(m, 1); m.then('takeoff', 'Take off').then('gates', 'Fly through the gates').then('destroyAir', 'Shoot down the target bomber', 'drone').then('land', 'Land at home base', 'home'); } }
 ];
 const dogfight = [
   { id: 'a1', title: 'Bounce', time: 'day', start: 'air', at: PLACES.peak, par: [100, 65], brief: 'One enemy fighter, flown by a beginner. Get behind him and finish it.',
@@ -178,7 +178,7 @@ export function startMission(def, battle, playerKey, options = {}) {
   let names = 0, wing = false;
   const api = {
     enemy(kind, x, y, z, heading, o = {}) { if (at) { const r = x - HOME.x, f = HOME.z - 5000 - z; x = at[0] + r * Math.cos(turn) + f * Math.sin(turn); z = at[2] + r * Math.sin(turn) - f * Math.cos(turn); y = Math.max(y, terrainHeight(x, z) + 700); heading += turn; }
-      const ac = battle.addAircraft(F[kind], 1, { skill: o.skill || 'veteran', mode: o.mode || 'fighter', name: kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = o.tag; ac.place(x, y, z, heading, SPECS[F[kind]].bomber ? F.speed * 0.8 : F.speed); ac.ai.patrol = { x, y, z }; return ac; },
+      const ac = battle.addAircraft(F[kind], 1, { skill: o.skill || 'veteran', mode: o.mode || 'fighter', name: o.tag === 'drone' ? 'Target' : kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = o.tag; ac.place(x, y, z, heading, SPECS[F[kind]].bomber ? F.speed * 0.8 : F.speed); ac.ai.patrol = { x, y, z }; return ac; },
     wingmen(n) { wing = true; const up = start === 'runway' || start === 'carrier' ? 500 : 0;   // the leader is still on the ground: the wingman waits overhead
       for (let i = 1; i <= n; i++) { const ac = battle.addAircraft(i % 3 === 0 ? F.heavy : playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }); const side = i % 2 ? 1 : -1, row = Math.ceil(i / 2); const r = side * 40 * row, b = 50 * row + up * 3; ac.place(player.pos.x + r * Math.cos(turn) - b * Math.sin(turn), player.pos.y - 5 * row + up, player.pos.z + r * Math.sin(turn) + b * Math.cos(turn), turn, F.speed); ac.ai.leader = player; ac.ai.slot = i; } },
     ground(kind, x, z, tag, o = {}) { if (kind === 'sam' && era === 'prop') kind = 'aaa'; const g = battle.addGround(kind, 1, x, z, o); g.tag = tag; return g; },

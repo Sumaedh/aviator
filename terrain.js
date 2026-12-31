@@ -96,9 +96,11 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 
 // Relief: an erosion simulation run offline (tools/terrain.py) carved valleys and gullies into the formula's hills. Its change in height is two bytes per
 // 24 m cell (assets/relief.png), added here and, as a texture, in the shader. Until the picture has loaded both sides add nothing, so they always agree.
-export const RELIEF = { x0: -22000, z0: -55000, cell: 24, nx: 1840, nz: 3380, unit: 0.05, data: null };   // data: Int16Array of height change in `unit` metres
+export const RELIEF = { x0: -22000, z0: -55000, cell: 24, nx: 1840, nz: 3380, unit: 0.05, data: null, shore: null };   // data: Int16Array of height change in `unit` metres; shore: how far the shore is, one byte a cell
 /** The sea with the bridge's two islands is the picture alone, over a flat bed: the formula's cones have an edge under water there, and an edge inside one of the picture's cells comes out as a ditch across the land. */
 export const ALONE = { x: -9088, z: -9592, w: 7008, d: 3504, bed: -40 };
+/** Metres inland (below nothing at sea), up to 254; a wild guess on the plain formula. */
+export function inland(x, z) { const R = RELIEF; if (!R.shore) return terrainHeight(x, z) * 12; const i = Math.floor((x - R.x0) / R.cell), j = Math.floor((z - R.z0) / R.cell); return i < 0 || j < 0 || i >= R.nx || j >= R.nz ? -254 : (R.shore[j * R.nx + i] - 128) * 2; }
 function carve(x, z) { const R = RELIEF, fx = (x - R.x0) / R.cell - 0.5, fz = (z - R.z0) / R.cell - 0.5, i = Math.floor(fx), j = Math.floor(fz); if (i < 0 || j < 0 || i >= R.nx - 1 || j >= R.nz - 1) return 0;
   const u = fx - i, v = fz - j, k = j * R.nx + i, D = R.data; return ((D[k] * (1 - u) + D[k + 1] * u) * (1 - v) + (D[k + R.nx] * (1 - u) + D[k + R.nx + 1] * u) * v) * R.unit; }
 export function terrainHeight(x, z) {
@@ -118,6 +120,12 @@ export function terrainHeight(x, z) {
   }
   return RELIEF.data ? h + carve(x, z) : h;
 }
+
+// The swell: direction (times waves in a metre), speed of its phase, height. The sea's shaders are written from this list, and what floats rides on the same waves.
+export const WAVES = [[1, 0.3, 64, 0.55], [0.6, 0.8, 37, 0.32], [-0.5, 1, 21, 0.17], [1, -0.4, 12, 0.09], [0.2, 1, 6.5, 0.045], [-0.9, 0.5, 3.4, 0.022]] // direction x, z, wavelength, amplitude
+  .map(([x, z, L, A]) => { const l = Math.hypot(x, z), k = 2 * Math.PI / L; return [x / l * k, z / l * k, Math.sqrt(9.81 * k), A]; });
+/** How high the water stands at a place, in metres, for a swell of full height. The first four waves are drawn as real height; the rest are only ripples. */
+export function swell(x, z, t) { let y = 0; for (let i = 0; i < 4; i++) { const w = WAVES[i]; y += w[3] * Math.sin(w[0] * x + w[1] * z - w[2] * t); } return y; }
 
 // How far the land rises and falls round a place, in metres.
 export function tilt(x, z, r) { let lo = 1e9, hi = -1e9; for (let i = 0; i < 9; i++) { const a = i * 0.7854, k = i < 8 ? r : 0, h = Math.max(0, terrainHeight(x + Math.cos(a) * k, z + Math.sin(a) * k)); if (h < lo) lo = h; if (h > hi) hi = h; } return hi - lo; }

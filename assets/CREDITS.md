@@ -115,6 +115,14 @@ Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is d
 - "Realistic Palm Tree Low Poly" by Free Models., https://sketchfab.com/3d-models/realistic-palm-tree-low-poly-dc894acc16544bc69630e9a5232cf74c
 - "Various Forest Assets Pack" by Dari, https://sketchfab.com/3d-models/various-forest-assets-pack-cf138b8eb2d340cda643ed59f824989c
 
+### Coast, boats and race gates (`shore.glb`, `shore/`, part of `stock.glb`)
+
+- Rocks and sea cliffs: coastal_cliff_01, coastal_cliff_02, coastal_cliff_04, coast_rocks_03, coast_land_rocks_03, namaqualand_boulder_03, namaqualand_boulder_04, boulder_01 by Rob Tuytel, Rico Cilliers, Jenelle van Heerden and Dario Barresi, Poly Haven, https://polyhaven.com, CC0. Changed: three weights each, smaller pictures (`tools/shorelod.mjs`, `tools/shore.mjs`)
+- "Container Ship" by LavaWave, https://sketchfab.com/3d-models/container-ship-4f7cf10593824061bfe2e36ffd823cde, CC BY 4.0. Changed: repainted, parts joined, made lighter (`tools/boats.py`)
+- "Svitzer Gelliswick - Fishing boat 3D Scan" by Sircher, https://sketchfab.com/3d-models/svitzer-gelliswick-fishing-boat-3d-scan-172f7b2cddb942c4a6867e55bea4c47a, CC BY 4.0. Changed: name and company marks painted out, made lighter
+- Buoys: lateral sea marker by James Ray Cock and Kuutti Siitonen, red ocean buoy by Mateusz Sadek, Poly Haven, CC0
+- Trawler, yacht, launch, dinghy, tethered balloon, winch raft and race cone: built for this game (`tools/boats.py`), with green_metal_rust, blue_metal_plate and weathered_planks by Dario Barresi and Dimitrios Savva, Poly Haven, CC0
+
 ### The home and its people
 
 - Everyone in the story scenes, and how they move: Microsoft Rocketbox Avatar Library, https://github.com/microsoft/Microsoft-Rocketbox, MIT licence, copyright (c) Microsoft Corporation. Changed: resized textures, lighter copies for a distance, clothes and hair recoloured, movements converted (`tools/people.py`, `tools/people.mjs`)

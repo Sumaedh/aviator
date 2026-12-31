@@ -11,13 +11,16 @@ import { createGrass } from './grass.js';
 import { FIELD, PLAN, markings } from './field.js';
 import { createTrees, FRAYED } from './trees.js';
 import { createShade } from './shade.js';
+import { createShore } from './shore.js';
+import { createBoats, WAKES, WAKE_GLSL } from './boats.js';
+import { createGates } from './gates.js';
 export { loadTrees } from './trees.js';
 import { createSkerry, HEAD } from './skerry.js';
 import { createBridge } from './bridge.js';
-import { ISLES, ISLES_GLSL } from './isles.js';
+import { ISLES, ISLES_GLSL, BASIN } from './isles.js';
 export { loadStock } from './stock.js';
 export { loadCrowd } from './crowd.js';
-import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, terrainHeight, RELIEF, dotPixels, DOTS_GLSL } from './terrain.js';
+import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, terrainHeight, inland, RELIEF, WAVES, dotPixels, DOTS_GLSL } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const DOTS = { value: new THREE.DataTexture(dotPixels(), 512, 512) }; DOTS.value.needsUpdate = true;
@@ -75,8 +78,9 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vWp.x - uHole.x) < uHole.z && abs(vWp.z - uHole.y) < uHole.z) discard;         // a finer grid draws this part
-        if (vWp.y < -4.0) discard;                                                                                         // sea bed: the sea lies over it
-        if (vWp.y < 9.0 && distance(vWp, cameraPosition) > 500.0 && textureLod(uDepth, (vWp.xz - uReliefBox.xy) * uReliefBox.zw, 0.0).r < -0.1) discard;     // far off the mesh is too coarse to follow the coast: what is really water is left to the sea
+        if (vWp.y < -12.0) discard;                                                                                        // sea bed: the sea lies over it
+        vec2 coast = textureLod(uDepth, (vWp.xz - uReliefBox.xy) * uReliefBox.zw, 0.0).rg;
+        if (vWp.y < 9.0 && distance(vWp, cameraPosition) > 500.0 && coast.x < -0.1) discard;     // far off the mesh is too coarse to follow the coast: what is really water is left to the sea
         vec4 rl = texture2D(uReliefN, (vWp.xz - uReliefBox.xy) * uReliefBox.zw); vec3 nMap = vec3(rl.r * 2.0 - 1.0, 0.0, rl.g * 2.0 - 1.0); nMap.y = sqrt(max(1.0 - dot(nMap.xz, nMap.xz), 0.01));   // the baked normal carries gullies the far mesh is too coarse to hold
         float skyVis = mix(1.0, rl.b, uReliefOn);
         vec3 nGeo = normalize(mix(normalize(vWn), nMap, uReliefOn)); float slope = 1.0 - nGeo.y, h = vWp.y, dCam = distance(vWp, cameraPosition), nearK = 1.0 - smoothstep(350.0, 2200.0, dCam); // fine grain is dropped with distance, before it turns to shimmer
@@ -100,7 +104,8 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * mix(vec3(1.0), vec3(0.5, 0.53, 0.46), uTropic) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
         vec3 sand = mix(mix(vec3(0.55, 0.49, 0.36), vec3(0.6, 0.43, 0.25), uClimate.y), vec3(0.86, 0.8, 0.66), uTropic) * (0.85 + 0.3 * nFine);
         vec2 onIsle = isle(vWp.xz);   // the islands by the bridge: how far to the road (isles.js)
-        float trees = smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y) * (1.0 - open_) * (1.0 - onIsle.y);   // none on the lighthouse headland
+        float bluff = smoothstep(0.13, 0.36, abs(coast.x) / max(abs(coast.y), 5.0)) * (1.0 - smoothstep(90.0, 190.0, coast.y));   // near the sea and high above it: rock, not beach
+        float trees = smoothstep(44.0, 104.0, coast.y + (nMid - 0.5) * 60.0) * smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y) * (1.0 - open_) * (1.0 - onIsle.y);   // none on the lighthouse headland
         float lush = smoothstep(0.42, 0.55, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
         if (trees < 0.99) { turf = gnd(vWp.xz, dpx.xz, dpy.xz, uClimate.y > 0.5 ? 3.0 : lush > 0.5 ? 0.0 : 1.0, kN, kF); if (uClimate.y < 0.5 && abs(lush - 0.5) < 0.49) turf = mix(turf, gnd(vWp.xz, dpx.xz, dpy.xz, lush > 0.5 ? 1.0 : 0.0, kN, kF), min(lush, 1.0 - lush)); grass *= turf; }
         if (trees > 0.01) forest *= gnd(vWp.xz, dpx.xz, dpy.xz, 6.0, kN, kF);                                                             // tree crowns from above
@@ -117,8 +122,9 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           bool along = fr > 0.5; vec3 rowsT = textureGrad(uGround, vec3((along ? fm : fm.yx) / 90.0, 7.0), (along ? fdx : fdx.yx) / 90.0, (along ? fdy : fdy.yx) / 90.0).rgb * 4.0;     // crop rows, lying along each field
           crop *= (fr < 0.3 ? rowsT * mix(vec3(1.0), turf, kC) : fr < 0.55 || fr >= 0.75 ? turf : vec3(dot(rowsT, vec3(0.333))) * mix(vec3(1.0), turf, kC)) * (0.9 + 0.2 * nFine);                              // crop, stubble or pasture, and bare furrows
           col = mix(col, mix(vec3(0.028, 0.055, 0.024) * mix(vec3(1.0), turf * 1.6, kC), crop, smoothstep(2.0, 5.5, edge)), farm); }
+        if (bluff > 0.01 && h < 18.0) sand = mix(sand, rock * textureGrad(uGround, vec3(vWp.xz / 37.0, 2.0), dpx.xz / 37.0, dpy.xz / 37.0).rgb * 4.0, bluff);
         col = mix(sand, col, smoothstep(1.5, 8.0 + 9.0 * uTropic, h + nFine * 3.0));
-        float cliff = smoothstep(0.2 + 0.2 * uTropic, 0.38 + 0.24 * uTropic, slope + (nMid - 0.5) * 0.14);
+        float cliff = smoothstep(0.2 + 0.2 * uTropic, 0.38 + 0.24 * uTropic, slope + (nMid - 0.5) * 0.14 + 0.2 * (1.0 + uTropic) * bluff * smoothstep(0.05, 0.14, slope));
         if (cliff > 0.01) rock *= 0.8 + 0.4 * mix(0.5, sNoise(vec2((vWp.x + vWp.z) * 0.045, h * 0.006)), 1.0 - smoothstep(900.0, 3200.0, dCam)); // streaks running down the face
         if (cliff > 0.01) { vec3 an = abs(nGeo); float wall = smoothstep(0.3, 0.55, slope);                                                               // rock faces are seen from the side: the photograph goes on the wall, so its layers lie level
           vec3 rt = gnd(vWp.xz * 1.6, dpx.xz * 1.6, dpy.xz * 1.6, 2.0, kN, kF);
@@ -129,7 +135,10 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x);                                                              // winter: wind-blown ground shows through the thin places
         if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.88 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.4), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
-        float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
+        float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.35, 1.3, h + (nMid - 0.5) * 0.6);
+        if (wet > 0.0) { col *= 1.0 - 0.42 * wet;                                                                             // the beach is dark where the last waves have been, and the sheet of water that runs up it now has a rim of foam (the sea's shader has the same beat)
+          float lag = sNoise(vWp.xz * 0.013), up = 0.1 + 0.34 * (0.5 + 0.5 * sin(6.2832 * (uTime * 0.085 + lag * 0.47))) * (1.0 - snow), lace = 0.6 * sNoise(vWp.xz * 1.3) + 0.4 * sNoise(vWp.xz * 4.1);
+          if (h < up) col = mix(col * 0.85, vec3(0.8), smoothstep(0.62, 0.36, lace + 2.6 * (up - h)) * (1.0 - smoothstep(300.0, 900.0, dCam)) * (1.0 - bluff)); }
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
         vec4 B = BASES[abs(vWp.x - BASES[0].x) + abs(vWp.z - BASES[0].y) < abs(vWp.x - BASES[1].x) + abs(vWp.z - BASES[1].y) ? 0 : 1]; vec2 q = vWp.xz - B.xy; float L = B.z;                                         // the nearer airfield
         bool land_ = h > 2.5 && tq.x > -640.0 && tq.x < 1000.0 && tq.y > -420.0 && tq.y < 1840.0; vec3 st = land_ ? streets(tq) : vec3(99.0, 99.0, 0.0); vec2 ln = land_ ? lane(tq) : vec2(h > 1.5 ? onIsle.x : 1e3, 0.0);
@@ -221,34 +230,44 @@ export function createTerrain(scene, renderer) {
 }
 
 // ---------------------------------------------------------------- sea: Gerstner swell near the camera, wave normals, sky reflection, foam
-const WAVES = [[1, 0.3, 64, 0.55], [0.6, 0.8, 37, 0.32], [-0.5, 1, 21, 0.17], [1, -0.4, 12, 0.09], [0.2, 1, 6.5, 0.045], [-0.9, 0.5, 3.4, 0.022]] // direction x, z, wavelength, amplitude
-  .map(([x, z, L, A]) => { const l = Math.hypot(x, z), k = 2 * Math.PI / L; return `vec4(${(x / l * k).toFixed(5)}, ${(z / l * k).toFixed(5)}, ${Math.sqrt(9.81 * k).toFixed(4)}, ${A.toFixed(3)})`; });
-const WATER_COMMON = `const vec4 WV[6] = vec4[](${WAVES.join(', ')});\n`;
-const DEPTH = { value: null };   // the land's height over the whole map, one pixel to 24 m, drawn once: how deep the water is, for shallows and surf
-function sound(renderer) { const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'), t = new THREE.WebGLRenderTarget(RELIEF.nx, RELIEF.nz, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RedFormat, depthBuffer: false }), was = renderer.getRenderTarget();
-  const quad = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { ...AIR }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: `${TERRAIN_GLSL}\nvoid main() { gl_FragColor = vec4(max(terrainH(uReliefBox.xy + gl_FragCoord.xy * ${RELIEF.cell}.0), -400.0)); }`, depthTest: false, depthWrite: false }));
-  renderer.setRenderTarget(t); quad.render(renderer); renderer.setRenderTarget(was); quad.material.dispose(); DEPTH.value?.dispose(); DEPTH.value = t.texture; }
+const WATER_COMMON = `const vec4 WV[6] = vec4[](${WAVES.map(w => `vec4(${w.map(v => v.toFixed(5))})`)});
+  float calm(vec2 p) { vec2 d = abs(p - vec2(${(BASIN[0] + BASIN[1]) / 2}.0, ${(BASIN[2] + BASIN[3]) / 2}.0)) - vec2(${(BASIN[1] - BASIN[0]) / 2}.0, ${(BASIN[3] - BASIN[2]) / 2}.0); return smoothstep(0.0, 26.0, max(d.x, d.y)); }   // 0 in the harbour, behind its breakwater\n`;
+const DEPTH = { value: null };   // over the whole map, one pixel to 24 m, drawn once: the land's height (how deep the water is) and how far the shore is, in metres, below nothing at sea
+function sound(renderer) { const S = RELIEF.shore, far = S && new THREE.DataTexture(S, RELIEF.nx, RELIEF.nz, THREE.RedFormat); if (far) { far.unpackAlignment = 1; far.needsUpdate = true; } const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'), t = new THREE.WebGLRenderTarget(RELIEF.nx, RELIEF.nz, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RGFormat, depthBuffer: false }), was = renderer.getRenderTarget();
+  const quad = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { ...AIR, uFar: { value: far } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: `${TERRAIN_GLSL}\nuniform sampler2D uFar; void main() { float h = max(terrainH(uReliefBox.xy + gl_FragCoord.xy * ${RELIEF.cell}.0), -400.0); gl_FragColor = vec4(h, ${far ? '(texelFetch(uFar, ivec2(gl_FragCoord.xy), 0).r * 255.0 - 128.0) * 2.0' : 'clamp(h * 12.0, -254.0, 254.0)'}, 0.0, 1.0); }`, depthTest: false, depthWrite: false }));
+  renderer.setRenderTarget(t); quad.render(renderer); renderer.setRenderTarget(was); quad.material.dispose(); far?.dispose(); DEPTH.value?.dispose(); DEPTH.value = t.texture; }
+const NEAR = [[0, 0], [250, 0], [-250, 0], [0, 250], [0, -250]];
 export function createSea(scene, renderer) { let relief = -1;
   const R = 128, pos = [], idx = [], n = 2 * R + 1, warp = i => Math.sign(i) * Math.pow(Math.abs(i) / R, 2.7) * 150000;
   for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) pos.push(warp(i), 0, warp(j));
   for (let j = 0; j < 2 * R; j++) for (let i = 0; i < 2 * R; i++) { const a = j * n + i; idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
   const few = []; for (let j = 0; j < 2 * R; j += 2) for (let i = 0; i < 2 * R; i += 2) { const a = j * n + i; few.push(a, a + 2 * n, a + 2, a + 2, a + 2 * n, a + 2 * n + 2); }   // every second line of the grid, for Performance mode
   const at = new THREE.Float32BufferAttribute(pos, 3), near = a => Math.max(Math.abs(a % n - R), Math.abs(Math.floor(a / n) - R)) < 16, fine = pie(at, idx, 0.2, near), coarse = pie(at, few, 0.35, near); let now = fine;
-  const mat = new THREE.ShaderMaterial({ uniforms: { ...AIR, uDots: DOTS, uDepth: DEPTH, uOrigin: { value: new THREE.Vector2() }, uShoal: { value: new THREE.Vector4(0.03, 0.2, 0.19, 30) }, uDeep: { value: new THREE.Color(0.006, 0.028, 0.045) }, uSand: { value: new THREE.Color(0.5, 0.45, 0.33) }, uIce: { value: 0 } },
-    vertexShader: `uniform vec2 uOrigin; uniform float uTime; varying vec3 vWp;\n${WATER_COMMON}
+  const mat = new THREE.ShaderMaterial({ uniforms: { ...AIR, uDots: DOTS, uDepth: DEPTH, uOrigin: { value: new THREE.Vector2() }, uShoal: { value: new THREE.Vector4(0.03, 0.2, 0.19, 30) }, uDeep: { value: new THREE.Color(0.006, 0.028, 0.045) }, uSand: { value: new THREE.Color(0.5, 0.45, 0.33) }, uIce: { value: 0 }, uSheer: { value: 0 }, ...WAKES },
+    vertexShader: `uniform vec2 uOrigin; uniform float uTime; uniform sampler2D uDepth; uniform vec4 uReliefBox; varying vec3 vWp;\n${WATER_COMMON}
       void main() {
-        vec2 p = position.xz + uOrigin; float d = length(position.xz), fade = 1.0 - smoothstep(600.0, 2600.0, d); vec3 w = vec3(p.x, 0.0, p.y);
+        vec2 p = position.xz + uOrigin; float d = length(position.xz), fade = (1.0 - smoothstep(600.0, 2600.0, d)) * mix(0.2, 1.0, smoothstep(0.0, 9.0, -textureLod(uDepth, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).r)) * mix(0.35, 1.0, calm(p)); vec3 w = vec3(p.x, 0.0, p.y);   // the swell lies down where it is shallow
         for (int i = 0; i < 4; i++) { float ph = dot(WV[i].xy, p) - WV[i].z * uTime, A = WV[i].w * fade; w.y += A * sin(ph); w.xz -= normalize(WV[i].xy) * A * 0.7 * cos(ph); }
         vWp = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
-    fragmentShader: `varying vec3 vWp; uniform sampler2D uDepth; uniform vec4 uReliefBox; uniform vec4 uShoal; uniform vec3 uDeep, uSand; uniform float uIce;\n${AIR_GLSL}\n${DOTS_GLSL}\n${WATER_COMMON}
+    fragmentShader: `varying vec3 vWp; uniform sampler2D uDepth; uniform vec4 uReliefBox; uniform vec4 uShoal; uniform vec3 uDeep, uSand; uniform float uIce, uSheer;\n${AIR_GLSL}\n${DOTS_GLSL}\n${WATER_COMMON}${WAKE_GLSL}
       void main() {
-        vec3 v = cameraPosition - vWp; float dist = length(v); v /= dist; float vDepth = -textureLod(uDepth, (vWp.xz - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
+        vec3 v = cameraPosition - vWp; float dist = length(v); v /= dist; vec2 at = (vWp.xz - uReliefBox.xy) * uReliefBox.zw, coast = -textureLod(uDepth, at, 0.0).rg; float vDepth = coast.x, off = coast.y;   // off: metres from the shore
         vec2 g = vec2(0.0); float crest = 0.0;
         for (int i = 0; i < 6; i++) { float L = 6.2832 / length(WV[i].xy), amp = WV[i].w * (1.0 - smoothstep(L * 10.0, L * 45.0, dist)), ph = dot(WV[i].xy, vWp.xz) - WV[i].z * uTime + 2.5 * sNoise(vWp.xz * 0.011 + float(i)); g += WV[i].xy * cos(ph) * amp * 0.75; crest += sin(ph) * amp; } // each wave fades out before it gets smaller than a pixel, or the sea turns to moire
         float f1 = 1.0 - smoothstep(50.0, 240.0, dist), f2 = 1.0 - smoothstep(160.0, 800.0, dist), f3 = 1.0 - smoothstep(2000.0, 9000.0, dist), farK = smoothstep(300.0, 6000.0, dist);
         vec3 r1 = sNoiseD(vWp.xz * 0.9 + uTime * vec2(0.5, 0.3)), r2 = sNoiseD(vWp.xz * 0.21 - uTime * vec2(0.22, 0.4)), r3 = sNoiseD(vWp.xz * 0.035 + uTime * 0.05), r4 = sNoiseD(vWp.xz * 0.004 + uTime * 0.01), r5 = sNoiseD(vWp.xz * 0.09 + uTime * vec2(-0.1, 0.16));
         g += r1.yz * 0.09 * f1 + (r2.yz * 0.16 + r5.yz * 0.12) * f2 + r3.yz * 0.1 * f3 + r4.yz * 0.03;               // wind ripples and gusts
+        // Close to a shore: waves that rise and break in lines along it, a sheet of foam that runs up the beach and back, water churned white round rocks
+        float surf = 0.0, px = dist * 0.0011 / max(v.y, 0.06);
+        if (off < 170.0 && off > -40.0) { vec2 s = uReliefBox.zw * 30.0; vec2 to = vec2(textureLod(uDepth, at + vec2(s.x, 0.0), 0.0).g - textureLod(uDepth, at - vec2(s.x, 0.0), 0.0).g, textureLod(uDepth, at + vec2(0.0, s.y), 0.0).g - textureLod(uDepth, at - vec2(0.0, s.y), 0.0).g); to /= max(length(to), 1.0);
+          float rocky = smoothstep(0.1, 0.22, vDepth / max(off, 7.0)), open = calm(vWp.xz), lag = sNoise(vWp.xz * 0.013), q = (off + 14.0 * lag) / 30.0 + uTime * 0.085, k = floor(q), f = q - k, back = exp(-5.0 * f), face = smoothstep(0.92, 1.0, f);
+          float run = open * smoothstep(112.0, 50.0, off + 70.0 * (sNoise(vWp.xz * 0.0045 + 3.0) - 0.5)) * (1.0 - 0.85 * rocky) * smoothstep(0.32, 0.56, sNoise(vWp.xz * 0.015 + k * vec2(7.31, 3.17))) * smoothstep(0.0, 0.5, vDepth);
+          g += to * run * (0.1 * back - 0.26 * face * (1.0 - face) * 4.0) * (1.0 - smoothstep(2.0, 12.0, px));
+          surf = run * mix(max(back, face), 0.24, smoothstep(3.0, 14.0, px));
+          surf = max(surf, 0.85 * smoothstep(0.55 + 0.35 * sin(6.2832 * (uTime * 0.085 + lag * 0.47)), 0.0, vDepth) * (1.0 - rocky));
+          surf = max(surf, rocky * smoothstep(20.0, 1.0, off + 16.0 * (sNoise(vWp.xz * 0.06 + uTime * vec2(0.11, -0.07)) - 0.5) + 4.0 * sin(uTime * 0.53 + 9.0 * lag))); surf *= open; }
+        vec2 push = vec2(0.0), wake = wake_(vWp.xz, px, push); surf = max(surf, wake.x); g = g * (1.0 - 0.55 * wake.y) + push;
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
         float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
         vec3 r = reflect(-v, n); r.y = abs(r.y);
@@ -262,24 +281,26 @@ export function createSea(scene, renderer) { let relief = -1;
         vec4 rc = uReflectM * vec4(vWp.x + n.x * 16.0, 0.0, vWp.z + n.z * 16.0, 1.0); vec4 rs = texture2D(uReflect, rc.xy / max(rc.w, 0.001)); skyc = mix(skyc, skyc * (1.0 - min(rs.a, 1.0)) + rs.rgb, uReflectOn * step(0.0, rc.w) * step(abs(uMirrorY), 0.5));   // land, ships and aircraft mirrored in the water, bent by the waves
         vec3 light = uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9;
         vec3 body = mix(uDeep, uShoal.rgb, shallow) * light;
+        body = mix(body, vec3(0.05, 0.13, 0.15) * light, 0.5 * wake.y);   // a propeller fills the water behind it with air: milky green long after the foam has gone
         body += vec3(0.0, 0.09, 0.07) * uSunCol * 0.3 * smoothstep(0.3, 1.0, crest + 0.5) * pow(max(dot(-v, uSunDir), 0.0), 3.0); // light through wave tops
-        vec3 col = mix(body, skyc, fres);
-        float fn = sNoise(vWp.xz * 0.35 + uTime * vec2(0.3, 0.1)) * sNoise(vWp.xz * 1.7 - uTime * 0.2);
-        float shore = smoothstep(3.5, 0.0, vDepth + sin(uTime * 0.8 + vWp.x * 0.05 + vWp.z * 0.04) * 0.8) * smoothstep(-1.5, 0.3, vDepth);
-        float foam = clamp(shore * (0.5 + 1.6 * fn), 0.0, 1.0);
-        col = mix(col, vec3(0.9) * light * 0.6, foam);
+        float murk = max(1.0 - exp(-10.0 / uShoal.w * max(vDepth, 0.0)), smoothstep(6.0, 11.5, vDepth)), sheer = uSheer * (1.0 - smoothstep(370.0, 470.0, dist)), bare = (1.0 - murk) * (1.0 - fres), edge = smoothstep(-0.03, 0.12, vDepth);   // how much of the bottom is hidden; sheer: near the camera it shows through, further off it is painted
+        vec3 col = body * murk * (1.0 - fres) + skyc * fres + bare * uSand * light * 0.55;
+        float foam = 0.0; if (surf > 0.01) { vec2 q = vWp.xz + (r2.yz + r5.yz) * 1.6 + uTime * vec2(0.09, 0.05); float a1 = 1.0 - abs(2.0 * sNoise(q * 0.42) - 1.0), a2 = 1.0 - abs(2.0 * sNoise(q * 1.25 + 7.0) - 1.0), a3 = 1.0 - abs(2.0 * sNoise(q * 3.6 + 3.0) - 1.0);   // foam on the water is a net: threads round holes that the water has torn, large ones and small
+          float lace = 0.42 * a1 * a1 + 0.36 * mix(0.45, a2 * a2, 1.0 - smoothstep(0.25, 0.8, px)) + 0.22 * mix(0.45, a3 * a3, 1.0 - smoothstep(0.08, 0.28, px)), t = mix(0.86, 0.12, surf); foam = mix(smoothstep(t, t + 0.16, lace), surf * 0.8, smoothstep(1.0, 3.5, px)); }
+        col = mix(col, vec3(0.9) * light * 0.6, foam); float solid = mix(1.0, 1.0 - bare * (1.0 - foam), sheer); if (sheer > 0.0) col -= sheer * bare * uSand * light * 0.55 * (1.0 - foam);
         if (uIce > 0.0) { // winter: the shallows are frozen over, and beyond them the ice has broken into floes that thin out to sea
           float pack = clamp(1.5 - vDepth / 26.0, 0.0, 1.0), D = clamp(pack + smoothstep(0.34, 0.62, sNoise(vWp.xz * 0.0004 + 4.7) * 0.65 + sNoise(vWp.xz * 0.0017) * 0.35) * 0.9, 0.0, 1.0);
           vec2 q = vWp.xz / 52.0 + (r3.yz + r4.yz) * 0.35, c0 = floor(q); float d1 = 9.0, d2 = 9.0, id = 0.0;
           if (dist < 7000.0) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = c0 + vec2(float(i), float(j)); vec3 h = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9)))) * 43758.5453); float d = length(c + 0.15 + 0.7 * h.xy - q); if (d < d1) { d2 = d1; d1 = d; id = h.z; } else d2 = min(d2, d); }
-          float px = dist / 52000.0, gap = mix(0.42, 0.03, D), rim = d2 - d1 - gap, floe = smoothstep(-px, px + 0.015, rim) * step(id, D * 1.15), ice = mix(floe, D * D * 0.85, smoothstep(2500.0, 7000.0, dist)) * uIce;
+          float px = dist / 52000.0, gap = mix(0.42, 0.03, D), rim = d2 - d1 - gap, floe = smoothstep(-px, px + 0.015, rim) * step(id, D * 1.15), ice = mix(floe, D * D * 0.85, smoothstep(2500.0, 7000.0, dist)) * uIce; solid = mix(solid, 1.0, ice);
           vec3 snowy = mix(vec3(0.3, 0.52, 0.6), vec3(0.78, 0.83, 0.88) * (0.86 + 0.28 * sNoise(vWp.xz * 0.13)), max(smoothstep(0.0, 0.09, rim), smoothstep(1500.0, 4000.0, dist)));   // blue at the edge where the sea washes it, snow on top
           col = mix(col, snowy * (uSunCol * max(uSunDir.y, 0.05) * cs * sl * 0.95 + uZenith * 0.75 + uHaze * 0.12), ice); }
-        if (vDepth < 0.0) col = mix(col, uSand * (uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9) * 0.9, smoothstep(0.0, 1.5, -vDepth) * smoothstep(300.0, 700.0, dist));   // and what is really beach, though the coarse far mesh dips under the water there, is painted as beach
-        gl_FragColor = vec4(applyAir(col, vWp), 1.0);
+        col = mix(mix(uSand * light * 0.9, vec3(0.0), sheer), col, edge); solid = mix(1.0 - sheer, solid, edge);   // and what is really beach, though the coarse far mesh dips under the water there, is painted as beach
+        gl_FragColor = solid > 0.003 ? vec4(applyAir(col / solid, vWp) * solid, solid) : vec4(0.0);
       }` });
+  const clear = new THREE.ShaderMaterial({ uniforms: { ...mat.uniforms, uSheer: { value: 1 } }, vertexShader: mat.vertexShader, fragmentShader: mat.fragmentShader, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });   // the water round the camera, where a shore is near: laid over the bottom, not in place of it
   const mesh = new THREE.Mesh(fine.g, mat), core = new THREE.Mesh(fine.core, mat); mesh.name = 'sea'; mesh.add(core); for (const m of [mesh, core]) { m.frustumCulled = false; m.renderOrder = 6; } mesh.onBeforeRender = (r, s, camera) => now.aim(camera); scene.add(mesh);
-  return { tone(c) { const u = mat.uniforms; u.uShoal.value.fromArray(c.shoal); u.uDeep.value.setRGB(...c.deep); u.uSand.value.setRGB(...(c.ice ? [0.72, 0.76, 0.82] : c.hot ? [0.8, 0.74, 0.6] : c.mix[1] ? [0.55, 0.4, 0.24] : [0.48, 0.43, 0.32])); u.uIce.value = c.ice || 0; }, update(p, lite) { now = lite ? coarse : fine; mesh.geometry = now.g; core.geometry = now.core; if (relief !== AIR.uReliefOn.value) { relief = AIR.uReliefOn.value; sound(renderer); } mat.uniforms.uOrigin.value.set(p.x, p.z); } };
+  return { tone(c) { const u = mat.uniforms; u.uShoal.value.fromArray(c.shoal); u.uDeep.value.setRGB(...c.deep); u.uSand.value.setRGB(...(c.ice ? [0.72, 0.76, 0.82] : c.hot ? [0.8, 0.74, 0.6] : c.mix[1] ? [0.55, 0.4, 0.24] : [0.48, 0.43, 0.32])); u.uIce.value = c.ice || 0; }, update(p, lite) { now = lite ? coarse : fine; mesh.geometry = now.g; core.geometry = now.core; if (relief !== AIR.uReliefOn.value) { relief = AIR.uReliefOn.value; sound(renderer); } mat.uniforms.uOrigin.value.set(p.x, p.z); core.material = p.y < 460 && NEAR.some(([a, b]) => Math.abs(inland(p.x + a, p.z + b)) < 254) ? clear : mat; } };
 }
 
 // ---------------------------------------------------------------- built things
@@ -322,17 +343,17 @@ export const CLIMATES = {
   winter: { mix: [1, 0, 0, 0], shoal: [0.03, 0.11, 0.14, 20], deep: [0.006, 0.016, 0.026], ice: 1 }, spring: { mix: [0, 0, 0, 1], shoal: [0.03, 0.24, 0.2, 30], deep: [0.006, 0.034, 0.05] },
   desert: { mix: [0, 1, 0, 0], shoal: [0.05, 0.34, 0.3, 45], deep: [0.005, 0.045, 0.07], town: [1.05, 0.8, 0.55] }, tropic: { mix: [0, 0, 0, 0], hot: 1, shoal: [0.07, 0.52, 0.46, 75], deep: [0.003, 0.055, 0.09], town: [1.15, 1.12, 1.05] } };
 export function createWorld(scene, renderer) {
-  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), crowd = createCrowd(), hit = createTargets(stock), skerry = createSkerry(holes), bridge = createBridge(holes, GROUND, HITS), shade = createShade(renderer, stock, trees, [bridge.body]);
-  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge.root, stock.root, crowd.root, skerry.root);
-  let land, traffic = null, ground = [], was = 0, folkT = 0, farewell = null, chill = 0;
+  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), crowd = createCrowd(), hit = createTargets(stock), skerry = createSkerry(holes), bridge = createBridge(holes, GROUND, HITS), shore = createShore(renderer, capped, CLIMATE, TROPIC), gates = createGates(stock), shade = createShade(renderer, stock, trees, [bridge.body, shore.root]);
+  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge.root, stock.root, crowd.root, skerry.root, shore.root, gates.root);
+  let land, way = [[], null, { x: 0, z: 0 }], boats = null, traffic = null, ground = [], was = 0, folkT = 0, farewell = null, chill = 0;
   const grass = terrain.near && createGrass(scene, terrain.near, N / 2, { uDots: DOTS, uClimate: CLIMATE, uTropic: TROPIC });
-  /** The mission's ground targets and ships. */
-  const targets = list => { ground = list; if (traffic) hit.set(list); };
-  return { get chill() { return chill; }, stock, crowd, trees, bridge, skerry, shade, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on),
+  /** The mission's ground targets and ships, and its gates: [gates, where you come from, the wind]. */
+  const targets = (list, course = []) => { ground = list; way = course; if (traffic) { hit.set(list); gates.set(...course); } };
+  return { get chill() { return chill; }, get boats() { return boats; }, shore, stock, gates, crowd, trees, bridge, skerry, shade, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on),
     /** Everyone outdoors, moved on by dt (0 while the game is paused). me: the player's aircraft; the launch crew waits on it when it stands on the catapult. */
-    people(cam, dt, aircraft, me, flying, lite, quality) { folkT += dt; carrier.launch(me, folkT, flying); farewell?.(me); crowd.tick(cam, folkT, dt, aircraft, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality]); }, update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); const dt = clock - was; was = clock; grass?.update(agl, lite ? -1 : quality); skerry.update(camera, clock, AIR.uLamps.value); bridge.tick(camera); if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } shade.update(camPos, dt);   /* after the stock has put its ships and targets where they are this frame */ },
+    people(cam, dt, aircraft, me, flying, lite, quality) { folkT += dt; carrier.launch(me, folkT, flying); farewell?.(me); crowd.tick(cam, folkT, dt, aircraft, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality]); }, update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); const dt = clock - was; was = clock; grass?.update(agl, lite ? -1 : quality); skerry.update(camera, clock, AIR.uLamps.value); bridge.tick(camera); shore.update(camPos, lite ? 0.6 : [0.8, 1, 1.3, 1.6][quality]); if (traffic) { traffic(clock); boats.tick(AIR.uTime.value, camPos, chill && CLIMATE.value.x); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } shade.update(camPos, dt);   /* after the stock has put its ships and targets where they are this frame */ },
     /** Once the stock has loaded: the town, the airbases and their vehicles are put up. */
-    furnish() { traffic = buildTown(stock, crowd); buildStation(stock, HOME, 'home', crowd); buildStation(stock, ENEMY_BASE, 'enemy', crowd); farewell = seeOff(crowd); carrier.furnish(stock, crowd); stock.weld(); targets(ground); trees.grow(land, true); }, forest: () => trees.ready(),
+    furnish() { traffic = buildTown(stock, crowd); buildStation(stock, HOME, 'home', crowd); buildStation(stock, ENEMY_BASE, 'enemy', crowd); farewell = seeOff(crowd); carrier.furnish(stock, crowd); boats = createBoats(stock); stock.weld(); targets(ground, way); trees.grow(land, true); }, forest: () => trees.ready(),
     climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; chill = c.mix[0] || c.mix[2] || c.mix[3] * 0.6; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };
 }
 export { MATS, box, cyl, fuse };
