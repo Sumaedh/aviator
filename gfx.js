@@ -170,12 +170,18 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 uniform vec3 uSky9[9]; vec3 sky9(vec3 n) { return max(uSky9[0] + uSky9[1] * n.x + uSky9[2] * n.y + uSky9[3] * n.z + uSky9[4] * (n.x * n.y) + uSky9[5] * (n.y * n.z) + uSky9[6] * (n.x * n.z) + uSky9[7] * (3.0 * n.y * n.y - 1.0) + uSky9[8] * (n.x * n.x - n.z * n.z), 0.0); }
 #endif
 #ifdef NEARBY
-uniform samplerCube uNear; uniform vec4 uNearAt;
-#endif\n` + was.replace('vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );', '#ifdef USE_FOG\n return PI * sky9(worldNormal) * envMapIntensity;\n#endif\n$&')
+uniform samplerCube uNear; uniform vec4 uNearAt; float near_(vec3 v) { return uNearAt.w > 0.0 ? uNearAt.w * (1.0 - smoothstep(20.0, 45.0, distance((vec4(-v, 0.0) * viewMatrix).xyz + cameraPosition, uNearAt.xyz))) : 0.0; }
+#endif\n` + was.replace('vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );', `#ifdef USE_FOG
+ vec3 sky_ = sky9(worldNormal);
+ #ifdef NEARBY   // what looks down is lit by the ground it stands on: grey over concrete, not the green of the land
+  float down_ = near_(vViewPosition) * (1.0 - smoothstep(-0.6, 0.15, worldNormal.y)); if (down_ > 0.0) sky_ = mix(sky_, textureLod(uNear, worldNormal, 6.0).rgb, down_);
+ #endif
+ return PI * sky_ * envMapIntensity;
+#endif\n$&`)
   .replace('vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );', `#ifdef USE_FOG
  float dull_ = smoothstep(0.65, 0.85, roughness); vec3 wide_ = dull_ > 0.0 ? sky9(reflectVec) : vec3(0.0); if (dull_ == 1.0) return wide_ * envMapIntensity; vec3 sharp_ = textureCubeUV(envMap, reflectVec, roughness).rgb;
  #ifdef NEARBY
-  if (uNearAt.w > 0.0) sharp_ = mix(sharp_, textureLod(uNear, reflectVec, 6.0 * roughness * (1.7 - 0.7 * roughness)).rgb, uNearAt.w * (1.0 - smoothstep(20.0, 45.0, distance((vec4(-vViewPosition, 0.0) * viewMatrix).xyz + cameraPosition, uNearAt.xyz))));
+  if (uNearAt.w > 0.0) sharp_ = mix(sharp_, textureLod(uNear, reflectVec, 6.0 * roughness * (1.7 - 0.7 * roughness)).rgb, near_(vViewPosition));
  #endif
  return mix(sharp_, wide_, dull_) * envMapIntensity;
 #endif\n$&`); if (C.envmap_physical_pars_fragment.split('sky9(').length !== 4) throw new Error('three.js has changed its sky light'); }
