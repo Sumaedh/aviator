@@ -3,10 +3,10 @@
 // two rows that lie next to each other blend by themselves. Who stands where is said by town.js and carrier.js; here is what a person can do: stand, follow orders, walk a round, look up, duck, run, throw himself flat.
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { air } from './gfx.js';
+import { air, strays, ways, WENT } from './gfx.js';
 import { loadPictures } from './stock.js';
 
-const BONES = 34, POOL = 380, RANGE = 430, PICTURES = { value: new THREE.DataArrayTexture(new Uint8Array([120, 112, 104, 128]), 1, 1, 1) }, MOVES = { value: null }, SHAPES = [], CLIPS = new Map(); PICTURES.value.needsUpdate = true;
+const BONES = 34, POOL = 380, RANGE = 430, WAYS = ways(380), PICTURES = { value: new THREE.DataArrayTexture(new Uint8Array([120, 112, 104, 128]), 1, 1, 1) }, MOVES = { value: null }, SHAPES = [], CLIPS = new Map(); PICTURES.value.needsUpdate = true;
 export const WHO = {}; let folk = null;   // figure by name; and what is known of each: { name, female, mean }
 
 /** Fetches figures and movements; the pictures follow. */
@@ -36,7 +36,7 @@ const material = () => air(new THREE.MeshStandardMaterial({ side: THREE.DoubleSi
  diffuseColor.rgb = t_.rgb;
  if (vViewPosition.z < 30.0) { float e_ = 1.0 / 1024.0, k_ = (0.004 + 0.008 * cloth_) * (1.0 - vViewPosition.z / 30.0); float h_ = dot(t_.rgb, w_); vec2 g_ = vec2(dot(textureGrad(uFolk, vec3(vU + vec2(e_, 0.0), vOwn.x), gx_, gy_).rgb, w_) - dot(textureGrad(uFolk, vec3(vU - vec2(e_, 0.0), vOwn.x), gx_, gy_).rgb, w_), dot(textureGrad(uFolk, vec3(vU + vec2(0.0, e_), vOwn.x), gx_, gy_).rgb, w_) - dot(textureGrad(uFolk, vec3(vU - vec2(0.0, e_), vOwn.x), gx_, gy_).rgb, w_)) / e_; dent_ = vec2(dot(g_, gx_), dot(g_, gy_)) * k_ * 0.5; }   // seams and folds, read out of the picture's own light and dark`)
     .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal *= faceDirection;').replace('#include <normal_fragment_maps>', `if (dent_ != vec2(0.0)) { vec3 px_ = dFdx(-vViewPosition), py_ = dFdy(-vViewPosition), a_ = cross(py_, normal), b_ = cross(normal, px_); float d_ = dot(px_, a_); normal = normalize(abs(d_) * normal - sign(d_) * (dent_.x * a_ + dent_.y * b_)); }`);
-  sh.uniforms.uMean = { value: folk.map(w => w.mean) }; }, 'crowd');
+  sh.uniforms.uMean = { value: folk.map(w => w.mean) }; sh.uniforms.uWays = { value: WAYS.map }; sh.vertexShader = 'uniform highp sampler2D uWays;\n' + sh.vertexShader; strays(sh, WENT('texelFetch(uWays, ivec2(int(getIndirectIndex(gl_DrawID)), 0), 0).xyz')); }, 'crowd');
 const shadow = () => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); m.onBeforeCompile = sh => { sh.uniforms.uMoves = MOVES; sh.vertexShader = sh.vertexShader.replace('#include <batching_pars_vertex>', '#include <batching_pars_vertex>\n' + POSE()).replace('#include <begin_vertex>', '#include <begin_vertex>\n pose();' + PLACE + ' transformed += normalize(normal * turn_) * 0.05;'); }; m.customProgramCacheKey = () => 'crowd shade'; return m; };   // a little fatter than the figure: legs are thinner than two points of the shadow map and would cast nothing
 // The dark under someone's feet, which the shadow map is too coarse to give.
 const foot = () => { const m = new THREE.MeshBasicMaterial({ color: 0, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }); m.onBeforeCompile = sh => { sh.vertexShader = 'varying vec2 vFoot;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFoot = uv * 2.0 - 1.0;'); sh.fragmentShader = 'varying vec2 vFoot;\n' + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.a = 0.62 * pow(max(1.0 - length(vFoot), 0.0), 1.8);'); }; return m; };
@@ -80,7 +80,7 @@ export function createCrowd() { const all = [], root = new THREE.Group(), ids = 
       if (!near) { p.near = false; continue; } if (n >= POOL) { over++; p.near = false; continue; } const fresh = !p.near; if (fresh) { p.near = true; p.clip = null; if (p.mood && !p.down) p.mood = null; }
       fear(p, crafts); act(p, dt); if (!p.clip) play(p, 'idle'); if (fresh) p.ry = p.look; else p.ry += turnTo(p.ry, p.look) * Math.min(1, dt * 7);
       let k = p.was ? (now - p.t0) / p.fade : 1; if (k >= 1 || k < 0) { p.was = null; k = 1; } const b = row(p), a = p.was ? p.wasT : b;
-      batch.setMatrixAt(n, m4.makeRotationY(p.ry).scale(col3.set(p.s, p.s, p.s)).setPosition(p.x, p.y, p.z)); batch.setGeometryIdAt(n, ids[p.i * 3 + (d < (21 * reach) ** 2 ? 0 : d < (62 * reach) ** 2 ? 1 : 2)]); batch.setColorAt(n, v4.set(a, b, p.i + (p.was ? k * k * (3 - 2 * k) * 0.98 : 0), p.c)); if (n >= shown) batch.setVisibleAt(n, true); n++;
+      batch.setMatrixAt(n, m4.makeRotationY(p.ry).scale(col3.set(p.s, p.s, p.s)).setPosition(p.x, p.y, p.z)); WAYS.to(n, p, p.x, p.y, p.z); batch.setGeometryIdAt(n, ids[p.i * 3 + (d < (21 * reach) ** 2 ? 0 : d < (62 * reach) ** 2 ? 1 : 2)]); batch.setColorAt(n, v4.set(a, b, p.i + (p.was ? k * k * (3 - 2 * k) * 0.98 : 0), p.c)); if (n >= shown) batch.setVisibleAt(n, true); n++;
       if (d < (62 * reach) ** 2) feet.setMatrixAt(f++, m4.makeScale(p.s * 1.3, 1, p.s * 1.3).setPosition(p.x, p.y + 0.03, p.z)); }
     for (let i = n; i < shown; i++) batch.setVisibleAt(i, false); shown = n; all.turn = (all.turn | 0) + 1; feet.count = f; feet.instanceMatrix.needsUpdate = true;
     if (over) tight *= 0.97 * POOL / (POOL + over); else if (n < POOL * 0.85 && tight < 1) tight = Math.min(1, tight * 1.01); }   // more in reach than can be drawn: the reach is drawn in, so that it is the farthest who are left out and not whoever comes last in the list

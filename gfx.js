@@ -12,7 +12,7 @@ import { createWeather } from './weather.js';
 // Uniforms every material shares: where the sun is and what the air looks like.
 export const AIR = {
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uHaze: { value: new THREE.Color(0.6, 0.7, 0.8) }, uGlow: { value: new THREE.Color(1, 0.7, 0.4) },
-  uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uFine: { value: 1 }, uNoise: { value: null }, uVol: { value: null }, uCover: { value: 0.4 },
+  uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uFine: { value: 1 }, uStray: { value: 0 }, uNoise: { value: null }, uVol: { value: null }, uCover: { value: 0.4 },
   uShade: { value: null }, uShadeBox: { value: new THREE.Vector4() },
   uFar: { value: null }, uFarM: { value: new THREE.Matrix4() }, uFarAt: { value: new THREE.Vector4(1e9, 1e9, 1, 1) }, uFarNear: { value: new THREE.Vector3() }, uFarLift: { value: new THREE.Vector3(1, 1, 1) },   // the far shadows (shade.js): the picture, world to picture, its middle (x, z) with reach and a margin in depth; the middle of the sun's own shadow map; a texel and a half in metres, each way
   uReflect: { value: null }, uReflectM: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uMirrorY: { value: 0 },   // the mirror picture of land, ships and aircraft, and the height of the water it was made for: the sea, or a wet runway
@@ -203,6 +203,24 @@ export function air(material, extra, key) {
   if (extra) material.customProgramCacheKey = () => key;
   return material;
 }
+/** For what moves by itself (people, cars, boats): JOIN knows only how the camera and the aircraft move, so this writes into the picture's alpha how far a point has gone across the screen since the last frame, as one number from 2 up (own() in LENS_FRAG reads it).
+ *  then: in GLSL, where the point was then as a place on the screen (clip space); WENT makes that out of a way in metres. */
+export function strays(sh, then) {
+  sh.uniforms.uStray = AIR.uStray;
+  sh.vertexShader = 'varying vec3 vNow_, vThen_;\n' + sh.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>\n { vec4 then_ = ${then}; vNow_ = gl_Position.xyw; vThen_ = then_.xyw; }`);
+  sh.fragmentShader = 'uniform float uStray; varying vec3 vNow_, vThen_;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+#if defined(OPAQUE) || defined(ALPHA_TO_COVERAGE)
+#ifdef OPAQUE
+ if (uStray > 0.0 && vThen_.z > 0.0)
+#else
+ if (uStray > 1.0 && vThen_.z > 0.0)   // hair: with several samples a pixel its alpha is still needed
+#endif
+ { vec2 g_ = clamp((vNow_.xy / vNow_.z - vThen_.xy / vThen_.z) * 0.5 / ${SPAN}, -1.0, 1.0); ivec2 q_ = ivec2(round(sign(g_) * sqrt(abs(g_)) * vec2(85.0, 44.0))); q_ = abs(q_) * 2 - ivec2(lessThan(q_, ivec2(0))); gl_FragColor.a = unpackHalf2x16(uint(16384 + q_.x * 89 + q_.y)).x; }
+#endif`);
+}
+export const SPAN = 'vec2(0.03, 0.02)', WENT = v => `gl_Position - projectionMatrix * viewMatrix * vec4(${v}, 0.0)`;
+/** One way in metres for each of n things in a batch, for WENT: to(i, thing, x, y, z) notes where it stands now and keeps how far that is from where it stood. */
+export function ways(n) { const map = new THREE.DataTexture(new Float32Array(n * 4), n, 1, THREE.RGBAFormat, THREE.FloatType), a = map.image.data; return { map, to(i, it, x, y, z) { const w = it.stood ||= [x, y, z]; i *= 4; a[i] = x - w[0]; a[i + 1] = y - w[1]; a[i + 2] = z - w[2]; w[0] = x; w[1] = y; w[2] = z; map.needsUpdate = true; } }; }
 /** For what gleams on an aircraft (paint, glass, metal), after air(): near the ground it mirrors what stands around it, not the bare sky. */
 export function gleam(m) { const was = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = sh => { was(sh); sh.fragmentShader = '#define NEARBY\n' + sh.fragmentShader; }; m.customProgramCacheKey = () => 'gleam' + key; return m; }
 
@@ -221,7 +239,7 @@ const GROUND = { temperate: [0.1, 0.13, 0.1], autumn: [0.18, 0.12, 0.06], winter
 const PLACE = { autumn: { sun: 0.7, haze: 2.4, tint: [1.08, 1, 0.88], cover: 0.05, warm: 0.22 }, winter: { sun: 0.42, haze: 1.6, tint: [0.94, 0.99, 1.06], cover: 0.02, cap: [0.8, 0.84, 0.9, 0.95] }, spring: { sun: 0.95, haze: 0.8, tint: [0.97, 1, 1.02], cover: 0.03 },
   desert: { sun: 1.3, haze: 2.6, tint: [1.2, 1, 0.76], cover: -0.2, warm: 0.12, cap: [0.42, 0.3, 0.17, 0.45] }, tropic: { sun: 1.4, haze: 1.5, tint: [0.96, 1.02, 1.03], cover: 0.06 } };
 const LENS_FRAG = `
-layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uBolt, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; varying vec2 vUv;
+layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uBolt, uOwn, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; varying vec2 vUv;
 //DEPTH
 #include <tonemapping_pars_fragment>
 vec3 film(vec3 c) { c = clamp(AgXToneMapping(c * 1.35), 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -231,6 +249,8 @@ vec2 gone(vec2 uv, ivec2 p) {   // how far what is seen at p has moved across th
   vec4 was = uBack * vec4(v, 1.0);   // d < 0.0202: the cockpit, squeezed into the front of the range by pit.before()
   for (int i = 0; i < ${MOVERS}; i++) if (distance(v, uMov[i].xyz) < uMov[i].w && dot(uMovG[i].xyz, v) + uMovG[i].w > 0.0) { was = uMovM[i] * vec4(v, 1.0); break; }
   return was.w > 1e-3 ? uv - uJit - (was.xy / was.w * 0.5 + 0.5) : vec2(0.0); }
+vec2 own(float a) { int k = int(packHalf2x16(vec2(a, 0.0)) & 65535u) - 16384; ivec2 q = ivec2(k / 89, k % 89); vec2 n = vec2((q + 1) / 2) / vec2(85.0, 44.0); return (1.0 - 2.0 * vec2(q & 1)) * n * n * ${SPAN}; }   // see strays()
+vec2 went(vec2 uv, ivec2 p) { float a = texelFetch(tDiffuse, clamp(p, ivec2(0), ivec2(uSize) - 1), 0).a; return gone(uv, p) + (uOwn > 0.0 && a >= 2.0 ? own(a) : vec2(0.0)); }
 void main() {
   vec2 c = vUv - 0.5; float r2 = dot(c, c);
   if (uHeat > 0.0) { // hot air behind your own engine bends what is seen through it: the picture shimmers along the line from the nozzle (A) to the end of the wake (B)
@@ -242,8 +262,8 @@ void main() {
     for (int k = 0; k < 2; k++) { vec2 g = vUv * vec2(uAspect, 1.0) * (k == 0 ? 11.0 : 23.0); if (k == 0) g.y -= uT * 0.9; vec2 id = floor(g), f = fract(g) - 0.5; vec3 h = fract(sin(vec3(dot(id, vec2(12.99, 78.23)), dot(id, vec2(39.35, 11.13)), dot(id, vec2(73.16, 52.24)))) * 43758.5453);
       vec2 d = (f - (h.xy - 0.5) * 0.6) * vec2(1.0, k == 0 ? 0.45 : 1.0); float r = 0.07 + 0.13 * h.z, a = smoothstep(r, r * 0.55, length(d)) * step(0.62, h.x) * (k == 0 ? 1.0 : smoothstep(0.0, 0.2, fract(uT * 0.35 + h.y)) * smoothstep(1.0, 0.7, fract(uT * 0.35 + h.y))); c -= d * a * uDrops * (k == 0 ? 0.35 : 0.2); }
     if (zAt(ivec2((0.5 + c) * uSize)) < 1.0) c = c0; }   // never a picture of the cockpit's own frame
-  vec2 uv = 0.5 + c; ivec2 P = ivec2(gl_FragCoord.xy), B = P; float z = zAt(ivec2(uv * uSize)), nearest = raw(P); vec4 all_ = texture2D(tDiffuse, uv); vec3 col = all_.rgb; vec2 move = gone(vUv, P);
-  for (int i = 0; i < 8; i++) { ivec2 o = ivec2(i & 1, i >> 1 & 1) * 2 - 1, q = P + (i < 4 ? o : o.x == o.y ? o * ivec2(2, 1) : o * ivec2(1, 2)); float d = raw(q); if (d < nearest) { nearest = d; B = q; } } vec2 with = B == P ? move : gone(vUv + vec2(B - P) / uSize, B); oGo = vec4(with, length((with - move) * uSize), 0.0);   // along an outline the nearer thing's movement counts, or its smoothed edge is left behind; third: how fast what lies behind it slips past
+  vec2 uv = 0.5 + c; ivec2 P = ivec2(gl_FragCoord.xy), B = P; float z = zAt(ivec2(uv * uSize)), nearest = raw(P); vec4 all_ = texture2D(tDiffuse, uv); vec3 col = all_.rgb; vec2 move = went(vUv, P);
+  for (int i = 0; i < 8; i++) { ivec2 o = ivec2(i & 1, i >> 1 & 1) * 2 - 1, q = P + (i < 4 ? o : o.x == o.y ? o * ivec2(2, 1) : o * ivec2(1, 2)); float d = raw(q); if (d < nearest) { nearest = d; B = q; } } vec2 with = move; if (B != P) with = went(vUv + vec2(B - P) / uSize, B); oGo = vec4(with, length((with - move) * uSize), 0.0);   // along an outline the nearer thing's movement counts, or its smoothed edge is left behind; third: how fast what lies behind it slips past
   if (uBlur * uShutter > 0.0 && !(uPit > 0.0 && z < 1.0)) { // motion blur: the light a point left on its way while the shutter was open
     vec2 go = move * uShutter * uBlur; float far = length(go * vec2(uAspect, 1.0)); go *= min(1.0, 0.045 / max(far, 1e-5));
     if (far * uSize.y > 1.0) { float j = fract(ign(gl_FragCoord.xy) + uT * 37.0), W = 1.0;
@@ -270,7 +290,8 @@ void main() {
   float tunnel = smoothstep(0.75 - uG * 0.7, 0.95 - uG * 0.5, sqrt(r2) * 1.6) * step(0.001, uG);
   col = mix(col, vec3(dot(col, vec3(0.33))) * 0.75, uG * 0.6) * (1.0 - tunnel * 0.7);
   col = mix(col, vec3(0.5, 0.02, 0.0), uRed * 0.6) + vec3(1.0, 0.35, 0.1) * uFlash * (0.25 + r2);
-  gl_FragColor = vec4(col, min(all_.a, 1.0));
+  float hot = texelFetch(tDiffuse, ivec2(uv * uSize), 0).a; if (uOwn < 1.0) hot = max(hot, texelFetch(tDiffuse, clamp(B, ivec2(0), ivec2(uSize) - 1), 0).a);   // with several samples a pixel two of those numbers may have been averaged into a third: then it says only that something moves
+  gl_FragColor = vec4(col, hot < 2.0 ? min(hot * 1.6, 0.85) : uOwn > 0.0 ? 0.0 : smoothstep(0.3, 1.5, length(own(hot) * uSize)));
 }`;
 // Glass and mist seen from both sides are drawn once, not back and front one after the other: that took two programs each, and three.js worked out which ones again every frame.
 Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { get: () => true, set() {} });
@@ -319,7 +340,7 @@ export function createStage(canvas) {
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
     sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.updateProjectionMatrix(); sh.normalBias = lift; } };
-  const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
+  const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
