@@ -118,6 +118,22 @@ vec3 applyAir(vec3 col, vec3 wp) {
   float s = max(dot(v, uSunDir), 0.0);
   return mix(uHaze + uGlow * (pow(s, 5.0) * 0.5 + pow(s, 48.0) * 0.8), col, t);
 }`;
+// Land, sea and grass lie all round the camera, and two thirds of that is behind it. They are kept in order of bearing, the whole round twice over, so that what the camera faces is one unbroken run of them.
+export const SECTORS = 64; const TURN = Math.PI * 2, ray = new THREE.Vector3(), slice = { from: 0, n: SECTORS };
+export const sector = (x, z) => Math.floor((Math.atan2(x, -z) / TURN + 1) * SECTORS) % SECTORS;
+const bearing = (camera, a, b) => { ray.set(a, b, 0.5).applyMatrix4(camera.projectionMatrixInverse).transformDirection(camera.matrixWorld); return Math.atan2(ray.x, -ray.z); };
+/** The sectors a camera sees. slack: radians to spare, for what is not quite centred on it or reaches over a sector's edge. */
+export function ahead(camera, slack) { const P = camera.projectionMatrix.elements, m = camera.matrixWorld.elements; slice.from = 0; slice.n = SECTORS;
+  if (Math.max(Math.abs(P[0] * m[1] + P[8] * m[9]), Math.abs(P[5] * m[5] + P[9] * m[9])) < Math.abs(m[9]) * 1.1) return slice;   // straight up or straight down is in the picture: it sees all the way round
+  const mid = bearing(camera, 0, 0); let lo = 0, hi = 0; for (let k = 0; k < 4; k++) { const d = bearing(camera, k & 1 ? 1 : -1, k & 2 ? 1 : -1) - mid, w = d - TURN * Math.round(d / TURN); lo = Math.min(lo, w); hi = Math.max(hi, w); }
+  const from = Math.floor((mid + lo - slack) / TURN * SECTORS); slice.n = Math.min(SECTORS, Math.floor((mid + hi + slack) / TURN * SECTORS) - from + 1); slice.from = ((from % SECTORS) + SECTORS) % SECTORS; return slice; }
+/** A flat grid drawn that way. inner(corner): true in the middle, which is always drawn, as a mesh of its own. */
+export function pie(position, idx, slack, inner) { const by = Array.from({ length: SECTORS }, () => []), core = [], p = position.array, starts = [0];
+  for (let k = 0; k < idx.length; k += 3) { const [a, b, c] = [idx[k], idx[k + 1], idx[k + 2]]; (inner?.(a) ? core : by[sector(p[a * 3] + p[b * 3] + p[c * 3], p[a * 3 + 2] + p[b * 3 + 2] + p[c * 3 + 2])]).push(a, b, c); }
+  for (let k = 0; k < SECTORS * 2; k++) starts.push(starts[k] + by[k % SECTORS].length);
+  const shape = i => { const g = new THREE.BufferGeometry(); g.setAttribute('position', position); g.setIndex(i); return g; }, once = by.flat(), g = shape(once.concat(once));
+  return { g, core: core.length ? shape(core) : null, aim(camera) { const s = ahead(camera, slack), at = starts[s.from]; g.setDrawRange(at, starts[s.from + s.n] - at); } }; }
+
 // Every built-in material gets the same air instead of three's plain fog.
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogWorld;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogWorld = transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition;\n#endif';

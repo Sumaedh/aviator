@@ -308,7 +308,8 @@ export class Aircraft {
     if (this.gear > 0.9) for (const w of s.wheels) {
       r.set(w.x, w.y, w.z).applyQuaternion(q); const c = sf.h - (this.pos.y + r.y); if (c <= 0) continue;
       const px = v.x + ow.y * r.z - ow.z * r.y, py = v.y + ow.z * r.x - ow.x * r.z, pz = v.z + ow.x * r.y - ow.y * r.x;      // velocity of the tyre's contact patch
-      const N = w.k * c * (c > s.stop ? 1 + (c - s.stop) * 20 : 1) - w.d * py * (py > 0 ? 2.5 : 1);                  // oleo legs resist the rebound hardest if (N <= 0) continue;
+      const N = w.k * c * (c > s.stop ? 1 + (c - s.stop) * 20 : 1) - w.d * py * (py > 0 ? 2.5 : 1);                  // oleo legs resist the rebound hardest
+      if (N <= 0) continue;   // a tyre pushes, it never holds the aircraft down
       const a = psi + w.steer * this.steerAngle, fx = Math.sin(a), fz = -Math.cos(a), vl = px * fx + pz * fz, vs = px * -fz + pz * fx, mw = N / G; // rolling direction and sideways slip
       const grip = sf.kind === 'ground' ? 0.55 : 0.8, roll = hold ? 0.9 : (sf.kind === 'ground' ? 0.07 : 0.02) + (w.brake ? this.input.brake * (s.power ? 0.3 : 0.5) : 0);
       const Fl = -clamp(mw * vl / dt * 0.5, -roll * N, roll * N), lim = Math.min(grip * N * Math.abs(vs) / (0.14 * Math.max(Math.abs(vl), 2)), grip * N), Fs = -clamp(mw * vs / dt * 0.5, -lim, lim); // tyres grip in proportion to their slip angle, up to a limit

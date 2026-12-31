@@ -1,7 +1,7 @@
 // The place: eroded islands drawn entirely on the graphics card, the sea, two airfields, a carrier, ground units.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AIR, AIR_GLSL, air } from './gfx.js';
+import { AIR, AIR_GLSL, air, pie } from './gfx.js';
 import { buildCarrier } from './carrier.js';
 import { createTargets } from './targets.js';
 import { buildTown, buildStation, seeOff } from './town.js';
@@ -35,7 +35,7 @@ function gridGeometry(gap = 0) { // gap: leave out the middle, this many cells e
   const pos = [], idx = [], n = N + 1, at = (i, j) => j * n + i;
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) pos.push(i - N / 2, 0, j - N / 2);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (Math.max(Math.abs(i + 0.5 - N / 2), Math.abs(j + 0.5 - N / 2)) > gap) idx.push(at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
+  return pie(new THREE.Float32BufferAttribute(pos, 3), idx, 0.31, gap ? null : a => Math.max(Math.abs(pos[a * 3]), Math.abs(pos[a * 3 + 2])) < 12);   // a grid's middle is up to three cells from the camera
 }
 const HASH_GLSL = TERRAIN_GLSL.slice(TERRAIN_GLSL.indexOf('float tHash'), TERRAIN_GLSL.indexOf('float tNoise'));   // whole numbers in, one number out: each field's own crop
 const BASES_GLSL = `const vec4 BASES[2] = vec4[](vec4(${HOME.x}.0, ${HOME.z}.0, ${HOME.halfLen}.0, ${HOME.elev}.0), vec4(${ENEMY_BASE.x}.0, ${ENEMY_BASE.z}.0, ${ENEMY_BASE.halfLen}.0, ${ENEMY_BASE.elev}.0));`;
@@ -204,7 +204,7 @@ export function createTerrain(scene, renderer) {
   const exact = renderer?.extensions.has('EXT_color_buffer_float'), quad = exact && new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { ...AIR, uCell: { value: 1 }, uCentre: { value: null } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: HEIGHTS, depthTest: false, depthWrite: false }));
   const geo = [gridGeometry(), gridGeometry(N / 8 - 4)], levels = CELLS.map((cell, i) => {
     const centre = { value: new THREE.Vector2(1e9, 0) }, hole = new THREE.Vector4(0, 0, -1, 0), grid = exact ? new THREE.WebGLRenderTarget(N + 1, N + 1, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }) : null;
-    const mesh = new THREE.Mesh(geo[i ? 1 : 0], terrainMaterial(cell, centre, hole, grid)); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.renderOrder = 1 + i; scene.add(mesh);   // after everything that stands on it, nearest ring first: what is hidden is then never coloured in
+    const { g, core, aim } = geo[i ? 1 : 0], mat = terrainMaterial(cell, centre, hole, grid); for (const part of core ? [g, core] : [g]) { const mesh = new THREE.Mesh(part, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.renderOrder = 1 + i; if (part === g) mesh.onBeforeRender = (r, s, camera) => aim(camera); scene.add(mesh); }   // after everything that stands on it, nearest ring first: what is hidden is then never coloured in
     return { cell, centre, hole, grid };
   }); let relief = -1;
   return { near: exact ? levels[0] : null, update(p) {
@@ -227,8 +227,8 @@ export function createSea(scene, renderer) { let relief = -1;
   const R = 128, pos = [], idx = [], n = 2 * R + 1, warp = i => Math.sign(i) * Math.pow(Math.abs(i) / R, 2.7) * 150000;
   for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) pos.push(warp(i), 0, warp(j));
   for (let j = 0; j < 2 * R; j++) for (let i = 0; i < 2 * R; i++) { const a = j * n + i; idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
-  const coarse = new THREE.BufferGeometry(), few = []; coarse.setAttribute('position', geo.attributes.position); for (let j = 0; j < 2 * R; j += 2) for (let i = 0; i < 2 * R; i += 2) { const a = j * n + i; few.push(a, a + 2 * n, a + 2, a + 2, a + 2 * n, a + 2 * n + 2); } coarse.setIndex(few);   // every second line of the grid, for Performance mode
+  const few = []; for (let j = 0; j < 2 * R; j += 2) for (let i = 0; i < 2 * R; i += 2) { const a = j * n + i; few.push(a, a + 2 * n, a + 2, a + 2, a + 2 * n, a + 2 * n + 2); }   // every second line of the grid, for Performance mode
+  const at = new THREE.Float32BufferAttribute(pos, 3), near = a => Math.max(Math.abs(a % n - R), Math.abs(Math.floor(a / n) - R)) < 16, fine = pie(at, idx, 0.2, near), coarse = pie(at, few, 0.35, near); let now = fine;
   const mat = new THREE.ShaderMaterial({ uniforms: { ...AIR, uDots: DOTS, uDepth: DEPTH, uOrigin: { value: new THREE.Vector2() }, uShoal: { value: new THREE.Vector4(0.03, 0.2, 0.19, 30) }, uDeep: { value: new THREE.Color(0.006, 0.028, 0.045) }, uSand: { value: new THREE.Color(0.5, 0.45, 0.33) }, uIce: { value: 0 } },
     vertexShader: `uniform vec2 uOrigin; uniform float uTime; varying vec3 vWp;\n${WATER_COMMON}
       void main() {
@@ -271,8 +271,8 @@ export function createSea(scene, renderer) { let relief = -1;
         if (vDepth < 0.0) col = mix(col, uSand * (uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9) * 0.9, smoothstep(0.0, 1.5, -vDepth) * smoothstep(300.0, 700.0, dist));   // and what is really beach, though the coarse far mesh dips under the water there, is painted as beach
         gl_FragColor = vec4(applyAir(col, vWp), 1.0);
       }` });
-  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.name = 'sea'; mesh.renderOrder = 6; scene.add(mesh);
-  return { tone(c) { const u = mat.uniforms; u.uShoal.value.fromArray(c.shoal); u.uDeep.value.setRGB(...c.deep); u.uSand.value.setRGB(...(c.ice ? [0.72, 0.76, 0.82] : c.hot ? [0.8, 0.74, 0.6] : c.mix[1] ? [0.55, 0.4, 0.24] : [0.48, 0.43, 0.32])); u.uIce.value = c.ice || 0; }, update(p, lite) { mesh.geometry = lite ? coarse : geo; if (relief !== AIR.uReliefOn.value) { relief = AIR.uReliefOn.value; sound(renderer); } mat.uniforms.uOrigin.value.set(p.x, p.z); } };
+  const mesh = new THREE.Mesh(fine.g, mat), core = new THREE.Mesh(fine.core, mat); mesh.name = 'sea'; mesh.add(core); for (const m of [mesh, core]) { m.frustumCulled = false; m.renderOrder = 6; } mesh.onBeforeRender = (r, s, camera) => now.aim(camera); scene.add(mesh);
+  return { tone(c) { const u = mat.uniforms; u.uShoal.value.fromArray(c.shoal); u.uDeep.value.setRGB(...c.deep); u.uSand.value.setRGB(...(c.ice ? [0.72, 0.76, 0.82] : c.hot ? [0.8, 0.74, 0.6] : c.mix[1] ? [0.55, 0.4, 0.24] : [0.48, 0.43, 0.32])); u.uIce.value = c.ice || 0; }, update(p, lite) { now = lite ? coarse : fine; mesh.geometry = now.g; core.geometry = now.core; if (relief !== AIR.uReliefOn.value) { relief = AIR.uReliefOn.value; sound(renderer); } mat.uniforms.uOrigin.value.set(p.x, p.z); } };
 }
 
 // ---------------------------------------------------------------- built things

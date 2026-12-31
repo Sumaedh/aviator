@@ -3,7 +3,7 @@
 | File | What it is | Source | Licence |
 | --- | --- | --- | --- |
 | `peregrine.glb` | The single-engine jet (the game's Peregrine) | "F-16 Fighting Falcon" by k.botond431, sketchfab.com/3d-models/f-16-fighting-falcon-f4a4568d8a624026a675090852fb9546. Changed with `tools/sketchfab.mjs`: landing gear removed, national and unit markings painted out, parts joined, resized, compressed | CC BY 4.0 |
-| `condor.glb` | The twin-engine jet (the game's Condor) | Shape only from "Boeing F/A-18E/F Super Hornet" by andertan, sketchfab.com/3d-models/f71e9fea01e24fea9b1b380161d21d38. Changed with `tools/sketchfab.mjs`: its pictures are not used, the paint is the game's own, parts joined, resized, compressed | CC BY 4.0 |
+| `condor.glb` | The twin-engine jet (the game's Condor) | Shape only from "Boeing F/A-18E/F Super Hornet" by andertan, sketchfab.com/3d-models/f71e9fea01e24fea9b1b380161d21d38. Changed with `tools/sketchfab.mjs`: its pictures are not used, the paint is the game's own (panel lines, wear and markings: `panels.js`), the missiles and pylons moulded on the model removed with `tools/strip.mjs`, parts joined, resized, compressed | CC BY 4.0 |
 | `swift.glb`, `marlin.glb` | The two propeller fighters. Original designs, not copies of real aircraft. | Generated from text with PicoBerry (Tripo 3.0), account sumaedhk1, 28 December 2026, then resized and compressed with `tools/models.mjs` | CC BY 4.0 |
 | `pilot.glb`, `pilot_mask.webp` | The pilot shown in the hangar and on the service record. An original figure in generic flight gear, with no insignia. | Generated from text with PicoBerry (Tripo 3.0), rigged and posed with PicoBerry's own rig, account sumaedhk1, 28 December 2026, then cleaned up with `tools/pilot.mjs` (a shoulder patch painted out, occlusion baked, a colour mask made) | CC BY 4.0 |
 | `radio.mp3` | The 24 radio lines, in six voices. | Written for the game, spoken by stock synthetic voices through vidIQ's dialogue voiceover (10 credits), 30 December 2026. Nobody real is imitated. | Made for this game |
@@ -96,6 +96,11 @@ Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is d
 - "Bunker LO36 exterior" by matousekfoto, https://sketchfab.com/3d-models/bunker-lo36-exterior-32fd5fba0fd94884a14e5ac6db202768
 - "1:1 Low poly US NAVY DDG-51 USS Arleigh Burke." by Yi Tsung Lee, https://sketchfab.com/3d-models/11-low-poly-us-navy-ddg-51-uss-arleigh-burke-17be09c31c6047e4a5969b68c29eba03
 - "Gerald R Ford aircraft Carrier" by waelXcm, https://sketchfab.com/3d-models/gerald-r-ford-aircraft-carrier-562bf516e1494df38d8f222504dc798b
+
+### From Poly Haven (CC0)
+
+- What stands on flat roofs, put together with `tools/roofkit.mjs`: exterior_aircon_unit by Monsta3D, modular_airduct_rectangular_01 by James Ray Cock, modular_airduct_circular_01 by Riley Queen, https://polyhaven.com
+- Benches and the bronze horse in the parks, put together with `tools/parkkit.mjs`: modular_street_seating by Stuart Attenborrow, horse_statue_01 by Rico Cilliers, the plinth's stone old_sandstone_02 by Dimitrios Savva, https://polyhaven.com
 
 ### Trees
 
