@@ -159,7 +159,7 @@ const BORE = { vertexShader: 'varying vec2 vP; varying vec3 vV; void main(){ vP 
       gl_FragColor = vec4(col, 1.0); }` };
 const bore = () => new THREE.ShaderMaterial({ uniforms: { uTime: AIR.uTime, uThr: { value: 0 }, uAb: { value: 0 } }, ...BORE, fog: false });
 // Canopy glass: clear looking straight through, a mirror of the sky at a glancing angle. Front faces only: from the pilot's seat there is no glass in the way.
-export const clear = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', 'gl_FragColor.a = mix(0.14, 0.95, pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.2));\n#include <dithering_fragment>'); };
+export const clear = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', 'gl_FragColor.a = mix(0.14, 0.95, pow(max(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0), 2.2));\n#include <dithering_fragment>'); };
 const BOX = new THREE.BoxGeometry(1, 1, 1), cache = new Map();
 function materials(key, team, scheme = 'standard') {
   const id = key + team + scheme; if (cache.has(id)) return cache.get(id);

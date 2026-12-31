@@ -133,7 +133,7 @@ void main() {
   gl_FragColor = vec4(min(col * ao * cl.a + cl.rgb, 60000.0), 1.0);
 }`;
 const DOWN = `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 uPx; uniform float uFirst;
-vec3 s(float x, float y) { vec3 c = texture2D(tDiffuse, vUv + vec2(x, y) * uPx).rgb; if (uFirst > 0.0) { float l = max(c.r, max(c.g, c.b)); c *= max(l - uFirst, 0.0) / max(l, 1e-4); c /= 1.0 + 0.08 * l; } return c; }   // only what is brighter than white glows; one blinding pixel must not flicker the whole glow
+vec3 s(float x, float y) { vec3 c = min(max(texture2D(tDiffuse, vUv + vec2(x, y) * uPx).rgb, 0.0), 6e4); if (uFirst > 0.0) { float l = max(c.r, max(c.g, c.b)); c *= max(l - uFirst, 0.0) / max(l, 1e-4); c /= 1.0 + 0.08 * l; } return c; }   // only what is brighter than white glows; one blinding pixel must not flicker the whole glow
 void main() { gl_FragColor = vec4((s(-1.0, -1.0) + s(1.0, -1.0) + s(-1.0, 1.0) + s(1.0, 1.0)) * 0.25, 1.0); }`;
 const UP = `varying vec2 vUv; uniform sampler2D tDiffuse, tSharp; uniform vec2 uPx; uniform float uMix;
 vec3 s(float x, float y) { return texture2D(tDiffuse, vUv + vec2(x, y) * uPx).rgb; }
