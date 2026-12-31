@@ -3,6 +3,7 @@
 // Four events of seven levels and a flight school of seven drills, each with bronze (finish), silver and gold (beat the clock).
 import { SPECS } from './sim.js';
 import { ACES, christen } from './aces.js';
+import { Run } from './endless.js';
 import { HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, surface, tilt } from './terrain.js';
 
 const FLEET = { jet: { light: 'peregrine', heavy: 'condor', bomber: 'jetBomber', speed: 230 }, prop: { light: 'swift', heavy: 'marlin', bomber: 'propBomber', speed: 115 } };
@@ -147,6 +148,7 @@ export const SANDBOX = {
     setup(m) { for (let i = 0; i < 4; i++) m.enemy(i === 3 ? 'heavy' : 'light', -1500 + i * 900, 2600 + (i % 3) * 250, -20000 - (i % 2) * 800, PI, { skill: 'veteran', tag: 'foe' }); m.wingmen(3); m.then('destroyAir', 'Win the fight', 'foe'); } },
   survival: { id: 'survival', title: 'Survival', time: 'night', start: 'air', land: 'desert', at: PLACES.fjord, brief: 'Five waves, each bigger and better flown than the last. Nobody is coming to help.',
     setup(m) { [[1, 'rookie'], [2, 'rookie'], [2, 'veteran'], [3, 'veteran'], [3, 'ace']].forEach(([n, skill], w) => { for (let i = 0; i < n; i++) m.enemy(i === 2 ? 'heavy' : 'light', -900 + i * 900, 2400 + i * 200, -20000 - w * 22000 - i * 400, PI, { skill, tag: 'w' + w }); m.then('destroyAir', `Wave ${w + 1} of 5`, 'w' + w); }); } },   // later waves start further out, so they arrive in turn
+  endless: { id: 'endless', title: 'Endless', time: 'golden', start: 'air', land: 'temperate', at: PLACES.ship, endless: true, brief: 'Wave after wave, each with a rule of its own. Take one improvement after each. How far do you get?', setup() {} },
   circuit: { id: 'circuit', title: 'Bay Circuit', time: 'day', start: 'air', land: 'tropic', race: true, brief: 'Eight gates round the bay. Fly it clean, then fly it faster.',
     setup(m) { m.course([[0, -7000, 260], [2500, -10500, 320], [6500, -13500, 220], [10500, -11500, 300], [11500, -7000, 240], [8000, -3500, 280], [4000, -2500, 220], [1000, -4500, 200]]); m.then('gates', 'Fly through the gates'); } },
   trap: { id: 'trap', title: 'Carrier Landing', time: 'dusk', start: 'air', land: 'temperate', weather: 'rain', brief: 'Find the carrier. Gear and flaps down, on speed, stern to bow. Catch a wire.',
@@ -201,7 +203,7 @@ const TURNS = {
     go(m, [a]) { m.near(a, 8000, 0.3, 600); m.then('destroyAir', `Shoot down ${a.name}`, 'turn'); } }
 };
 
-const SOLO = ['instant', 'duel', 'survival', 'arena'];   // the odds are the player's choice, or being alone is the point
+const SOLO = ['instant', 'duel', 'survival', 'endless', 'arena'];   // the odds are the player's choice, or being alone is the point
 export function startMission(def, battle, playerKey, options = {}) {
   battle.reset();
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
@@ -233,11 +235,13 @@ export function startMission(def, battle, playerKey, options = {}) {
   const who = NAMED[def.id], one = who && battle.aircraft.find(a => a.tag === who[0]); if (one) christen(one, who[1] || any(Object.keys(ACES)));
   if (def.id === 'instant' && options.skill === 'ace') christen(battle.aircraft.find(a => a.team === 1), any(Object.keys(ACES)));
   const T = TURNS[def.id]; if (T) { s.api = api; s.turn = { ...T, t: T.wait, cast: T.cast.map(([kind, o]) => { const ac = battle.reserve(F[kind], o.friend ? 0 : 1, { skill: o.ace ? 'ace' : o.skill, name: o.friend || (SPECS[F[kind]].bomber ? 'Bomber' : 'Bandit') }); ac.tag = o.tag || (o.friend ? null : 'turn'); if (o.ace) christen(ac, o.ace === true ? any(Object.keys(ACES)) : o.ace); return ac; }) }; }
+  if (def.endless) s.run = new Run(s, { ...api, hold: (kind, o) => { const ac = kind === 'wing' ? battle.reserve(playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }) : battle.reserve(F[kind], 1, { name: kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = kind === 'wing' ? null : 'run'; return ac; } });
   s.par = pars(def, era, s.gates); if (s.par && T?.par) s.par = s.par.map((t, i) => t + Math.round(T.par[i] * (era === 'jet' ? 1 : def.pk || 1.6)));
   return s;
 }
 
 const CHECK = {
+  endless: () => false,
   takeoff: s => s.player.agl > 50 && !s.player.onGround,
   gates: s => s.gate >= s.gates.length,
   destroyAir: (s, o) => !s.battle.aircraft.some(a => a.tag === o.arg && a.alive),
@@ -252,6 +256,7 @@ export function updateMission(s, dt) {
   if (g && Math.hypot(p.pos.x - g.x, p.pos.y - g.y, p.pos.z - g.z) < g.r) { s.gate++; s.battle.events.push({ type: 'gate', last: s.gate >= s.gates.length }); }
   if (p.touchdown && !s.landing && p.onGround && s.time > 5) s.landing = p.touchdown;
   if (!p.onGround) s.landing = null;
+  s.run?.step(dt);
   const o = s.objectives[s.current];
   if (o?.keep?.spared && (o.grace -= dt) < 0) o.keep.spared = false;   // shot about, but not shot down before there was time to help
   if (o && o.lost?.()) { o.missed = true; s.current++; s.battle.events.push({ type: 'missed', text: o.text }); }

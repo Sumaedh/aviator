@@ -40,7 +40,7 @@ function strikes(ac, x, y, z, vx, vy, vz, dt, grow) {
 
 export class Battle {
   constructor() { this.air = { x: 0, z: 0, gust: 0 }; this.env = { surface, wind: (pos, out, agl) => this.wind(pos, out, agl) }; this.b = { p: new Float32Array(MAXB * 3), v: new Float32Array(MAXB * 3), life: new Float32Array(MAXB), dmg: new Float32Array(MAXB), team: new Uint8Array(MAXB), owner: new Int16Array(MAXB), born: new Float32Array(MAXB), glow: new Uint8Array(MAXB) }; this.reset(); }
-  reset() { this.air.x = this.air.z = this.air.gust = 0; this.aircraft = []; this.bench = []; this.ground = []; this.missiles = []; this.flares = []; this.events = []; this.nb = 0; this.time = 0; this.era = 'jet'; this.kills = [0, 0]; }
+  reset() { this.air.x = this.air.z = this.air.gust = 0; this.aircraft = []; this.bench = []; this.ground = []; this.missiles = []; this.flares = []; this.events = []; this.nb = 0; this.time = 0; this.harm = 1; this.era = 'jet'; this.kills = [0, 0]; }
 
   // The air itself moves: a steady wind that slackens toward the ground, and rough air that is worst low down among the hills.
   // Four sizes of gust (from 2 km down to 85 m across) drift past, so a jet feels a quick chop and a propeller fighter a slow heave. main.js sets `air` for the weather.
@@ -96,7 +96,7 @@ export class Battle {
     this.events.push({ type: 'explosion', pos: ac.pos.clone(), size: 14 * Math.sqrt(ac.spec.scale || 1) });
   }
   // Online, each player's own machine decides what their weapons hit: a remote player's shots only draw sparks here, and hits on a remote player are sent to them.
-  hurt(ac, n, by, how) { if (by && by.player && ac.alive) this.events.push({ type: 'mark' });   // the player's own rounds and missiles tell
+  hurt(ac, n, by, how) { n *= this.harm * (ac.tough || 1); if (by && by.player && ac.alive) this.events.push({ type: 'mark' });   // the player's own rounds and missiles tell
     if (ac.ace && by?.player && ac.alive && !ac.told) { ac.told = true; this.events.push({ type: 'taunt', ac, what: 'hurt' }); } if (ac.player && by?.ace && !by.gloat) { by.gloat = true; this.events.push({ type: 'taunt', ac: by, what: 'hit' }); }
     if (ac.spared) n = Math.min(n, Math.max(0, ac.hp - ac.spec.hp * 0.25)); if (this.net) { if (by && by.remote) return; if (ac.remote) { if (by && by.player) this.net.hit(ac, n, how); return; } }
     const was = ac.alive; if (ac.damage(n) && was) this.killed(ac, by, how); else if (ac.player) this.events.push({ type: 'hit', pos: ac.pos }); }
@@ -131,7 +131,7 @@ export class Battle {
     if (ac.weapon === 'aam' && ac.stores.aam > 0 && t && t.alive && t.spec) {
       c.copy(t.pos).sub(ac.pos); const range = c.length(), off = Math.acos(clamp(c.dot(ac.forward(b)) / range, -1, 1));
       const heat = clamp(0.45 + 0.55 * c.dot(t.forward(d)) / range + 0.4 * (t.ab || 0), 0.35, 1.3);                       // a heat seeker sees a tailpipe from far off, a nose from close in, an afterburner from anywhere
-      ac.heat = heat; ac.lock = off < 0.36 && range < 7500 * heat && range > 300 ? Math.min(1, ac.lock + dt * heat / 1.4) : Math.max(0, ac.lock - dt * 2);
+      ac.heat = heat; ac.lock = off < 0.36 && range < 7500 * heat && range > 300 ? Math.min(1, ac.lock + dt * heat / 1.4 * (ac.seek || 1)) : Math.max(0, ac.lock - dt * 2);
     } else ac.lock = 0;
     if (tr.fire && ac.fireT <= 0 && ac.stores[ac.weapon] > 0 && !ac.onGround) {
       const w = ac.weapon; ac.stores[w]--; ac.fireT = w === 'aam' ? 0.9 : w === 'rocket' ? 0.14 : 0.45;
@@ -162,7 +162,7 @@ export class Battle {
     const i = this.nb++, B = this.b, vel = owner.vel || ZERO;
     B.p[i * 3] = pos.x; B.p[i * 3 + 1] = pos.y; B.p[i * 3 + 2] = pos.z;
     B.v[i * 3] = vel.x + (dir.x + rnd(gun.spread)) * gun.speed; B.v[i * 3 + 1] = vel.y + (dir.y + rnd(gun.spread)) * gun.speed; B.v[i * 3 + 2] = vel.z + (dir.z + rnd(gun.spread)) * gun.speed;
-    B.life[i] = gun.life || 2.4; B.dmg[i] = gun.dmg; B.team[i] = owner.team; B.owner[i] = ownerIdx; B.born[i] = this.time; B.glow[i] = (owner.shots = (owner.shots || 0) + 1) % 3 === 0 ? 1 : 0;   // every third round is a tracer
+    B.life[i] = gun.life || 2.4; B.dmg[i] = gun.dmg * (owner.hot || 1); B.team[i] = owner.team; B.owner[i] = ownerIdx; B.born[i] = this.time; B.glow[i] = (owner.shots = (owner.shots || 0) + 1) % 3 === 0 ? 1 : 0;   // every third round is a tracer
   }
   stepBullets(dt) {
     const B = this.b, P = B.p, V = B.v;
@@ -262,6 +262,14 @@ export class Battle {
     }
   }
 
+  /** Fired on from the ground at a place where nothing stands: a missile in the jet age, a few rounds of flak before it. */
+  fromBelow(t, x, y, z) {
+    const by = { team: 1 - t.team, name: 'a battery on the ground', kills: 0 }; a.set(x, y, z);
+    if (this.era === 'prop') { leadDirection(a, ZERO, t.pos, t.vel, 900, b); this.shoot(by, a, b, { speed: 900, dmg: 6, spread: 0.02, life: 4.5 }, -1); this.events.push({ type: 'flak', pos: a.clone() }); return; }
+    const m = { kind: 'sam', team: by.team, owner: by, pos: a.clone(), vel: b.copy(t.pos).sub(a).normalize().multiplyScalar(60).setY(90).clone(), target: t, life: WEAPON.sam.life, burn: WEAPON.sam.burn, alive: true, age: 0 };
+    this.missiles.push(m); this.events.push({ type: 'launch', kind: 'sam', pos: m.pos }); if (t.player) this.events.push({ type: 'warn' });
+  }
+
   // ------------------------------------------------------------------ AI pilots
   // The aces (aces.js) each have a way of flying: `high` dives, shoots and climbs away; `close` holds fire until close and never lets go; `low` stays just above the ground; `flee` slips off once when hurt and comes back; `far` shoots from far off.
   pilot(ac, dt) {
@@ -350,10 +358,12 @@ export class Battle {
   }
   chooseTarget(ac) {
     if (ac.ai.prey?.alive) { ac.target = ac.ai.prey; return; }
+    // What the leader has ordered his wingmen: 'attack' whatever he has chosen, 'cover' him (whoever is after him first, nobody who is far from him; with nobody near they fly beside him), or nothing: each for himself.
+    const L = ac.ai.leader?.alive ? ac.ai.leader : null, order = L?.order; if (order === 'attack' && L.target?.alive && L.target.spec) { ac.target = L.target; return; }
     let best = null, score = 1e12;
     for (const o of this.aircraft) {
       if (!o.alive || o.team === ac.team) continue;
-      let sc = o.pos.distanceTo(ac.pos);
+      let sc = o.pos.distanceTo(order === 'cover' ? L.pos : ac.pos); if (order === 'cover') { if (o.target === L) sc *= 0.3; if (sc > (ac.spec.jet ? 4500 : 2200)) continue; }
       for (const w of this.aircraft) if (w !== ac && w.alive && w.team === ac.team && w.target === o) sc += 2500; // spread out over targets
       if (o.spec.bomber) sc *= ac.ai.huntBombers ? 0.3 : 1.2;
       if (o === ac.target) sc *= 0.7;

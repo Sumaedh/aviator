@@ -8,19 +8,20 @@ export const GRADES = [['S', 3.4], ['A', 2.4], ['B', 1.6], ['C', 1], ['D', 0]]; 
 const TOP = 5;
 
 export class Score {
-  constructor() { this.points = 0; this.chain = 1; this.left = 0; this.top = 1; this.pops = []; this.worth = 0; this.streak = 0; this.streakT = 0; this.low = this.skim = 0; this.aimed = new Set(); this.near = new Map(); this.under = 0; this.hp = null; this.z = null; this.counts = {}; }
+  constructor() { this.points = 0; this.gain = 1; this.chain = 1; this.left = 0; this.top = 1; this.pops = []; this.worth = 0; this.streak = 0; this.streakT = 0; this.low = this.skim = 0; this.aimed = new Set(); this.near = new Map(); this.under = 0; this.hp = null; this.z = null; this.counts = {}; }
   /** What the level holds, added up once at the start (and again for whoever joins later). */
   size(mission) { this.worth = mission.gates.length * 60 + mission.objectives.length * 200; for (const a of mission.battle.aircraft) if (a.team === 1) this.worth += air(a); for (const g of mission.battle.ground) if (g.tag && !g.parent) this.worth += GROUND[g.kind] || 100; return this; }
   /** One thing done: `raise` is how far it lifts the chain; `join` adds it to the last call-out instead of starting another. */
   add(name, n, raise = 0.5, join = false) {
     const secs = this.slow ? 35 : 25; if (raise) { this.chain = Math.min(TOP, this.left > 0 ? this.chain + raise : 1 + raise / 2); this.top = Math.max(this.top, this.chain); this.left = this.span = secs; }
-    const got = Math.round(n * this.chain / 10) * 10; this.points += got; this.counts[name] = (this.counts[name] || 0) + 1;
+    const got = Math.round(n * this.chain * this.gain / 10) * 10; this.points += got; this.counts[name] = (this.counts[name] || 0) + 1;
     const last = this.pops[0]; if (join && last && last.age < 0.05) { last.extra.push(name); last.n += got; } else if (last && last.name === name && last.age < 2.6) { last.n += got; last.age = Math.min(last.age, 0.3); } else { this.pops.unshift({ name, n: got, age: 0, extra: [], big: raise >= 1 }); this.pops.length = Math.min(this.pops.length, 3); }
     return got;
   }
   /** A thing that happened in the battle. Returns 'kill' when it was the player's kill, so the front end can make a show of it. */
   event(e, p, battle) {
     if (e.type === 'groundkill' && e.by === p) { this.add({ aaa: 'Flak gun', sam: 'Missile site', truck: 'Truck', fuel: 'Fuel store', radar: 'Radar', hangar: 'Hangar', bunker: 'Bunker', ship: 'Ship' }[e.g.kind] || 'Target', GROUND[e.g.kind] || 100, 0.5); if (p.agl < 60) this.add('low pass', 50, 0, true); return; }
+    if (e.type === 'wave') { for (const a of e.foes) this.worth += air(a); this.add(`Wave ${e.n} cleared`, 200 + e.n * 50 + e.left * 10, 0.5); return; }
     if (e.type === 'gate') { this.add('Gate', 60, 0.25); return; }
     if (e.type === 'objective') { this.points += 200; if (e.saved) this.add(`${e.saved} is safe`, 400, 1); const L = e.kind === 'land' && p.touchdown; if (L) { if (p.trapped) this.add('Caught the wire', 200); this.add(L.sink < 1.5 ? 'Greased landing' : L.sink < 3 ? 'Good landing' : 'Down in one piece', L.sink < 1.5 ? 300 : L.sink < 3 ? 200 : 50); } return; }
     if (e.type !== 'kill' || e.victim.player || e.victim.team === p.team) return;
