@@ -11,6 +11,7 @@ def put(k, x, z, y, turn, s, tall, deep=1.): out.append((k, float(x), float(z), 
 # What must stay clear: runways' ends, the harbour and its way in, the bridge's roads and quay (isles.py levels those), the lighthouse yard
 CLEAR = [(0, -3200, 700, 5200), (4000, -33500, 700, 5200), (-7080, -7260, 330, 240), (-3420, -7700, 150, 150)]
 def clear(x, z, m=0): return all(abs(x - a) > w + m or abs(z - b) > d + m for a, b, w, d in CLEAR)
+FJORD = lambda x, z: -7600 < x < 900 and -44600 < z < -37400                       # under a wall of hundreds of metres one row at the water is enough: four of them stood on the snow like garden walls
 big = cv2.resize(F, None, fx=4, fy=4, interpolation=cv2.INTER_LINEAR); C, _ = cv2.findContours((big > 0).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE); del big
 ONLY = [float(v) for v in os.environ['ONLY'].split(',')] if 'ONLY' in os.environ else None
 within = lambda x, z: ONLY is None or (ONLY[0] < x) & (x < ONLY[1]) & (ONLY[2] < z) & (z < ONLY[3])
@@ -36,7 +37,7 @@ for c in C:
             inn = np.array([-ax[1], ax[0]]); inn *= np.sign(inn @ nn[at(i + j)]) or 1; base = (ends[0] + ends[1]) / 2; turn = np.arctan2(-inn[0], -inn[1]); us = np.arange(-14, 76, 1.5); half = wide / 2 * .8
             land = np.array([ht(*(base + inn * us[:, None] + ax * e * half).T) for e in (-1, -.5, 0, .5, 1)]); s = size * wide / (2 * W[kind] * size / 2) * 1.06; front = int(np.argmax(land.max(0) > -1.5)); y = -2.6
             lean = .1 * np.sin(base[0] / 700 + base[1] / 1100); mid0 = base                                             # the beds dip along the coast: the same line as in shore.js (dip)
-            for tier in range(4):                                                                                    # each stands in front of the slope, and is as deep as it takes for its level top to run back into the land behind
+            for tier in range(1 if FJORD(*base) else 4):                                                                                    # each stands in front of the slope, and is as deep as it takes for its level top to run back into the land behind
                 part = 1. if tier == 0 else r.uniform(.5, .95); base = mid0 + ax * (0 if tier == 0 else r.uniform(-.34, .34) * wide); size_ = s * part; best = None      # the upper ones are shorter and stand to one side: one above another of one length is a flight of steps
                 if tier: land = np.array([ht(*(base + inn * us[:, None] + ax * e * half * part).T) for e in (-1, -.5, 0, .5, 1)]); front = int(np.argmax(np.r_[land.max(0) > y + 1.5, True]))
                 if front >= len(us) - 4: break
