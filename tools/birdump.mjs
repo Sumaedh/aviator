@@ -1,0 +1,9 @@
+// every primitive of a raw model in world space, for the Python side: birdump.mjs <glb> <outdir>
+import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { mkdirSync, writeFileSync } from 'fs';
+const [f, out] = process.argv.slice(2), d = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(f), list = []; mkdirSync(out, { recursive: true });
+const S = d.getRoot().getDefaultScene() || d.getRoot().listScenes()[0];
+S.traverse(n => { const m = n.getMesh(); if (!m) return; const M = n.getWorldMatrix(); m.listPrimitives().forEach((p, k) => { const g = s => { const a = p.getAttribute(s); if (!a) return null; const e = [], w = a.getElementSize(), o = new Float32Array(a.getCount() * w); for (let i = 0; i < a.getCount(); i++) { a.getElement(i, e); for (let c = 0; c < w; c++) o[i * w + c] = e[c]; } return o; };
+  const P = g('POSITION'), N = g('NORMAL'), U = g('TEXCOORD_0') || new Float32Array(P.length / 3 * 2), I = Uint32Array.from(p.getIndices()?.getArray() || Array.from({ length: P.length / 3 }, (_, i) => i));
+  for (let i = 0; i < P.length; i += 3) { const [x, y, z] = P.slice(i, i + 3), [a, b, c] = N.slice(i, i + 3); for (let r = 0; r < 3; r++) { P[i + r] = M[r] * x + M[4 + r] * y + M[8 + r] * z + M[12 + r]; N[i + r] = M[r] * a + M[4 + r] * b + M[8 + r] * c; } const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
+  const id = list.length; for (const [e, a] of [['P', P], ['N', N], ['U', U], ['I', I]]) writeFileSync(`${out}/${id}.${e}`, Buffer.from(a.buffer, a.byteOffset, a.byteLength)); list.push({ id, node: n.getName(), mat: p.getMaterial()?.getName(), nv: P.length / 3, nt: I.length / 3, skin: !!n.getSkin() }); }); });
+writeFileSync(out + '/list.json', JSON.stringify(list)); for (const l of list) console.log(l.id, l.node, l.mat, l.nv, l.nt, l.skin ? 'SKIN' : '');

@@ -250,7 +250,7 @@ export function createSea(scene, renderer) { let relief = -1;
         vec3 skyc = mix(uHaze, uZenith, pow(r.y, 0.55));
         float sd = max(dot(r, uSunDir), 0.0), sl = sunlit(vWp) * farlit(vWp, vec3(0.0, 1.0, 0.0));   // a ship's, a bridge's shadow lies on the water too
         float keen = 1.0 / (0.0011 + 0.0045 * (1.0 - f1) + 0.012 * (1.0 - f2) + 0.0025 * (1.0 - f3));   // ripples too small to see from here still scatter the sun: each kind that fades out widens the glint and dims it, or a few white pebbles are left lying on the water
-        float fq = exp2(floor(-log2(dist * 0.003))), wink = mix(1.0, 0.5 + 2.4 * smoothstep(0.52, 0.8, sNoise(vWp.xz * fq + uTime * vec2(0.8, 0.5) * fq)), smoothstep(60.0, 400.0, dist));   // and they catch it one by one
+        float fq = exp2(floor(r3.x - log2(dist * 0.003))), wink = mix(1.0, 0.5 + 2.4 * smoothstep(0.5, 0.72, 0.5 * (sNoise(mat2(0.8, 0.6, -0.6, 0.8) * (vWp.xz + uTime * vec2(0.8, 0.5)) * fq) + sNoise(mat2(0.42, -0.91, 0.91, 0.42) * (vWp.xz - uTime * vec2(0.3, 0.7)) * fq * 1.7))), smoothstep(60.0, 400.0, dist));   // and they catch it one by one (two patterns turned against each other: one alone lies along the grid and shows as squares from high up)
         skyc += sl * uSunCol * (pow(sd, keen) * keen * 0.044 * wink + pow(sd, 90.0) * 0.9 * (1.0 - farK) + pow(sd, 12.0) * 0.14); // the sun's glitter path: sharp sparkles close by, a broad sheen far off
         float shallow = 1.0 - smoothstep(0.0, uShoal.w, vDepth);
         float cs = cloudShadow(vWp); skyc *= 0.55 + 0.45 * cs;

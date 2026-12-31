@@ -84,14 +84,14 @@ const PROP_LIGHT = { name: 'P-9 Swift', role: 'Turn fighter', era: 'prop', model
   wing: { a: 4.45, a0: 0.45, sharp: 15, tip: 1.14, aL0: -0.035, inc: 0.03, y: -0.45, z: -0.17, dih: 0.09, tauAil: 0.3, ailMax: 0.31 },
   tail: { area: 3.1, span: 3.3, a: 3.6, a0: 0.42, sharp: 30, y: 0.3, z: 5.0, tau: 0.55, max: 0.44, rate: 2.2, eps: 0.38 }, fin: { area: 1.9, a: 2.8, a0: 0.4, sharp: 30, y: 0.75, z: 5.3, tau: 0.6, max: 0.5 },
   power: 1150e3, prop: { d: 3.27, omega: 131, inertia: 28 }, critAlt: 5500, eta: 0.82, gMax: 7.5, pMax: 2.3, tauRoll: 0.22, wn: 4.2, qStick: 9000,
-  gear: { tail: [-0.5, 4.9], main: [1.3, -1.75, -0.75] }, gearLimit: 4.6, sinkLimit: 4, fus: [1.3, 0.95], radius: 5.5, hp: 100,
-  gun: { rate: 70, speed: 760, dmg: 3.2, ammo: 2400, spread: 0.006, ports: [[2.1, -0.2, -1], [-2.1, -0.2, -1], [2.6, -0.2, -1], [-2.6, -0.2, -1]] }, stores: { aam: 0, rocket: 6, bomb: 1 }, flares: 0 };
+  gear: { tail: [-0.6, 4.9], main: [1.3, -1.75, -0.75] }, gearLimit: 4.6, sinkLimit: 4, fus: [1.3, 0.95], radius: 5.5, hp: 100,
+  gun: { rate: 70, speed: 760, dmg: 3.2, ammo: 2400, spread: 0.006, ports: [[2.1, -0.33, -1.1], [-2.1, -0.33, -1.1], [2.6, -0.28, -1.1], [-2.6, -0.28, -1.1]] }, stores: { aam: 0, rocket: 6, bomb: 1 }, flares: 0 };
 const PROP_HEAVY = { name: 'P-14 Marlin', role: 'Heavy fighter-bomber', era: 'prop', model: 'marlin', empty: 3900, fuelMax: 700, payload: 640, S: 27.5, b: 12.4, L: 10.4, e: 0.82, cd0: 0.0205,
   wing: { a: 4.4, a0: 0.44, sharp: 15, tip: 1.14, aL0: -0.035, inc: 0.03, y: -0.5, z: -0.2, dih: 0.08, tauAil: 0.33, ailMax: 0.31 },
   tail: { area: 4.4, span: 4.0, a: 3.6, a0: 0.42, sharp: 30, y: 0.3, z: 5.5, tau: 0.55, max: 0.44, rate: 2.2, eps: 0.38 }, fin: { area: 2.5, a: 2.8, a0: 0.4, sharp: 30, y: 0.8, z: 5.8, tau: 0.6, max: 0.5 },
   power: 1750e3, prop: { d: 3.7, omega: 126, inertia: 45 }, critAlt: 6500, eta: 0.82, gMax: 7.5, pMax: 2.8, tauRoll: 0.2, wn: 3.8, qStick: 10500,
-  gear: { tail: [-0.7, 5.4], main: [1.9, -2.05, -0.8] }, gearLimit: 4.6, sinkLimit: 4, fus: [1.5, 1.35], radius: 6, hp: 135,
-  gun: { rate: 40, speed: 850, dmg: 8.5, ammo: 720, spread: 0.005, ports: [[2.2, -0.2, -1], [-2.2, -0.2, -1]] }, stores: { aam: 0, rocket: 10, bomb: 2 }, flares: 0 };
+  gear: { tail: [-0.86, 5.4], main: [1.9, -2.05, -0.8] }, gearLimit: 4.6, sinkLimit: 4, fus: [1.5, 1.35], radius: 6, hp: 135,
+  gun: { rate: 40, speed: 850, dmg: 8.5, ammo: 720, spread: 0.005, ports: [[2.35, -0.72, -1.5], [-2.35, -0.72, -1.5], [2.62, -0.67, -1.5], [-2.62, -0.67, -1.5]] }, stores: { aam: 0, rocket: 10, bomb: 2 }, flares: 0 };
 // Bombers reuse a fighter's layout at a larger size, with gentler handling.
 function enlarge(base, k, o) {
   const A = o.S / base.S, part = (p, extra = {}) => ({ ...p, ...(p.area ? { area: p.area * A } : {}), ...(p.span ? { span: p.span * k } : {}), y: (p.y || 0) * k, z: p.z * k, ...extra });
@@ -137,7 +137,7 @@ export class Aircraft {
   // On its wheels at rest, engine idling.
   park(x, groundY, z, heading) {
     const s = this.spec; this.pos.set(x, groundY + s.restY, z); this.quat.setFromEuler(eul.set(s.groundPitch, -heading, 0, 'YXZ')); this.vel.set(0, 0, 0); this.omega.set(0, 0, 0); this.omegaDot.set(0, 0, 0);
-    this.de = this.da = this.dr = 0; this.gearDown = true; this.gear = 1; this.thr = 0; this.input.throttle = 0; this.onGround = true; this.wow = 1; this.airTime = 0; return this;
+    this.de = this.da = this.dr = 0; this.gearDown = true; this.gear = 1; this.thr = 0; this.input.throttle = 0; this.onGround = true; this.wow = 1; this.agl = s.restY; this.airTime = 0; return this;
   }
   get heading() { fwd.set(0, 0, -1).applyQuaternion(this.quat); return (Math.atan2(fwd.x, -fwd.z) + Math.PI * 2) % (Math.PI * 2); }
   forward(out) { return out.set(0, 0, -1).applyQuaternion(this.quat); }

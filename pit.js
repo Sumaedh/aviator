@@ -9,8 +9,8 @@ import { air, AIR } from './gfx.js';
 import { screens } from './mfd.js';
 
 const HIP = new THREE.Vector3(0, -0.774, 0.01), v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), ONE = new THREE.Quaternion(), DEG = Math.PI / 180;
-const LOOK = {   // eye: [height, z] of the pilot's eye in each aircraft. grip and lever: where each hand closes, on the stick's top and on the throttle, in that part's own axes
-  swift: { file: 'pit_prop', eye: [0.86, -0.75] }, marlin: { file: 'pit_prop', eye: [1.02, -1.55] }, peregrine: { file: 'pit_jet', eye: [0.97, -4.11] }, condor: { file: 'pit_jet', eye: [1.43, -4.3], deck: 1.6, rail: 1.12 } };
+const LOOK = {   // eye: [height, z] of the pilot's eye in each aircraft; seat: where his eye is as others see him, if the model's own seat and shallow canopy leave no view over the nose. grip and lever: where each hand closes, on the stick's top and on the throttle, in that part's own axes
+  swift: { file: 'pit_prop', eye: [0.92, 1.15], seat: [0.84, 1.45] }, marlin: { file: 'pit_prop', eye: [0.88, 1.24] }, peregrine: { file: 'pit_jet', eye: [0.97, -4.11] }, condor: { file: 'pit_jet', eye: [1.43, -4.3], deck: 1.6, rail: 1.12 } };
 for (const k of ['swift', 'marlin']) Object.assign(LOOK[k], { pull: 0.15, roll: 0.4, idle: 0.35, push: 0.75, grip: [0.07, 0.33, -0.01], lever: [0.07, 0.155, 0.09], feet: [0.12, -0.9, -0.62] });
 for (const k of ['peregrine', 'condor']) Object.assign(LOOK[k], { jet: true, pull: 0.15, roll: 0.2, idle: 0.2, push: 0.55, grip: [0, 0.441, 0.025], lever: [0, 0.318, -0.005], feet: [0.13, -0.93, -0.7] });
 const files = new Map(); let base = 'assets/';
@@ -45,10 +45,10 @@ export const NEEDLES = ['airspeed', 'alt100', 'alt1000', 'alt10000', 'climb', 's
 // A mesh as it lies in its file, in plain numbers and in metres from the hip.
 function plain(o) { const g = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(o.geometry.attributes)) { const f = new Float32Array(a.count * Math.min(3, a.itemSize)), w = f.length / a.count; for (let i = 0; i < a.count; i++) for (let k = 0; k < w; k++) f[i * w + k] = a.getComponent(i, k); g.setAttribute(n, new THREE.BufferAttribute(f, w)); } g.setIndex(new THREE.BufferAttribute(new Uint32Array(o.geometry.index.array), 1)); return g.applyMatrix4(o.matrixWorld); }
 // Pilot and seat as others see them, one draw: the dark of the cockpit is in their colours.
-let seatGeo, shell; const light = new Map(); function light_(alone) { if (light.has(alone)) return light.get(alone); const L = (alone ? ['seat_lo'] : ['seat_lo', 'pilot_lo']).map(n => { let m; ready.crew[n].traverse(o => { if (o.isMesh) m = o; }); return m; }), g = mergeGeometries(L.map(plain)), P = g.attributes.position, C = g.attributes.color; for (let i = 0; i < P.count; i++) { const t = Math.min(1, Math.max(0, (P.getY(i) + 0.12) / 0.62)), k = 0.12 + 0.88 * t * t * (3 - 2 * t); C.setXYZ(i, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k); }
-  const m = new THREE.Mesh(g, wear(L[0].material, m => air(m.clone()))); light.set(alone, m); return m; }
-/** The pilot in any jet, seen from outside: `empty` leaves only the seat, for an aircraft that stands parked. Null while the figure has not loaded. */
-export function seated(key, empty) { const L = LOOK[key]; if (!L?.jet || !ready.crew) return null; const m = light_(empty).clone(); m.position.set(0, L.eye[0], L.eye[1]).add(HIP); m.receiveShadow = true;
+let seatGeo, shell; const light = new Map(); function light_(who) { if (light.has(who)) return light.get(who); const L = who.split(' ').map(n => { let m; ready.crew[n].traverse(o => { if (o.isMesh) m = o; }); return m; }), g = mergeGeometries(L.map(plain)), P = g.attributes.position, C = g.attributes.color; for (let i = 0; i < P.count; i++) { const t = Math.min(1, Math.max(0, (P.getY(i) + 0.12) / 0.62)), k = 0.12 + 0.88 * t * t * (3 - 2 * t); C.setXYZ(i, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k); }
+  const m = new THREE.Mesh(g, wear(L[0].material, m => air(m.clone()))); light.set(who, m); return m; }
+/** The pilot as others see him: `empty` leaves only the seat, for an aircraft that stands parked (a propeller fighter's seat is part of its model). Null while the figure has not loaded. */
+export function seated(key, empty) { const L = LOOK[key]; if (!L || !ready.crew || (empty && !L.jet)) return null; const m = light_(!L.jet ? 'pilot_lo' : empty ? 'seat_lo' : 'seat_lo pilot_lo').clone(); m.position.set(0, ...(L.seat || L.eye)).add(HIP); m.receiveShadow = true;
   if (key === 'peregrine') { if (!shell) { let o; ready.crew.pit_lo.traverse(c => { if (c.isMesh) o = c; }); shell = new THREE.Mesh(plain(o), air(o.material.clone())); } const s = shell.clone(); s.position.copy(HIP).negate(); s.receiveShadow = true; m.add(s); }   // the heavy jet's own model has an interior
   return m; }
 
@@ -61,7 +61,7 @@ export function board(g, key, done) { const P = g.userData, L = LOOK[key]; if (!
     DIM.value.setRGB(...(L.jet ? [0.05, 0.065, 0.055] : [0.12, 0.045, 0.018])); if (K.grip) { K.grip.position.sub(K.stick.position); K.stick.add(K.grip); }
     const rig = cloneSkinned(crew.rig), bone = n => rig.getObjectByName(n); rig.position.copy(HIP).add(v0.set(...(L.sit || [0, 0, 0]))); rig.updateMatrixWorld(true);
     K.right = limb(rig, bone('armR'), bone('foreR'), bone('handR')); K.left = limb(rig, bone('armL'), bone('foreL'), bone('handL')); K.feet = ['L', 'R'].map(s => limb(rig, bone('thigh' + s), bone('shin' + s), bone('foot' + s)));
-    K.rig = put(rig); K.helmet = bone('helmet'); tailor(SUIT); K.L = L; P.kit = K; P.eye.set(0, ...L.eye); done?.(); }).catch(e => console.warn('the cockpit did not load:', e)); }
+    K.rig = put(rig); K.helmet = bone('helmet'); tailor(SUIT); K.L = L; P.kit = K; P.seat = L.seat || L.eye; P.eye.set(0, ...L.eye); done?.(); }).catch(e => console.warn('the cockpit did not load:', e)); }
 
 const right = new THREE.Vector3(), up = new THREE.Vector3(), nose = new THREE.Vector3(), vel = new THREE.Vector3(), hold = new THREE.Vector3(), eul = new THREE.Euler(), bend = new THREE.Quaternion(), GRIP = new THREE.Vector3(0, 0.23, -0.27).add(HIP), LEVER = new THREE.Vector3(-0.31, 0.17, -0.2).add(HIP);   // where the hands closed when the figure was posed
 /** Every frame, for the aircraft whose cockpit can be seen. */

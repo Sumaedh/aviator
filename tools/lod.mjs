@@ -1,7 +1,7 @@
-// The last step for an aircraft or landing-gear file: adds the weight seen from afar.   node lod.mjs <file.glb> [most triangles wanted in hi, 0 to leave it] [share of lo's triangles left in far]
+// The last step for an aircraft or landing-gear file: adds the weight seen from afar.   node lod.mjs <file.glb> [most triangles wanted in hi, 0 to leave it] [share of lo's triangles left in far] [seams: the body's paint is in many small pieces, so keep their edges]
 // Every `lo` mesh gets a `far` twin with a fraction of its triangles, part for part and in the same space, so the game can swap one shape for the other and keep the material. Vertices are only dropped, never moved.
 import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions'; import { reorder } from '@gltf-transform/functions'; import { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
-const [file, most, share = 0.1] = process.argv.slice(2); await MeshoptEncoder.ready; await MeshoptDecoder.ready; await MeshoptSimplifier.ready; MeshoptSimplifier.useExperimentalFeatures = true;
+const [file, most, share = 0.1, seams] = process.argv.slice(2); await MeshoptEncoder.ready; await MeshoptDecoder.ready; await MeshoptSimplifier.ready; MeshoptSimplifier.useExperimentalFeatures = true;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder }), doc = await io.read(file), root = doc.getRoot(), buf = root.listBuffers()[0];
 const floats = a => { const n = a.getCount(), s = a.getElementSize(), o = new Float32Array(n * s), e = []; for (let i = 0; i < n; i++) { a.getElement(i, e); for (let k = 0; k < s; k++) o[i * s + k] = e[k]; } return o; };
 function thin(p, share, error, flags) {   // p's triangles cut to a share of them; returns a new primitive with only the vertices it still uses
@@ -15,7 +15,7 @@ for (const n of root.listNodes()) { const m = n.getMesh(); if (!m) continue; con
   if (/(^|_)far$/.test(name)) { n.dispose(); m.dispose(); continue; }
   if (/(^|_)hi$/.test(name) && +most && tris(m) > +most * 1.05) { const was = tris(m), part = +most / was; let e = 0; for (const p of m.listPrimitives()) { const [q, , off] = thin(p, part, 0.002, ['LockBorder']); m.addPrimitive(q); p.dispose(); e = Math.max(e, off); } console.log(file, name, was, '->', tris(m), 'error', e.toFixed(5)); } }
 for (const n of root.listNodes()) { const m = n.getMesh(), name = n.getName(); if (!m || !/(^|_)lo$/.test(name)) continue; const far = doc.createMesh(name.replace(/lo$/, 'far')); let e = 0;
-  for (const p of m.listPrimitives()) { const [q, , off] = thin(p, +share, 0.05, ['Permissive', 'Prune']); far.addPrimitive(q); e = Math.max(e, off); }
+  for (const p of m.listPrimitives()) { const [q, , off] = thin(p, +share, 0.05, seams && name === 'lo' ? ['Prune'] : ['Permissive', 'Prune']); far.addPrimitive(q); e = Math.max(e, off); }
   const twin = doc.createNode(far.getName()).setMesh(far).setMatrix(n.getMatrix()); (n.getParentNode() || root.listScenes()[0]).addChild(twin); console.log(file, far.getName(), tris(m), '->', tris(far), 'error', e.toFixed(4)); }
 for (const a of root.listAccessors()) if (!a.listParents().some(p => p !== root)) a.dispose();
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
