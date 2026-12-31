@@ -15,5 +15,5 @@ What players praise, again and again:
 What they call generic: wave after wave of the same enemy, enemies that only fly to and fro, nothing to do between targets, one tune on repeat, wingmen who do nothing.
 
 - Part 1 (release 41): 3, 4, 5, 6. Points, chain, call-outs, grade, hit and kill feedback, fight music.
-- Part 2: 1 and 2. Named aces, levels with a turn in them. Pacing: a breather before each peak.
+- Part 2 (release 44): 1 and 2. Six named aces (`aces.js`), 14 levels with a turn halfway (`TURNS` in `missions.js`), a few quiet seconds before each. And wingmen who really catch what they chase.
 - Part 3: 7, and wingmen who take orders.

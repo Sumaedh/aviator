@@ -2,6 +2,7 @@
 // the player's aircraft decides whether the sky is full of jets or propeller fighters.
 // Four events of seven levels and a flight school of seven drills, each with bronze (finish), silver and gold (beat the clock).
 import { SPECS } from './sim.js';
+import { ACES, christen } from './aces.js';
 import { HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, surface, tilt } from './terrain.js';
 
 const FLEET = { jet: { light: 'peregrine', heavy: 'condor', bomber: 'jetBomber', speed: 230 }, prop: { light: 'swift', heavy: 'marlin', bomber: 'propBomber', speed: 115 } };
@@ -164,11 +165,47 @@ export function pars(def, era, gates = []) {
 }
 export const medalFor = (par, time) => !par ? 1 : time <= par[1] ? 3 : time <= par[0] ? 2 : 1;
 
+// Levels that change on the way. `at` says when; after `wait` quiet seconds `says` is heard and `go` puts new things in the sky. Whoever it brings is in `cast`: built and drawn from the start, out of the way, so that nobody's
+// arrival costs a frame. A level is not over while a turn is still to come. `par` is what it adds to silver and gold. Story chapters are the same set-ups under other ids and have none of this.
+const left = (s, tag) => s.battle.aircraft.reduce((n, a) => n + (a.tag === tag && a.alive), 0) + s.battle.ground.reduce((n, g) => n + (g.tag === tag && g.alive), 0);
+const LH = 'Lighthouse', V = { skill: 'veteran' }, any = names => names[Math.floor(Math.random() * names.length)];
+const NAMED = { a4: ['foe', 'Red Kite'], a7: ['foe', 'Magpie'], n10: ['foe', 'Magpie'], survival: ['w4'], duel: ['foe'] };   // a named pilot from the start: the first with that tag. No name: somebody else every time
+const TURNS = {
+  a2: { at: s => !left(s, 'foe'), wait: 6, says: [LH, 'There was a second one, sitting up in the sun. Coming down now.'], cast: [['light', { ace: 'Heron' }]], par: [80, 55],
+    go(m, [a]) { m.near(a, 7000, 0.5, 1500); m.then('destroyAir', 'Shoot down Heron', 'turn'); } },
+  a3: { at: s => !left(s, 'foe'), wait: 4, says: [LH, 'Pike is limping home with a fighter on his tail. He’s close to you. Go!'], cast: [['light', { friend: 'Pike' }], ['light', V]], par: [70, 50],
+    go(m, [pike, foe]) { m.near(pike, 5500, 0.4, 100, 1.3); m.behind(foe, pike, 1300); pike.hp *= 0.6; pike.spared = true; Object.assign(pike.ai, { mode: 'cruise', waypoint: { x: HOME.x, y: 1200, z: HOME.z } }); Object.assign(m.then('destroyAir', 'Get the fighter off Pike’s tail', 'turn'), { keep: pike, grace: 40 }); } },
+  a5: { at: s => left(s, 'foe') < 2, wait: 4, says: ['Resolute', 'Two more, right down in the weeds. That’s Petrel. Help is off the deck!'], cast: [['light', { ace: 'Petrel' }], ['heavy', V], ['light', { friend: 'Moose' }]], par: [90, 65],
+    go(m, [a, b, w]) { m.near(a, 8500, 0.3, -9999); m.near(b, 8900, 0.36, -9999); m.near(w, 1500, 2.6, 300); m.then('destroyAir', 'Shoot down Petrel and his wingman', 'turn'); } },
+  a6: { at: s => left(s, 'foe') < 3, wait: 3, says: [LH, 'Two more, a long way out and already shooting. It’s Jackdaw!'], cast: [['light', { ace: 'Jackdaw' }], ['heavy', V]], par: [90, 65],
+    go(m, [a, b]) { m.near(a, 9500, 0.2, 600); m.near(b, 9800, 0.27, 500); m.then('destroyAir', 'Shoot down Jackdaw and his wingman', 'turn'); } },
+  s2: { at: s => !left(s, 'strike'), wait: 4, says: [LH, 'They can see that smoke for miles. Two fighters coming for you. Get out of there!'], cast: [['light', V], ['light', V]], par: [75, 60],
+    go(m, [a, b]) { m.near(a, 6500, 2.7, 900); m.near(b, 7000, 2.85, 900); m.then('leave', 'Get 15 km clear, or fight your way out', { x: 18300, z: -18470, far: 15000, tag: 'turn' }); } },
+  s4: { at: s => !left(s, 'target'), wait: 5, says: ['Resolute', 'That ship got a message off. Two bombers, heading straight for us!'], cast: [['bomber', { tag: 'raid' }], ['bomber', { tag: 'raid' }]], par: [150, 110],
+    go(m, [a, b], s) { const k = s.era === 'jet' ? 1 : 0.62; m.raider(a, C.x + 900, C.z - 27000 * k, C, 1500); m.raider(b, C.x + 1700, C.z - 27600 * k, C, 1500); m.then('destroyAir', 'Stop the bombers before they reach the carrier', 'raid'); guard(m, 'The bombers reached the carrier'); } },
+  s5: { at: s => !left(s, 'target'), wait: 7, says: [LH, 'Something’s up there with you, and it isn’t on my screen. Nightjar.'], cast: [['light', { ace: 'Nightjar' }]], par: [100, 75],
+    go(m, [a]) { m.near(a, 4500, 2.9, 500); m.then('destroyAir', 'Shoot down Nightjar', 'turn'); } },
+  s6: { at: s => left(s, 'target') < 3, wait: 2, says: [LH, 'A big one just got off the ground. That’s their general, running for it. Stop him!'], cast: [['bomber', { tag: 'vip' }]], par: [70, 50],
+    go(m, [a]) { m.raider(a, E.x - 1500, E.z - 3500, { x: E.x - 40000, z: E.z - 12000 }, 1300); m.then('destroyAir', 'Stop the general’s aircraft', 'vip', true).lost = () => Math.hypot(a.pos.x - E.x, a.pos.z - E.z) > 34000; } },
+  s7: { at: s => !left(s, 'target'), wait: 6, says: [LH, 'All of it’s burning. And you’ve made somebody very angry. Red Kite, coming straight at you!'], cast: [['heavy', { ace: 'Red Kite' }], ['light', V]], par: [110, 80],
+    go(m, [a, b]) { m.near(a, 8000, 0, 300); m.near(b, 8600, 0.12, 500); m.then('destroyAir', 'Shoot down Red Kite and his wingman', 'turn'); } },
+  i1: { at: s => !left(s, 'raid'), wait: 5, says: [LH, 'Those two were bait! Three fast ones, right down on the water, heading for the field!'], cast: [['heavy', { tag: 'raid' }], ['heavy', { tag: 'raid' }], ['heavy', { tag: 'raid' }]], par: [120, 90],
+    go(m, list, s) { const p = s.player.pos, d = Math.max(s.era === 'jet' ? 33000 : 22000, Math.hypot(p.x - HOME.x, p.z - HOME.z) + 9000), a = Math.atan2(p.x - HOME.x, HOME.z - p.z) + 0.3; list.forEach((r, i) => m.raider(r, HOME.x + Math.sin(a) * (d + i * 500) + i * 350, HOME.z - Math.cos(a) * (d + i * 500), HOME, 260)); m.then('destroyAir', 'Stop the three raiders', 'raid'); } },
+  i2: { at: s => left(s, 'raid') < 3, wait: 2, says: [LH, 'There’s one hiding underneath the bombers. It’s Petrel!'], cast: [['light', { ace: 'Petrel' }]], par: [60, 45],
+    go(m, [a]) { m.near(a, 7000, 0.3, -9999); m.then('destroyAir', 'Shoot down Petrel', 'turn'); } },
+  i5: { at: s => left(s, 'raid') < 2, wait: 3, says: [LH, 'There’s somebody in that cloud who isn’t one of ours. Nightjar.'], cast: [['light', { ace: 'Nightjar' }]], par: [80, 60],
+    go(m, [a]) { m.near(a, 5000, 2.6, 700); m.then('destroyAir', 'Shoot down Nightjar', 'turn'); } },
+  i7: { at: s => left(s, 'raid') < 4, wait: 2, says: [LH, 'It’s Heron and the Magpie, both of them. But look behind you: every Kestrel we have is off the ground!'], cast: [['light', { ace: 'Magpie' }], ['light', { ace: 'Heron' }], ['light', { friend: 'Moose' }], ['heavy', { friend: 'Dutch' }]], par: [90, 65],
+    go(m, [a, b, c, d]) { m.near(a, 8500, 0.2, 400); m.near(b, 9000, -0.2, 1800); m.near(c, 1400, 2.8, 200); m.near(d, 1500, -2.8, 200); m.then('destroyAir', 'Shoot down Magpie and Heron', 'turn'); } },
+  furball: { at: s => left(s, 'foe') < 2, wait: 4, says: [LH, 'One more coming, and this one has a name.'], cast: [['light', { ace: true }]],
+    go(m, [a]) { m.near(a, 8000, 0.3, 600); m.then('destroyAir', `Shoot down ${a.name}`, 'turn'); } }
+};
+
 const SOLO = ['instant', 'duel', 'survival', 'arena'];   // the odds are the player's choice, or being alone is the point
 export function startMission(def, battle, playerKey, options = {}) {
   battle.reset();
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
-  const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, offered: false, par: null };
+  const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, offered: false, par: null, turn: null, api: null };
   const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey], at = start === 'air' && !options.spawn && def.at, turn = at ? at[3] : 0;
   if (start === 'runway') player.park(HOME.x, HOME.elev, HOME.z + 640, 0);   // abeam the shelters and the tower, with 1,900 m of runway ahead
   else if (start === 'carrier') { player.park(C.x + C.cat[0], C.deck, C.z + C.cat[1], C.cat[2]); player.cat = true; }
@@ -184,13 +221,19 @@ export function startMission(def, battle, playerKey, options = {}) {
     ground(kind, x, z, tag, o = {}) { if (kind === 'sam' && era === 'prop') kind = 'aaa'; const g = battle.addGround(kind, 1, x, z, o); g.tag = tag; return g; },
     course(list) { s.gates = list.map(([x, z, agl, r]) => ({ x, y: Math.max(0, terrainHeight(x, z)) + agl, z, r: r || 260 })); }, // heights are above whatever is underneath
     gunsOnly() { player.stores.aam = player.stores.rocket = player.stores.bomb = 0; },
-    then(type, text, arg, optional) { s.objectives.push({ type, text, arg, optional: !!optional, done: false }); return api; },
+    then(type, text, arg, optional) { const o = { type, text, arg, optional: !!optional, done: false, then: api.then }; s.objectives.push(o); return o; },
+    // The rest is for turns. `near`: d metres from the player, `side` radians off the nose, that much higher or lower, coming in (or flying `way` radians off that line).
+    near(ac, d, side, up, way = 0) { const p = player.pos, h = player.heading + side, x = p.x + Math.sin(h) * d, z = p.z - Math.cos(h) * d; ac.place(x, Math.min(6500, Math.max(p.y + up, terrainHeight(x, z) + 350, 350)), z, h + PI + way, F.speed); ac.ai.patrol = { x: p.x, y: 1500, z: p.z }; },
+    behind(ac, of, d) { const h = of.heading, x = of.pos.x - Math.sin(h) * d, z = of.pos.z + Math.cos(h) * d; ac.place(x, Math.max(of.pos.y + 80, terrainHeight(x, z) + 300), z, h, F.speed); ac.ai.prey = of; ac.target = of; },
+    raider(ac, x, z, to, agl) { const h = Math.atan2(to.x - x, z - to.z), y = Math.max(0, terrainHeight(x, z), terrainHeight(x + Math.sin(h) * 2500, z - Math.cos(h) * 2500)) + agl; ac.place(x, y, z, h, F.speed * (ac.spec.bomber ? 0.8 : 1)); ac.ai.mode = 'cruise'; ac.ai.pace = ac.spec.power ? 0.5 : 0.35; ac.ai.waypoint = { x: to.x, y: Math.max(260, agl), z: to.z }; },
     failIf(fn, why) { s.fails.push({ fn, why }); }
   };
   def.setup(api, options); if (!wing && !options.spawn && !SOLO.includes(def.id)) { api.wingmen(1); if (def.id === 'n4') { const w = battle.aircraft.at(-1); w.pos.z += 14000; w.pos.y += 300; } }   // nobody flies alone: a level that names no wingmen still gets one (in chapter 4 he is a minute behind)
-  if (def.id === 'n10') battle.aircraft.find(a => a.team === 1).name = 'Magpie';
   if (def.story) for (const a of battle.aircraft) if (a.team === 0 && a !== player) a.spared = true;   // he still has lines to say: shot about, never shot down
-  s.par = pars(def, era, s.gates);
+  const who = NAMED[def.id], one = who && battle.aircraft.find(a => a.tag === who[0]); if (one) christen(one, who[1] || any(Object.keys(ACES)));
+  if (def.id === 'instant' && options.skill === 'ace') christen(battle.aircraft.find(a => a.team === 1), any(Object.keys(ACES)));
+  const T = TURNS[def.id]; if (T) { s.api = api; s.turn = { ...T, t: T.wait, cast: T.cast.map(([kind, o]) => { const ac = battle.reserve(F[kind], o.friend ? 0 : 1, { skill: o.ace ? 'ace' : o.skill, name: o.friend || (SPECS[F[kind]].bomber ? 'Bomber' : 'Bandit') }); ac.tag = o.tag || (o.friend ? null : 'turn'); if (o.ace) christen(ac, o.ace === true ? any(Object.keys(ACES)) : o.ace); return ac; }) }; }
+  s.par = pars(def, era, s.gates); if (s.par && T?.par) s.par = s.par.map((t, i) => t + Math.round(T.par[i] * (era === 'jet' ? 1 : def.pk || 1.6)));
   return s;
 }
 
@@ -198,6 +241,7 @@ const CHECK = {
   takeoff: s => s.player.agl > 50 && !s.player.onGround,
   gates: s => s.gate >= s.gates.length,
   destroyAir: (s, o) => !s.battle.aircraft.some(a => a.tag === o.arg && a.alive),
+  leave: (s, o) => Math.hypot(s.player.pos.x - o.arg.x, s.player.pos.z - o.arg.z) > o.arg.far || !s.battle.aircraft.some(a => a.tag === o.arg.tag && a.alive),
   destroyGround: (s, o) => !s.battle.ground.some(g => g.tag === o.arg && g.alive),
   land: (s, o) => { const p = s.player; if (!p.onGround || p.vel.length() > 6 || p.airTime > 5) return false; const k = surface(p.pos.x, p.pos.z).kind; return o.arg === 'any' ? k === 'runway' || k === 'deck' : o.arg === 'deck' ? k === 'deck' : k === 'runway' && Math.abs(p.pos.z - HOME.z) < HOME.halfLen + 800; }
 };
@@ -209,15 +253,20 @@ export function updateMission(s, dt) {
   if (p.touchdown && !s.landing && p.onGround && s.time > 5) s.landing = p.touchdown;
   if (!p.onGround) s.landing = null;
   const o = s.objectives[s.current];
-  if (o && CHECK[o.type](s, o)) { o.done = true; s.current++; s.battle.events.push({ type: 'objective', text: o.text, kind: o.type }); }
+  if (o?.keep?.spared && (o.grace -= dt) < 0) o.keep.spared = false;   // shot about, but not shot down before there was time to help
+  if (o && o.lost?.()) { o.missed = true; s.current++; s.battle.events.push({ type: 'missed', text: o.text }); }
+  else if (o && CHECK[o.type](s, o)) { o.done = true; s.current++; s.battle.events.push({ type: 'objective', text: o.text, kind: o.type, saved: o.keep?.alive ? o.keep.name : null }); }
+  const T = s.turn; if (T && p.alive && (T.on ||= T.at(s)) && (T.t -= dt) <= 0) { s.turn = null; for (const ac of T.cast) s.battle.join(ac); T.go(s.api, T.cast, s); if (!p.realistic) { p.hp = Math.max(p.hp, p.spec.hp * 0.6); p.ammo = Math.max(p.ammo, p.spec.gun.ammo >> 1); }   // nobody meets an ace with an empty gun and one wing
+    s.battle.events.push({ type: 'turn', says: T.says, aces: T.cast.filter(a => a.ace) }); }   // the level changes
   const left = s.objectives.slice(s.current);
   if (!p.alive) { s.endTimer += dt; if (s.endTimer > 3.5) { s.status = left.every(x => x.optional) && s.objectives.length && p.crashed !== 'wall' ? 'won' : 'lost'; s.why = p.crashWhy ? 'You crashed: ' + p.crashWhy : 'You were shot down'; } return; }
   for (const f of s.fails) if (f.fn(s)) { s.status = 'lost'; s.why = f.why; return; }
-  if (s.objectives.length && !left.length) { if (!s.doneAt) s.doneAt = s.time; s.endTimer += dt; if (s.endTimer > 2.5) s.status = 'won'; } // the clock stops when the last objective is done
+  if (s.objectives.length && !left.length && !s.turn) { if (!s.doneAt) s.doneAt = s.time; s.endTimer += dt; if (s.endTimer > 2.5) s.status = 'won'; } // the clock stops when the last objective is done
 }
 export function marker(s) { // where the HUD should point next
   const o = s.objectives[s.current]; if (!o) return null;
   if (o.type === 'gates' && s.gates[s.gate]) return { ...s.gates[s.gate], label: `GATE ${s.gate + 1}/${s.gates.length}` };
   if (o.type === 'land') return o.arg === 'deck' ? { x: C.x + C.strip(100), y: C.deck, z: C.z + 100, label: 'CARRIER' } : { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' };
+  if (o.type === 'leave') return { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' };
   return null;
 }

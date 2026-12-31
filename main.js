@@ -23,6 +23,7 @@ import { STANDS } from './field.js';
 import { SPOTS } from './carrier.js';
 import { joinRoom } from './net.js';
 import { Score, GRADES } from './score.js';
+import { ACES } from './aces.js';
 
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator', PHONE = matchMedia('(pointer: coarse)').matches;
 // A phone has the memory for half of it: every model's picture over 1024 points is halved as it comes in.
@@ -37,7 +38,7 @@ const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.fl
 
 // What is kept between visits: medals, best times, coins, paint, settings. Stored in this browser only.
 const SAVE = 'aviator.save.v2', PRIZE = [0, 100, 200, 350], MEDAL = ['', 'Bronze', 'Silver', 'Gold'];
-const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false, owner: false, skins: {}, pilot: {}, tops: {}, grades: {}, stats: { sorties: 0, kills: 0, ground: 0, secs: 0 }, stick: { kind: 'auto', twist: 'auto', lever: 'auto', flip: false } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false, owner: false, skins: {}, pilot: {}, tops: {}, grades: {}, aces: {}, stats: { sorties: 0, kills: 0, ground: 0, secs: 0 }, stick: { kind: 'auto', twist: 'auto', lever: 'auto', flip: false } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 let dirty = false;
 const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
@@ -100,7 +101,7 @@ function flightLine() { objects.remove(...parked); parked.length = lined.length 
 function lineUp() { const c = camera.position; for (const m of parked) { const { at, far } = m.userData; let n = 0, set = 0; for (let i = 0; i < at.length; i++) { const d = at[i].dead ? 1e9 : at[i].pos.distanceToSquared(c); if (far ? d > 14400 && d < 5e7 : d <= 14400) set |= 1 << i; } if (set === m.userData.set) continue; m.userData.set = set; for (let i = 0; i < at.length; i++) if (set >> i & 1) m.setMatrixAt(n++, at[i].at); m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; } }   // each parked aircraft in the weight its distance asks for
 function populate() {
   objects.clear(); crafts.length = 0; fx.clear(); hud.clear();
-  for (const ac of battle.aircraft) addCraft(ac);
+  for (const ac of battle.aircraft) addCraft(ac); for (const ac of battle.bench) addCraft(ac);   // the bench: whoever joins later is drawn from the start, out of sight
   flightLine();
   world.targets(battle.ground, [mission?.gates || [], player?.pos, battle.air]); world.trees.regrow(); holed(); world.skerry.down = false; solid.set(lined, hull); world.crowd.reset(world.chill, stage.time === 'night' ? 0.4 : sky() === 'clear' ? 1 : 0.6);
 }
@@ -121,7 +122,7 @@ function fly(o = {}) {
   const first = !save.walked && !TEST_SKIP && ui.tab !== 'online'; if (first) { ui.tab = 'campaign'; ui.event = 0; ui.level = 0; }   // nobody flies before the walk-round: the very first flight is flight school, and it starts on foot
   const def = level(); gen++;
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
-  if (def.guns) for (const a of battle.aircraft) a.stores.aam = 0;                                                  // a gun duel: nobody carries missiles
+  if (def.guns) for (const a of battle.aircraft) a.stores.aam = 0; if (mission.turn || battle.aircraft.some(a => a.ace)) audio.bring('aces');                                                  // a gun duel: nobody carries missiles
   score = new Score().size(mission); player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;   // 'pilot' (hands-on) keeps the protections and takes the stick straight to the fly-by-wire: see control()
   const hour = ui.tab === 'free' ? ui.time : def.time; stage.setTime(hour, land(), sky()); world.climate(land()); Object.assign(battle.air, AIRS[hour] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
@@ -187,7 +188,7 @@ function subtitle(who, text, rest = '', wireless) { const said = audio.say(text,
 function caption(who, text, secs) { $('cap').classList.add('radio'); capT = Math.max(secs, subtitle(who, text) + 1); }
 const capOff = () => { audio.hush(); capT = 0; $('cap').hidden = true; $('cap').classList.remove('radio'); };
 function script(dt) { // the chapter's radio: whatever is due, one line at a time ('o0' and the like become due when that objective is done)
-  if ((lineT -= dt) > 0) return; const i = lines.findIndex(l => l[0] <= mission.time); if (i < 0) return; const [, who, text, hurt] = lines.splice(i, 1)[0], w = battle.aircraft.find(a => a !== player && a.name === who.split(' ')[0]); if (w && !w.alive) return; if (w && hurt) w.hp = Math.min(w.hp, w.spec.hp * 0.3);   // the dead say nothing
+  if ((lineT -= dt) > 0) return; const i = lines.findIndex(l => l[0] <= mission.time); if (i < 0) return; const [, who, text, hurt] = lines.splice(i, 1)[0], w = battle.aircraft.find(a => a !== player && a.name === who.split(' ')[0]); if (w && !w.alive && (mission.def.story || !w.ace)) return; if (w && hurt) w.hp = Math.min(w.hp, w.spec.hp * 0.3);   // the dead say nothing
   caption(/ to /.test(who) ? who : who + tell(' to {you}'), text, 3.5 + text.length * 0.055); lineT = capT - 0.5; }
 // At home (acts.js holds the scenes, home.js plays them): before a chapter the first time it is flown, once more after the last, and from the story page to see one again or look round the house.
 // The first time a scene runs to its end; Space only hurries a line that has nearly been said. If the house cannot be loaded, the story goes on without it.
@@ -375,11 +376,16 @@ function events() {
       if (mode === 'fly' && e.kind === 'aam' && e.ac && e.ac !== player && e.ac.team === player.team) radio(e.ac.name, 'Fox two!'); }
     else if (e.type === 'flare') audio.flare();
     else if (e.type === 'flak') { if (d < 2500) audio.flak(); }
+    else if (e.type === 'taunt') { if (mode === 'fly' && !mission.def.story && e.ac.alive) lines.push([0, e.ac.name, ACES[e.ac.name][e.what]]); }   // the named ones talk (in the story they have their own words)
+    else if (e.type === 'turn') { score?.size(mission); lineT = 0; lines.push([0, ...e.says], ...e.aces.map(a => [mission.time + 5, a.name, ACES[a.name].in])); audio.notice(); }
+    else if (e.type === 'missed') { hud.say('✗ ' + e.text, '#ff9a4a', 5); audio.bad(); }
     else if (e.type === 'warn') hud.say('MISSILE LAUNCH', '#ff5a4a', 3);
     else if (e.type === 'gate') audio.gate(e.last);
     else if (e.type === 'objective') { hud.say('✓ ' + e.text, '#7dff9c', 5); audio.good(); const k = 'o' + mission.objectives.findIndex(o => o.text === e.text); for (const l of lines) if (l[0] === k) l[0] = 0; }
     else if (e.type === 'kill' && mode === 'fly') { const v = e.victim, who = e.by ? (e.by.player ? 'You' : e.by.name) : null;
-      if (v.player) { hud.say(e.by ? `Shot down by ${e.by.name}` : `You crashed${v.crashWhy ? ': ' + v.crashWhy : ''}`, '#ff5a4a', 6); if (net) { deaths++; net.send({ t: 'dead', by: e.by?.netId || null, how: e.how }); } }
+      if (v.ace && !mission.def.story && ACES[v.name]) { for (let i = lines.length; i--;) if (lines[i][1] === v.name) lines.splice(i, 1); lines.push([0, v.name, ACES[v.name].out]); lineT = 0; if (e.by === player || feat) (mission.aces ||= []).push(v.name); }
+      if (v.player && e.by?.ace && !mission.def.story) lines.push([0, e.by.name, ACES[e.by.name].won]);
+      if (v.player) { hud.say(e.by ? `Shot down by ${e.by.name || "a battery on the ground"}` : `You crashed${v.crashWhy ? ': ' + v.crashWhy : ''}`, '#ff5a4a', 6); if (net) { deaths++; net.send({ t: 'dead', by: e.by?.netId || null, how: e.how }); } }
       else if (v.remote) { /* the other player announces their own end */ }
       else if (feat) { /* the line under the gunsight says it */ }
       else if (who) hud.say(v.team === player.team ? `${v.name} is down` : `${who === 'You' ? 'Splash one!' : who + ':'} ${v.spec.name} destroyed${e.how === 'missile' ? ' by missile' : ''}`, v.team === player.team ? '#ff9a4a' : who === 'You' ? '#ffe14a' : '#7cc4ff');
@@ -393,12 +399,12 @@ function events() {
 }
 function sync(dt) {
   lineUp();
-  for (const { ac, group } of crafts) { group.visible = !(ac.crashed && !ac.alive); group.position.copy(ac.pos); group.quaternion.copy(ac.quat); const d = group.position.distanceToSquared(camera.position); if (group.userData.bomber) group.userData.tick(group, ac, dt, d); else animateAircraft(group, ac, dt, d > 1e5, d < 200); }
+  for (const { ac, group } of crafts) { group.visible = !ac.waiting && !(ac.crashed && !ac.alive); group.position.copy(ac.pos); group.quaternion.copy(ac.quat); const d = group.position.distanceToSquared(camera.position); if (group.userData.bomber) group.userData.tick(group, ac, dt, d); else animateAircraft(group, ac, dt, d > 1e5, d < 200); }
   world.strike(dt); solid.update(dt); world.deflect(!!player?.cat && player.onGround);
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 42, NEWS = ['The game no longer freezes when you open it: everything gets ready behind a short loading bar, and then it runs smoothly from the first second', 'Phones use half the picture memory and start in Performance mode', 'The tails of the propeller fighters are no longer cut off by the camera high up'];
+const RELEASE = 45, NEWS = ['The story scenes at home are back: on many graphics chips they stayed black while the voices ran on', 'Six enemy aces with their own paint, their own way of flying and something to say: Magpie, Heron, Red Kite, Petrel, Nightjar and Jackdaw. Your service record counts the ones you have beaten', 'Fourteen levels change halfway: an escort home, a counter-attack, a general who runs for it', 'Wingmen no longer give up a chase just short of gun range', 'Since the last card: the game no longer freezes when you open it'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -492,6 +498,7 @@ function finish() {
   if (rank().name !== was) note = `Promoted to ${rank().name}. ` + note;
   const mark = won && !tale ? score.grade(campaign ? medal : 0) : null, key = mission.def.id + mission.era; let top = '';
   if (mark) { prize += Math.round(score.total / 25); const before = save.tops[key] || 0; save.grades[key] = Math.max(save.grades[key] || 0, GRADES.length - GRADES.findIndex(g => g[0] === mark)); if (score.total > before) { save.tops[key] = score.total; top = before ? `   Best before ${before.toLocaleString('en')}` : ''; if (before) note = 'New best score. ' + note; } else top = `   Best ${before.toLocaleString('en')}`; }
+  if (!tale) for (const n of mission.aces || []) { if (!save.aces[n]) { prize += 150; note = `${n} is down: ${Object.keys(save.aces).length + 1} of the ${Object.keys(ACES).length} aces. ` + note; } save.aces[n] = (save.aces[n] || 0) + 1; }
   save.coins += prize; save.pat = Date.now(); keep(); push();
   const feats = Object.entries(score.counts).filter(([k]) => k !== 'Gate').sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, n]) => k[0].toUpperCase() + k.slice(1) + (n > 1 ? ' ×' + n : ''));
   const stats = [mark ? `Score ${score.total.toLocaleString('en')}${score.top > 1 ? `   Longest chain ×${+score.top.toFixed(1)}` : ''}${top}` : '', mark && feats.length ? feats.join(', ') : '', `Time ${clockText(t)}${mission.par ? `   Silver ${clockText(mission.par[0])}   Gold ${clockText(mission.par[1])}` : ''}`, `Air kills ${p.kills}   Ground kills ${p.groundKills || 0}`,
@@ -673,7 +680,7 @@ const gradeOf = k => { const g = GRADES[GRADES.length - save.grades[k]]?.[0]; re
 const FLOWN = { peregrine: [1076, 18.8, 269], condor: [1070, 21.2, 211], swift: [330, 23.8, 108], marlin: [371, 18.7, 128] };   // top speed (knots, at height), sustained turn and roll rate (degrees a second), as measured by tests/flight.mjs
 const odo = v => `<span aria-hidden="true">${String(v).replace(/\d/g, d => `<span class="od"><i style="--d:${d}">0<br>1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9</i></span>`)}</span>`;   // digits that roll up to their value when the page opens
 function record() { const S = save.stats, r = rank(), n = medals(), row = (k, v) => `<div><dt>${k}</dt><dd aria-label="${v}">${odo(v)}</dd></div>`;
-  $('record').innerHTML = `${pilotOK ? `<img class="face" alt="" src="${face('bust')}">` : ''}<span class="label">Service record</span><h3>${save.name ? esc(save.name) + ', ' : ''}${r.name}</h3><p>${r.next ? `${r.next[0] - n} more medal${r.next[0] - n === 1 ? '' : 's'} to ${r.next[1]}.` : 'Every medal won.'}</p><dl>${row('Sorties', S.sorties)}${row('Air kills', S.kills)}${row('Ground kills', S.ground)}${row('Flight time', `${Math.floor(S.secs / 3600)}:${String(Math.floor(S.secs / 60) % 60).padStart(2, '0')}`)}${row('Medals', n)}${row('Coins', save.coins)}</dl>`; }
+  $('record').innerHTML = `${pilotOK ? `<img class="face" alt="" src="${face('bust')}">` : ''}<span class="label">Service record</span><h3>${save.name ? esc(save.name) + ', ' : ''}${r.name}</h3><p>${r.next ? `${r.next[0] - n} more medal${r.next[0] - n === 1 ? '' : 's'} to ${r.next[1]}.` : 'Every medal won.'}</p><dl>${row('Sorties', S.sorties)}${row('Air kills', S.kills)}${row('Ground kills', S.ground)}${row('Flight time', `${Math.floor(S.secs / 3600)}:${String(Math.floor(S.secs / 60) % 60).padStart(2, '0')}`)}${row('Aces beaten', `${Object.keys(save.aces).length}/${Object.keys(ACES).length}`)}${row('Medals', n)}${row('Coins', save.coins)}</dl>`; }
 { const nav2 = $('nav2'), logo = $('logo'), openNav = on => { if (on) record(); nav2.classList.toggle('open', on); nav2.setAttribute('aria-hidden', !on); logo.setAttribute('aria-expanded', on); };   // the logo opens every section at once
   logo.onclick = () => openNav(!nav2.classList.contains('open')); addEventListener('keydown', e => { if (e.code === 'Escape' && nav2.classList.contains('open')) { openNav(false); logo.focus(); } });
   nav2.querySelectorAll('button').forEach(b => b.onclick = () => { openNav(false); go(b.dataset.tab); }); }
@@ -682,10 +689,11 @@ const AREA = { bridge: { x: -1500, y: 150, z: -7800, heading: -Math.PI / 2 }, pe
 const EYE = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>', EYES = { show: EYE + '</svg>', hide: EYE + '<path d="M4 4l16 16"/></svg>' };
 const GIFT = 'arctic'; let acct = null, user, acctErr = '', welcome = false, WHY = {};   // acct: null while loading, false when unavailable. user: undefined until the service has answered, null when signed out
 // Progress follows the account: after sign-in the record kept with the account is merged into this device's (best medal, best time, every paint owned), and this device's is sent back whenever it has changed.
-const PARTS = ['medals', 'best', 'tops', 'grades', 'coins', 'owned', 'skins', 'stats', 'name', 'gift', 'aircraft', 'pilot', 'pat', 'story'];   // pat: when coins or paint last changed on a device
+const PARTS = ['medals', 'best', 'tops', 'grades', 'aces', 'coins', 'owned', 'skins', 'stats', 'name', 'gift', 'aircraft', 'pilot', 'pat', 'story'];   // pat: when coins or paint last changed on a device
 function merge(c) { if (!c || typeof c !== 'object') return; const num = v => (typeof v === 'number' && isFinite(v) ? v : 0), obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   for (const [k, v] of Object.entries(obj(c.medals))) save.medals[k] = Math.max(save.medals[k] || 0, Math.min(3, num(v)));
   for (const [k, v] of Object.entries(obj(c.best))) if (num(v) > 0) save.best[k] = save.best[k] ? Math.min(save.best[k], v) : v;
+  for (const [n, v] of Object.entries(obj(c.aces))) if (ACES[n]) save.aces[n] = Math.max(save.aces[n] || 0, Math.min(1e5, num(v)));
   for (const k of ['tops', 'grades']) for (const [id, v] of Object.entries(obj(c[k]))) save[k][id] = Math.max(save[k][id] || 0, Math.min(k === 'grades' ? GRADES.length : 1e7, num(v)));
   for (const k of Array.isArray(c.owned) ? c.owned : []) if (SCHEMES[k] && !save.owned.includes(k)) save.owned.push(k);
   for (const [k, v] of Object.entries(obj(c.stats))) save.stats[k] = Math.max(save.stats[k] || 0, num(v)); Object.assign(save.gift ||= {}, obj(c.gift)); save.story = Math.min(STORY.length, Math.max(save.story || 0, Math.round(num(c.story)))); save.acts = (save.acts || 0) | num(c.acts);
@@ -742,7 +750,7 @@ function advance(dt) {
   if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else { updateMission(mission, STEP); score.step(player, battle, STEP); } } acc -= STEP; } }
   if (net && mode === 'fly') netStep(dt);
   if (mode === 'fly' && lines.length && !paused && !cine) script(dt);
-  if (mode === 'fly' && mission.status !== 'running' && !(mission.status === 'won' && mission.def.story && player.alive && (capT > 0.5 || lines.some(l => l[0] <= mission.time)))) finish();   // a chapter lets the last words be said
+  if (mode === 'fly' && mission.status !== 'running' && !(mission.status === 'won' && (mission.def.story || lines.length) && player.alive && (capT > 0.5 || lines.some(l => l[0] <= mission.time)))) finish();   // a chapter lets the last words be said
   if ((slowmo > 0 && !!killCam) !== bars) document.body.classList.toggle('bars', bars = slowmo > 0 && !!killCam);   // the kill camera plays between black bars
   if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
   pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();

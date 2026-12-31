@@ -22,7 +22,7 @@ export class Score {
   event(e, p, battle) {
     if (e.type === 'groundkill' && e.by === p) { this.add({ aaa: 'Flak gun', sam: 'Missile site', truck: 'Truck', fuel: 'Fuel store', radar: 'Radar', hangar: 'Hangar', bunker: 'Bunker', ship: 'Ship' }[e.g.kind] || 'Target', GROUND[e.g.kind] || 100, 0.5); if (p.agl < 60) this.add('low pass', 50, 0, true); return; }
     if (e.type === 'gate') { this.add('Gate', 60, 0.25); return; }
-    if (e.type === 'objective') { this.points += 200; const L = e.kind === 'land' && p.touchdown; if (L) { if (p.trapped) this.add('Caught the wire', 200); this.add(L.sink < 1.5 ? 'Greased landing' : L.sink < 3 ? 'Good landing' : 'Down in one piece', L.sink < 1.5 ? 300 : L.sink < 3 ? 200 : 50); } return; }
+    if (e.type === 'objective') { this.points += 200; if (e.saved) this.add(`${e.saved} is safe`, 400, 1); const L = e.kind === 'land' && p.touchdown; if (L) { if (p.trapped) this.add('Caught the wire', 200); this.add(L.sink < 1.5 ? 'Greased landing' : L.sink < 3 ? 'Good landing' : 'Down in one piece', L.sink < 1.5 ? 300 : L.sink < 3 ? 200 : 50); } return; }
     if (e.type !== 'kill' || e.victim.player || e.victim.team === p.team) return;
     const v = e.victim, d = v.pos.distanceTo(p.pos);
     if (e.by !== p) { if (e.by || !p.alive || v !== p.target || d > 1800 || v.spec.bomber) return; p.kills++; this.add('Flew him into the ground', air(v) + 100, 1); return this.kill(); }   // he hit something while you were after him: that is yours
