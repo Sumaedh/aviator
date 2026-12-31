@@ -10,11 +10,11 @@ def load(f): return np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i',
 def bank(pattern, skip=()): return {midi(os.path.basename(f)): f for f in glob.glob(pattern) if os.path.basename(f).split('.')[0] not in skip and ' v2' not in f}
 R = np.random.default_rng(7); kept = {}
 def note(B, m, nth=0):
-    """the recording nearest to a pitch (`nth` takes the next nearest), brought to it"""
+    """the recording nearest to a pitch (`nth` takes the next nearest), brought to it (the cello's E is a little flat)"""
     k = sorted(B, key=lambda a: (abs(a - m), a))[nth]
     if (B[k], m) not in kept:
-        x = load(B[k]); q = 2 ** ((m - k) / 12); a = np.abs(x).max(1); x = x[max(0, np.argmax(a > a.max() * 0.04) - 200):]
-        if k != m: t = np.arange(0, len(x) - 1, q); x = np.stack([np.interp(t, np.arange(len(x)), x[:, c]) for c in (0, 1)], 1)
+        x = load(B[k]); q = 2 ** ((m - k + (0.14 if B is CELLO and k == 52 else 0)) / 12); a = np.abs(x).max(1); x = x[max(0, np.argmax(a > a.max() * 0.04) - 200):]
+        if q != 1: t = np.arange(0, len(x) - 1, q); x = np.stack([np.interp(t, np.arange(len(x)), x[:, c]) for c in (0, 1)], 1)
         kept[B[k], m] = x
     return kept[B[k], m]
 def low(x, hz):   # a gentle low pass, 6 dB an octave, twice
