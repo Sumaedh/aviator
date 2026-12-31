@@ -1,7 +1,7 @@
 // The place: eroded islands drawn entirely on the graphics card, the sea, two airfields, a carrier, ground units.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AIR, AIR_GLSL, air } from './gfx.js';
+import { AIR, AIR_GLSL, air, pie } from './gfx.js';
 import { buildCarrier } from './carrier.js';
 import { createTargets } from './targets.js';
 import { buildTown, buildStation, seeOff } from './town.js';
@@ -10,6 +10,7 @@ import { createCrowd } from './crowd.js';
 import { createGrass } from './grass.js';
 import { FIELD, PLAN, markings } from './field.js';
 import { createTrees } from './trees.js';
+import { createShade } from './shade.js';
 export { loadTrees } from './trees.js';
 import { createSkerry, HEAD } from './skerry.js';
 export { loadStock } from './stock.js';
@@ -34,7 +35,7 @@ function gridGeometry(gap = 0) { // gap: leave out the middle, this many cells e
   const pos = [], idx = [], n = N + 1, at = (i, j) => j * n + i;
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) pos.push(i - N / 2, 0, j - N / 2);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (Math.max(Math.abs(i + 0.5 - N / 2), Math.abs(j + 0.5 - N / 2)) > gap) idx.push(at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
+  return pie(new THREE.Float32BufferAttribute(pos, 3), idx, 0.31, gap ? null : a => Math.max(Math.abs(pos[a * 3]), Math.abs(pos[a * 3 + 2])) < 12);   // a grid's middle is up to three cells from the camera
 }
 const HASH_GLSL = TERRAIN_GLSL.slice(TERRAIN_GLSL.indexOf('float tHash'), TERRAIN_GLSL.indexOf('float tNoise'));   // whole numbers in, one number out: each field's own crop
 const BASES_GLSL = `const vec4 BASES[2] = vec4[](vec4(${HOME.x}.0, ${HOME.z}.0, ${HOME.halfLen}.0, ${HOME.elev}.0), vec4(${ENEMY_BASE.x}.0, ${ENEMY_BASE.z}.0, ${ENEMY_BASE.halfLen}.0, ${ENEMY_BASE.elev}.0));`;
@@ -121,29 +122,36 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         col = mix(col, rock, cliff);
         float snowLine = mix(1650.0 + nBig * 500.0, -260.0, uClimate.x) + (uClimate.y + uTropic) * 5000.0 - uClimate.w * 700.0 - uClimate.z * 250.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6, 0.36, slope) * (1.0 - 0.55 * trees * uClimate.x) * mix(1.0, smoothstep(1.0, 5.0, h), uClimate.x);   // winter: snow down to the shore, thinner under the trees
         snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x);                                                              // winter: wind-blown ground shows through the thin places
-        if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.8 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.55), snow);
+        if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.88 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.4), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
         float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
         vec4 B = BASES[abs(vWp.x - BASES[0].x) + abs(vWp.z - BASES[0].y) < abs(vWp.x - BASES[1].x) + abs(vWp.z - BASES[1].y) ? 0 : 1]; vec2 q = vWp.xz - B.xy; float L = B.z;                                         // the nearer airfield
-        bool town = h > 2.5 && tq.x > -6.0 && tq.x < ${TOWN.nx * TOWN.px + 6}.0 && tq.y > -6.0 && tq.y < ${TOWN.nz * TOWN.pz + 6}.0, strip = abs(q.x) < 30.0 && abs(q.y) < L, field = !strip && q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0;
-        float px = 1.0, ay = abs(q.y); vec3 plan = vec3(0.0); vec2 gs = vec2(9.0); vec3 photo = vec3(1.0); bool way = abs(tq.y) < 4.2 && tq.x < 0.0 && tq.x > -${TOWN.x - HOME.x - 640}.0;   // way: the road from town to the gate
-        if (town || strip || field || way) { px = max(abs(dpx.x) + abs(dpy.x), abs(dpx.z) + abs(dpy.z));
-          if (town) gs = abs(fract(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0) + 0.5) - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0);
+        bool land_ = h > 2.5 && tq.x > -640.0 && tq.x < 1000.0 && tq.y > -420.0 && tq.y < 1840.0; vec3 st = land_ ? streets(tq) : vec3(99.0, 99.0, 0.0); vec2 ln = land_ ? lane(tq) : vec2(1e3, 0.0);
+        bool town = st.z > 0.5 || min(st.x, st.y) < 6.6, strip = abs(q.x) < 30.0 && abs(q.y) < L, field = !strip && q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0;
+        float px = 1.0, ay = abs(q.y); vec3 plan = vec3(0.0); vec2 gs = st.xy; vec3 photo = vec3(1.0); bool way = ln.x < 4.2, garden = !town && !field && ln.x < 48.0;   // way: the road from town to the gate, and the lanes; garden: the plots of the cottages along them
+        vec2 bl = floor(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0)), mid = tq - (bl + 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0); float road = min(gs.x, gs.y), walk = 99.0, kind = bl.x == 4.0 && bl.y == 9.0 ? 4.0 : (bl.x == 6.0 && bl.y == 10.0) || (bl.x == 8.0 && bl.y == 4.0) || (bl.x == 3.0 && bl.y == 15.0) ? 3.0 : bl.x < 2.0 ? 2.0 : dot((bl - vec2(5.0, 9.5)) / vec2(3.4, 4.6), (bl - vec2(5.0, 9.5)) / vec2(3.4, 4.6)) < 1.0 ? 0.0 : 1.0;   // the same list as district() in terrain.js
+        if (town && kind > 2.5) walk = min(min(abs(length(mid) - 14.0), length(mid) - 3.4), min(abs(mid.x - mid.y), abs(mid.x + mid.y)) * 0.707) - 1.4;   // a park's walks: how far from their edge
+        if (town || strip || field || way || garden) { px = max(abs(dpx.x) + abs(dpy.x), abs(dpx.z) + abs(dpy.z));
           if (field) { const vec2 size = vec2(${PLAN.w}.0, ${PLAN.d}.0); vec2 at = (q - vec2(${PLAN.x}.0, ${PLAN.z}.0)) / size; if (min(at.x, at.y) > 0.0 && max(at.x, at.y) < 1.0) plan = textureGrad(uField, at, dpx.xz / size, dpy.xz / size).rgb; }   // field.js: concrete, tarmac, dirt
           float S = strip ? 2.0 : 3.0;                                                                                                     // one read for all of it: every further call of gnd() is copied into the shader whole, and a slow chip pays for its length everywhere
-          photo = gnd(vWp.xz * S, dpx.xz * S, dpy.xz * S, plan.r > 0.5 ? 8.0 : plan.g > 0.5 ? 9.0 : strip || (town && min(gs.x, gs.y) < 4.2) ? 5.0 : way ? 9.0 : 0.0, kN, kF); }
+          photo = gnd(vWp.xz * S, dpx.xz * S, dpy.xz * S, plan.r > 0.5 ? 8.0 : plan.g > 0.5 ? 9.0 : strip || (town && road < 4.1) ? 5.0 : town && (road < 6.35 || kind < 0.5 || kind == 2.0) ? 8.0 : way || walk < 0.0 ? 9.0 : 0.0, kN, kF); }
+        if (garden) { float g = 1.0 - smoothstep(22.0, 42.0, ln.x + (nMid - 0.5) * 30.0); trees *= 1.0 - g; col = mix(col, mown(col, photo), g * 0.85); }
         if (town) {
-          vec2 bl = floor(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0)), mid = tq - (bl + 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0); float road = min(gs.x, gs.y), grain = 0.75 + 0.5 * nFine, kind = bl.x == 4.0 && bl.y == 9.0 ? 4.0 : (bl.x == 6.0 && bl.y == 10.0) || (bl.x == 8.0 && bl.y == 4.0) || (bl.x == 3.0 && bl.y == 15.0) ? 3.0 : bl.x < 2.0 ? 2.0 : dot((bl - vec2(5.0, 9.5)) / vec2(3.4, 4.6), (bl - vec2(5.0, 9.5)) / vec2(3.4, 4.6)) < 1.0 ? 0.0 : 1.0;   // the same list as district() in terrain.js
+          float grain = 0.75 + 0.5 * nFine;
           float fine = 1.0 - smoothstep(0.15, 0.6, px), slab = 1.0 - 0.3 * fine * (1.0 - smoothstep(0.03, 0.03 + px, min(abs(fract(vWp.x / 0.9 + 0.5) - 0.5), abs(fract(vWp.z / 0.9 + 0.5) - 0.5)) * 0.9));
-          vec3 lawn = mown(col, photo), stone = vec3(0.26, 0.25, 0.235) * grain * slab, yard = kind < 0.5 ? stone * 0.85 : kind == 2.0 ? vec3(0.2, 0.195, 0.185) * grain : lawn;
+          vec3 lawn = mown(col, photo), stone = vec3(0.26, 0.25, 0.235) * grain * slab * (road > 4.1 && (road < 6.35 || kind < 0.5) ? photo : vec3(1.0)), yard = kind < 0.5 ? stone * 0.85 : kind == 2.0 ? vec3(0.2, 0.195, 0.185) * grain * photo : lawn;
           if (kind == 1.0 && abs(mid.x) > 14.0) { float lot = fract(mid.y / 14.6) - 0.5, hedge = 1.0 - smoothstep(0.02, 0.05, abs(abs(lot) - 0.5)); yard = mix(mix(yard, stone, 1.0 - smoothstep(0.05, 0.06, abs(lot + 0.02))), vec3(0.03, 0.05, 0.018) * grain, hedge * 0.8); }   // paths to the doors, hedges between the plots
-          if (kind > 2.5) yard = mix(yard, vec3(0.34, 0.29, 0.21) * grain, 1.0 - smoothstep(1.2, 1.6, min(abs(length(mid) - 14.0), min(abs(mid.x - mid.y), abs(mid.x + mid.y)) * 0.707)));                                                                             // gravel walks
+          if (kind > 2.5) { float e = max(px, 0.02), far_ = smoothstep(0.1, 0.45, px);                                                      // a park: gravel walks trodden pale down the middle, a stone edging, worn grass beside it
+            yard = mix(yard, vec3(0.13, 0.105, 0.065) * grain * photo, 0.55 * (1.0 - smoothstep(0.1, 0.9, walk + (nMid - 0.4) * 1.1)));
+            yard = mix(yard, mix(vec3(0.2, 0.165, 0.12), vec3(0.33, 0.285, 0.215), smoothstep(0.0, -0.8, walk + (nFine - 0.5) * 0.7)) * max(photo, vec3(0.74)) * (0.8 + 0.4 * nMid), 1.0 - smoothstep(-0.02, e, walk));
+            yard = mix(yard, vec3(0.27, 0.26, 0.24) * grain, smoothstep(-0.02, e, walk) * (1.0 - smoothstep(0.14, 0.14 + e, walk)) * (1.0 - far_)); }
+          if (st.z < 0.5) yard = col;
           vec3 tarmac = vec3(0.088, 0.087, 0.086) * grain * photo; float along = gs.x < gs.y ? vWp.z : vWp.x, cross_ = max(gs.x, gs.y), line = 0.0;
           line = (1.0 - smoothstep(0.07, 0.07 + px, road)) * step(fract(along / 6.0), 0.5) * step(9.0, cross_); line = max(line, step(5.2, cross_) * step(cross_, 8.0) * step(road, 3.6) * step(fract(road / 1.1 + 0.25), 0.5));   // the middle of the road, and crossings at every corner
           tarmac = mix(tarmac, vec3(0.5), line * 0.75 * (1.0 - smoothstep(0.4, 1.6, px)));
-          paved = 1.0 - smoothstep(4.0, 4.0 + max(px, 0.05), road); col = mix(mix(yard, stone, 1.0 - smoothstep(6.3, 6.4 + px, road)), tarmac, paved); col = mix(col, vec3(0.4), (1.0 - smoothstep(0.1, 0.12 + px, abs(road - 4.1))) * 0.6 * fine); col = mix(col, vec3(0.8, 0.83, 0.88), uClimate.x * 0.45 * (1.0 - paved) * nFine); trees = 0.0; }
-        if (way) { paved = 1.0; col = mix(vec3(0.105, 0.104, 0.102) * photo * (0.8 + 0.4 * nMid), vec3(0.42), (1.0 - smoothstep(0.07, 0.07 + px, abs(tq.y))) * step(fract(q.x / 6.0), 0.5) * 0.7 * (1.0 - smoothstep(0.4, 1.6, px))); }
+          paved = 1.0 - smoothstep(4.0, 4.0 + max(px, 0.05), road); col = mix(mix(yard, stone, 1.0 - smoothstep(6.3, 6.4 + px, road)), tarmac, paved); col = mix(col, vec3(0.4), (1.0 - smoothstep(0.1, 0.12 + px, abs(road - 4.1))) * 0.6 * fine); trees = 0.0; }
+        if (way) { paved = 1.0; col = mix(vec3(0.105, 0.104, 0.102) * photo * (0.8 + 0.4 * nMid), vec3(0.42), (1.0 - smoothstep(0.07, 0.07 + px, ln.x)) * step(fract(ln.y / 6.0), 0.5) * 0.7 * (1.0 - smoothstep(0.4, 1.6, px))); }
         // Airfields: asphalt runway with painted markings, concrete apron with joints.
         {
           if (strip) {
@@ -170,28 +178,40 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
             if (paved > 0.5) rough = 0.85;
           }
         }
-        if (uFlakes > 0.0 && paved > 0.0) { float drift = smoothstep(0.42, 0.75, sNoise(vWp.xz * vec2(0.05, 0.012) + nMid) * 0.65 + dB.x * 0.35); col = mix(col, vec3(0.8, 0.83, 0.88), paved * uFlakes * (0.12 + 0.75 * drift)); }   // snow blown across the tarmac in long drifts
+        float cold = max(uClimate.x, uFlakes), film = 0.0;                                                                              // snow on what people keep clear: pushed to the sides, blown back over in tongues, worn away where wheels run
+        if (cold > 0.0 && (paved > 0.0 || town)) { float run = 0.0, heap = 0.0, step_ = 0.0, foot = town ? 1.0 - smoothstep(-0.6, 0.1, walk + (nFine + dB.x - 1.0) * 0.6) : 0.0, r_ = (nFine - 0.5) + (dB.x - 0.5);
+          if (strip) { run = 1.0 - 0.6 * smoothstep(10.0, 26.0, abs(q.x)); heap = smoothstep(27.6, 29.0, abs(q.x) + r_ * 2.4); }
+          else if (town || way) { float road = town ? min(gs.x, gs.y) : ln.x; run = 1.0 - smoothstep(0.25, 0.6, abs(abs(road - 1.95) - 0.8) + r_ * 0.25); run = mix(run, 0.45, smoothstep(0.5, 1.5, px)); heap = smoothstep(3.1, 3.7, road + r_ * 0.9);
+            if (town && road > 4.1) { float tread = 1.0 - smoothstep(6.0, 6.5, road); run = tread * 0.35; heap = 0.0;   // pavements and the walks of a park: trodden, with the prints of whoever came last
+              if (tread > 0.0 && px < 0.05) { float al = gs.x < gs.y ? vWp.z : vWp.x, ac = road - 5.2; for (int i = 0; i < 3; i++) { float s_ = al / 0.72 + float(i) * 0.37, n_ = floor(s_); vec2 d_ = vec2(ac - (float(i) - 1.0) * 0.52 - (patchy(vec2(al * 0.2, float(i) * 9.0)) - 0.5) * 0.7 - (mod(n_, 2.0) - 0.5) * 0.24, (fract(s_) - 0.5) * 0.72); step_ = max(step_, 1.0 - smoothstep(0.75, 1.1, length(d_ / vec2(0.06, 0.15)))); } } } }
+          else { vec3 wide = textureLod(uField, (q - vec2(${PLAN.x}.0, ${PLAN.z}.0)) / vec2(${PLAN.w}.0, ${PLAN.d}.0), 2.5).rgb; run = min(plan.b * 3.5, 1.0); heap = smoothstep(0.9, 0.62, wide.r + wide.g + r_ * 0.3); }
+          film = max(blown(vWp.xz, (town && paved < 0.5 ? 1.0 : 0.62) - 0.45 * run - 0.62 * foot + 0.3 * uFlakes, px), heap) * cold * (town ? 1.0 : smoothstep(0.05, 0.5, paved));
+          col = mix(col, mix(vec3(0.8, 0.83, 0.88), vec3(0.4, 0.39, 0.38), min(run * (1.0 - run) * 2.4 * step(0.5, paved) + step_ * 0.55 + foot * 0.3, 1.0)) * (0.92 + 0.16 * nFine), film * 0.94); rough = mix(rough, 0.75, film); }
         if (uWet > 0.0) { col *= 1.0 - uWet * mix(0.22, 0.5, paved) * (1.0 - snow); rough = mix(rough, mix(0.6, mix(0.34, 0.05, puddle(vWp.xz)), paved), uWet * (1.0 - snow)); }                            // wet ground is darker, and wet tarmac shines
         diffuseColor.rgb = col * (0.42 + 0.58 * cloudShadow(vWp)) * (0.4 + 0.6 * skyVis);                                         // cloud shadows drift over the land`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(rough, 0.25, wet * 0.8);`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+ float dull = (1.0 - paved) * (1.0 - snow) * (1.0 - uWet) * (1.0 - wet); material.specularColor *= 1.0 - 0.7 * dull; material.specularF90 = mix(1.0, 0.1, dull);`)   // grass and soil trap light between them: without this a field looked at against a low sun shone like water
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = clamp(1.0 - dCam / 9000.0, 0.0, 1.0);
-        vec2 bump = dA.yz * (0.25 * cliff + 0.12 + 0.3 * trees) * (1.0 - smoothstep(2500.0, 11000.0, dCam)) + dB.yz * 0.4 * near * nearK * (cliff + trees + 0.2);
-        normal = normalize(mat3(viewMatrix) * normalize(nGeo - vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.7) * (1.0 - 0.94 * paved * uWet)));`);
+        vec2 bump = dA.yz * ((0.12 + 0.3 * trees) * (1.0 - smoothstep(300.0, 2600.0, dCam)) + 0.2 * cliff * (1.0 - smoothstep(2500.0, 11000.0, dCam))) + dB.yz * 0.4 * near * nearK * (cliff + trees + 0.2);
+        if (snow + film > 0.0 && uClimate.x + uFlakes > 0.0 && kN > 0.0) { vec2 wd = vec2(0.94, 0.34); vec3 rp = sNoiseD(vec2(dot(vWp.xz, wd) * 1.1, dot(vWp.xz, vec2(-wd.y, wd.x)) * 0.35)), lp = sNoiseD(vWp.xz * 0.31 + 5.0);                 // ripples across the wind, and soft hummocks
+          bump = mix(bump, (vec2(wd.x * rp.y - wd.y * rp.z * 0.3, wd.y * rp.y + wd.x * rp.z * 0.3) * 0.16 * kC + lp.yz * 0.13) * kN * max(1.0 - paved * 0.6, 0.0) + bump * 0.3, max(snow * (1.0 - paved), film)); }
+        normal = normalize(mat3(viewMatrix) * normalize(nGeo - vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.35) * (1.0 - 0.94 * paved * uWet)));`);
   }, grid ? 'terrain' : 'terrain-formula');
 }
 export function createTerrain(scene, renderer) {
   const exact = renderer?.extensions.has('EXT_color_buffer_float'), quad = exact && new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { ...AIR, uCell: { value: 1 }, uCentre: { value: null } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: HEIGHTS, depthTest: false, depthWrite: false }));
   const geo = [gridGeometry(), gridGeometry(N / 8 - 4)], levels = CELLS.map((cell, i) => {
     const centre = { value: new THREE.Vector2(1e9, 0) }, hole = new THREE.Vector4(0, 0, -1, 0), grid = exact ? new THREE.WebGLRenderTarget(N + 1, N + 1, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }) : null;
-    const mesh = new THREE.Mesh(geo[i ? 1 : 0], terrainMaterial(cell, centre, hole, grid)); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.renderOrder = 1 + i; scene.add(mesh);   // after everything that stands on it, nearest ring first: what is hidden is then never coloured in
+    const { g, core, aim } = geo[i ? 1 : 0], mat = terrainMaterial(cell, centre, hole, grid); for (const part of core ? [g, core] : [g]) { const mesh = new THREE.Mesh(part, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.renderOrder = 1 + i; if (part === g) mesh.onBeforeRender = (r, s, camera) => aim(camera); scene.add(mesh); }   // after everything that stands on it, nearest ring first: what is hidden is then never coloured in
     return { cell, centre, hole, grid };
   }); let relief = -1;
   return { near: exact ? levels[0] : null, update(p) {
     const all = relief !== AIR.uReliefOn.value; relief = AIR.uReliefOn.value;
     levels.forEach(l => { const snap = l.cell * 4, x = Math.round(p.x / snap) * snap, z = Math.round(p.z / snap) * snap, c = l.centre.value; if (!all && c.x === x && c.y === z) return; c.set(x, z);
       if (exact) { const was = renderer.getRenderTarget(), u = quad.material.uniforms; u.uCell.value = l.cell; u.uCentre.value = c; renderer.setRenderTarget(l.grid); quad.render(renderer); renderer.setRenderTarget(was); } });
-    levels.forEach((l, i) => { if (i) { const f = levels[i - 1]; l.hole.set(f.centre.value.x, f.centre.value.y, N / 2 * f.cell - f.cell * 0.15, 0); } });
+    levels.forEach((l, i) => { if (i) { const f = levels[i - 1]; l.hole.set(f.centre.value.x, f.centre.value.y, N / 2 * f.cell - f.cell * 2.5, 0); } });   // they overlap a little: with only their edges touching, a dotted line of daylight showed between the two
   } };
 }
 
@@ -207,8 +227,8 @@ export function createSea(scene, renderer) { let relief = -1;
   const R = 128, pos = [], idx = [], n = 2 * R + 1, warp = i => Math.sign(i) * Math.pow(Math.abs(i) / R, 2.7) * 150000;
   for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) pos.push(warp(i), 0, warp(j));
   for (let j = 0; j < 2 * R; j++) for (let i = 0; i < 2 * R; i++) { const a = j * n + i; idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
-  const coarse = new THREE.BufferGeometry(), few = []; coarse.setAttribute('position', geo.attributes.position); for (let j = 0; j < 2 * R; j += 2) for (let i = 0; i < 2 * R; i += 2) { const a = j * n + i; few.push(a, a + 2 * n, a + 2, a + 2, a + 2 * n, a + 2 * n + 2); } coarse.setIndex(few);   // every second line of the grid, for Performance mode
+  const few = []; for (let j = 0; j < 2 * R; j += 2) for (let i = 0; i < 2 * R; i += 2) { const a = j * n + i; few.push(a, a + 2 * n, a + 2, a + 2, a + 2 * n, a + 2 * n + 2); }   // every second line of the grid, for Performance mode
+  const at = new THREE.Float32BufferAttribute(pos, 3), near = a => Math.max(Math.abs(a % n - R), Math.abs(Math.floor(a / n) - R)) < 16, fine = pie(at, idx, 0.2, near), coarse = pie(at, few, 0.35, near); let now = fine;
   const mat = new THREE.ShaderMaterial({ uniforms: { ...AIR, uDots: DOTS, uDepth: DEPTH, uOrigin: { value: new THREE.Vector2() }, uShoal: { value: new THREE.Vector4(0.03, 0.2, 0.19, 30) }, uDeep: { value: new THREE.Color(0.006, 0.028, 0.045) }, uSand: { value: new THREE.Color(0.5, 0.45, 0.33) }, uIce: { value: 0 } },
     vertexShader: `uniform vec2 uOrigin; uniform float uTime; varying vec3 vWp;\n${WATER_COMMON}
       void main() {
@@ -221,17 +241,19 @@ export function createSea(scene, renderer) { let relief = -1;
         vec3 v = cameraPosition - vWp; float dist = length(v); v /= dist; float vDepth = -textureLod(uDepth, (vWp.xz - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
         vec2 g = vec2(0.0); float crest = 0.0;
         for (int i = 0; i < 6; i++) { float L = 6.2832 / length(WV[i].xy), amp = WV[i].w * (1.0 - smoothstep(L * 10.0, L * 45.0, dist)), ph = dot(WV[i].xy, vWp.xz) - WV[i].z * uTime + 2.5 * sNoise(vWp.xz * 0.011 + float(i)); g += WV[i].xy * cos(ph) * amp * 0.75; crest += sin(ph) * amp; } // each wave fades out before it gets smaller than a pixel, or the sea turns to moire
-        float f1 = 1.0 - smoothstep(50.0, 240.0, dist), f2 = 1.0 - smoothstep(250.0, 1300.0, dist), f3 = 1.0 - smoothstep(2000.0, 9000.0, dist), farK = smoothstep(300.0, 6000.0, dist);
+        float f1 = 1.0 - smoothstep(50.0, 240.0, dist), f2 = 1.0 - smoothstep(160.0, 800.0, dist), f3 = 1.0 - smoothstep(2000.0, 9000.0, dist), farK = smoothstep(300.0, 6000.0, dist);
         vec3 r1 = sNoiseD(vWp.xz * 0.9 + uTime * vec2(0.5, 0.3)), r2 = sNoiseD(vWp.xz * 0.21 - uTime * vec2(0.22, 0.4)), r3 = sNoiseD(vWp.xz * 0.035 + uTime * 0.05), r4 = sNoiseD(vWp.xz * 0.004 + uTime * 0.01), r5 = sNoiseD(vWp.xz * 0.09 + uTime * vec2(-0.1, 0.16));
         g += r1.yz * 0.09 * f1 + (r2.yz * 0.16 + r5.yz * 0.12) * f2 + r3.yz * 0.1 * f3 + r4.yz * 0.03;               // wind ripples and gusts
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
         float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
         vec3 r = reflect(-v, n); r.y = abs(r.y);
         vec3 skyc = mix(uHaze, uZenith, pow(r.y, 0.55));
-        float sd = max(dot(r, uSunDir), 0.0);
-        skyc += sunlit(vWp) * uSunCol * (pow(sd, mix(900.0, 70.0, farK)) * mix(40.0, 3.5, farK) + pow(sd, 90.0) * 0.9 * (1.0 - farK) + pow(sd, 12.0) * 0.14); // the sun's glitter path: sharp sparkles close by, a broad sheen far off
+        float sd = max(dot(r, uSunDir), 0.0), sl = sunlit(vWp) * farlit(vWp, vec3(0.0, 1.0, 0.0));   // a ship's, a bridge's shadow lies on the water too
+        float keen = 1.0 / (0.0011 + 0.0045 * (1.0 - f1) + 0.012 * (1.0 - f2) + 0.0025 * (1.0 - f3));   // ripples too small to see from here still scatter the sun: each kind that fades out widens the glint and dims it, or a few white pebbles are left lying on the water
+        float fq = exp2(floor(-log2(dist * 0.003))), wink = mix(1.0, 0.5 + 2.4 * smoothstep(0.52, 0.8, sNoise(vWp.xz * fq + uTime * vec2(0.8, 0.5) * fq)), smoothstep(60.0, 400.0, dist));   // and they catch it one by one
+        skyc += sl * uSunCol * (pow(sd, keen) * keen * 0.044 * wink + pow(sd, 90.0) * 0.9 * (1.0 - farK) + pow(sd, 12.0) * 0.14); // the sun's glitter path: sharp sparkles close by, a broad sheen far off
         float shallow = 1.0 - smoothstep(0.0, uShoal.w, vDepth);
-        float cs = cloudShadow(vWp), sl = sunlit(vWp); skyc *= 0.55 + 0.45 * cs;
+        float cs = cloudShadow(vWp); skyc *= 0.55 + 0.45 * cs;
         vec4 rc = uReflectM * vec4(vWp.x + n.x * 16.0, 0.0, vWp.z + n.z * 16.0, 1.0); vec4 rs = texture2D(uReflect, rc.xy / max(rc.w, 0.001)); skyc = mix(skyc, skyc * (1.0 - min(rs.a, 1.0)) + rs.rgb, uReflectOn * step(0.0, rc.w) * step(abs(uMirrorY), 0.5));   // land, ships and aircraft mirrored in the water, bent by the waves
         vec3 light = uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9;
         vec3 body = mix(uDeep, uShoal.rgb, shallow) * light;
@@ -251,15 +273,17 @@ export function createSea(scene, renderer) { let relief = -1;
         if (vDepth < 0.0) col = mix(col, uSand * (uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9) * 0.9, smoothstep(0.0, 1.5, -vDepth) * smoothstep(300.0, 700.0, dist));   // and what is really beach, though the coarse far mesh dips under the water there, is painted as beach
         gl_FragColor = vec4(applyAir(col, vWp), 1.0);
       }` });
-  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.name = 'sea'; mesh.renderOrder = 6; scene.add(mesh);
-  return { tone(c) { const u = mat.uniforms; u.uShoal.value.fromArray(c.shoal); u.uDeep.value.setRGB(...c.deep); u.uSand.value.setRGB(...(c.ice ? [0.72, 0.76, 0.82] : c.hot ? [0.8, 0.74, 0.6] : c.mix[1] ? [0.55, 0.4, 0.24] : [0.48, 0.43, 0.32])); u.uIce.value = c.ice || 0; }, update(p, lite) { mesh.geometry = lite ? coarse : geo; if (relief !== AIR.uReliefOn.value) { relief = AIR.uReliefOn.value; sound(renderer); } mat.uniforms.uOrigin.value.set(p.x, p.z); } };
+  const mesh = new THREE.Mesh(fine.g, mat), core = new THREE.Mesh(fine.core, mat); mesh.name = 'sea'; mesh.add(core); for (const m of [mesh, core]) { m.frustumCulled = false; m.renderOrder = 6; } mesh.onBeforeRender = (r, s, camera) => now.aim(camera); scene.add(mesh);
+  return { tone(c) { const u = mat.uniforms; u.uShoal.value.fromArray(c.shoal); u.uDeep.value.setRGB(...c.deep); u.uSand.value.setRGB(...(c.ice ? [0.72, 0.76, 0.82] : c.hot ? [0.8, 0.74, 0.6] : c.mix[1] ? [0.55, 0.4, 0.24] : [0.48, 0.43, 0.32])); u.uIce.value = c.ice || 0; }, update(p, lite) { now = lite ? coarse : fine; mesh.geometry = now.g; core.geometry = now.core; if (relief !== AIR.uReliefOn.value) { relief = AIR.uReliefOn.value; sound(renderer); } mat.uniforms.uOrigin.value.set(p.x, p.z); } };
 }
 
 // ---------------------------------------------------------------- built things
 // What the season leaves on level surfaces: snow in winter, dust in the desert (uCap: its colour, and how much of it).
-const CAP = `#include <normal_fragment_maps>
-  if (uCap.w > 0.0) { vec3 up_c = inverseTransformDirection(normal, viewMatrix); float lie = uCap.w * smoothstep(0.35, 0.75, up_c.y + 0.25 * (texture2D(uNoise, vFogWorld.xz / 700.0).r - 0.5)); diffuseColor.rgb = mix(diffuseColor.rgb, uCap.rgb, lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie; }`;
-const capped = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', CAP); };
+const CAP = need => `#include <normal_fragment_maps>
+  if (uCap.w > 0.0) { vec3 up_c = inverseTransformDirection(normal, viewMatrix); float lie = lain(vFogWorld, up_c, ${need}, 0.0); diffuseColor.rgb = mix(diffuseColor.rgb, uCap.rgb, lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie;
+    float deep_ = 0.05 * (1.0 - smoothstep(25.0, 60.0, vViewPosition.z)); if (uCap.b > 0.5 && deep_ > 0.0) { vec3 px_c = dFdx(-vViewPosition), py_c = dFdy(-vViewPosition), a_c = cross(py_c, normal), b_c = cross(normal, px_c); float d_c = dot(px_c, a_c); normal = normalize(abs(d_c) * normal - sign(d_c) * deep_ * (dFdx(lie) * a_c + dFdy(lie) * b_c)); } }`;   // snow is a hand deep: its edge catches the light and throws shade
+/** need: how level a surface must be to hold what falls (above 0.9 only patches stay, as on an aircraft that is swept now and then). */
+export const capped = (sh, need) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', CAP(typeof need === 'number' ? need : '0.74')); };
 const M = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, ...o }), color === 0x202326 || o.emissive ? null : capped, 'capped');   // not the carrier's deck: its crew sweeps it
 /** Holes in what is not in stock.glb (the bridge, the lighthouse and its cottage): where, and how wide (below 0: a tower cut through, so all that stood above is gone too). A new one takes the place of the oldest. */
 export const HITS = { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }; let nth = 0;
@@ -306,15 +330,15 @@ export const CLIMATES = {
   winter: { mix: [1, 0, 0, 0], shoal: [0.03, 0.11, 0.14, 20], deep: [0.006, 0.016, 0.026], ice: 1 }, spring: { mix: [0, 0, 0, 1], shoal: [0.03, 0.24, 0.2, 30], deep: [0.006, 0.034, 0.05] },
   desert: { mix: [0, 1, 0, 0], shoal: [0.05, 0.34, 0.3, 45], deep: [0.005, 0.045, 0.07], town: [1.05, 0.8, 0.55] }, tropic: { mix: [0, 0, 0, 0], hot: 1, shoal: [0.07, 0.52, 0.46, 75], deep: [0.003, 0.055, 0.09], town: [1.15, 1.12, 1.05] } };
 export function createWorld(scene, renderer) {
-  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), crowd = createCrowd(), hit = createTargets(stock), skerry = createSkerry(holes), bridge = buildBridge();
+  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), crowd = createCrowd(), hit = createTargets(stock), skerry = createSkerry(holes), bridge = buildBridge(), shade = createShade(renderer, stock, trees, [bridge]);
   const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge, stock.root, crowd.root, skerry.root);
   let land, traffic = null, ground = [], was = 0, folkT = 0, farewell = null, chill = 0;
   const grass = terrain.near && createGrass(scene, terrain.near, N / 2, { uDots: DOTS, uClimate: CLIMATE, uTropic: TROPIC });
   /** The mission's ground targets and ships. */
   const targets = list => { ground = list; if (traffic) hit.set(list); };
-  return { get chill() { return chill; }, stock, crowd, trees, bridge, skerry, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on),
+  return { get chill() { return chill; }, stock, crowd, trees, bridge, skerry, shade, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on),
     /** Everyone outdoors, moved on by dt (0 while the game is paused). me: the player's aircraft; the launch crew waits on it when it stands on the catapult. */
-    people(cam, dt, aircraft, me, flying, lite, quality) { folkT += dt; carrier.launch(me, folkT, flying); farewell?.(me); crowd.tick(cam, folkT, dt, aircraft, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality]); }, update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); was = clock; grass?.update(agl, lite ? -1 : quality); skerry.update(camera, clock, AIR.uLamps.value); if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } },
+    people(cam, dt, aircraft, me, flying, lite, quality) { folkT += dt; carrier.launch(me, folkT, flying); farewell?.(me); crowd.tick(cam, folkT, dt, aircraft, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality]); }, update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); const dt = clock - was; was = clock; grass?.update(agl, lite ? -1 : quality); skerry.update(camera, clock, AIR.uLamps.value); if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } shade.update(camPos, dt);   /* after the stock has put its ships and targets where they are this frame */ },
     /** Once the stock has loaded: the town, the airbases and their vehicles are put up. */
     furnish() { traffic = buildTown(stock, crowd); buildStation(stock, HOME, 'home', crowd); buildStation(stock, ENEMY_BASE, 'enemy', crowd); farewell = seeOff(crowd); carrier.furnish(stock, crowd); stock.weld(); targets(ground); trees.grow(land, true); }, forest: () => trees.ready(),
     climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; chill = c.mix[0] || c.mix[2] || c.mix[3] * 0.6; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };

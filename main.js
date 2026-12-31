@@ -2,8 +2,8 @@
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
 import { createStage, loadRelief, air } from './gfx.js';
-import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed } from './world.js';
-import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
+import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed, capped } from './world.js';
+import { buildAircraft, buildParked, holdfast, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
 import { portrait, loadPilot, look, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
 import { createSolid } from './solid.js';
@@ -73,11 +73,13 @@ function face(shot = 'bust', turn = shot === 'full' ? -0.5 : -0.3) { if (!pilotO
 loadPilot().then(ok => { pilotOK = ok; if (ok && mode === 'menu') { record(); if (ui.tab === 'hangar') drawMenu(); } });
 const LINES = [[HOME, HOME.elev, [...STANDS.filter(z => z !== 95).map(z => [200, z, 4.71]), ...[380, 464, 548].map(z => [178, z, 4.71])]], [CARRIER, CARRIER.deck, SPOTS]];   // the flight line at home, and aircraft on the carrier's deck: [east, south, heading] of each; the place at 95 is the player's own
 function addCraft(ac) { detail.lite = stage.lite; const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player, ac === player ? tag() : ac.remote && ac.name ? { name: ac.name } : null); objects.add(group); crafts.push({ ac, group }); }
-const own = new Map(), ownMat = m => { let c = own.get(m); if (!c) { c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; own.set(m, c); } return c; };   // a material shared by single and instanced meshes is looked up again at every switch
+const own = new Map(), ownMat = m => { let c = own.get(m); if (!c) { c = m.clone(); c.onBeforeCompile = sh => { m.onBeforeCompile(sh); capped(sh, 0.97); }; c.customProgramCacheKey = () => 'stood' + m.customProgramCacheKey(); own.set(m, c); } return c; };   // a material shared by single and instanced meshes is looked up again at every switch
 const lined = [];   // every parked aircraft, for the collisions
 function flightLine() { objects.remove(...parked); parked.length = lined.length = 0; const size = new THREE.Vector3(1, 1, 1); for (const [O, y, line] of LINES) (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin']).forEach((key, n) => {
-  const at = line.filter((_, i) => i % 2 === n).map(([x, z, h]) => { const ac = new Aircraft(SPECS[key], 0).park(O.x + x, y, O.z + z, h); return Object.assign(ac, { at: new THREE.Matrix4().compose(ac.pos, ac.quat, size) }); }); lined.push(...at);
-  for (const far of [false, true]) for (const o of buildParked(key, at[0], far).children.slice()) if (o.isMesh) { const many = new THREE.InstancedMesh(o.geometry, ownMat(o.material), at.length); at.forEach((ac, i) => many.setMatrixAt(i, ac.at)); many.computeBoundingSphere(); many.castShadow = !far; many.receiveShadow = true; many.userData = { at, far, set: -1 }; objects.add(many); parked.push(many); } }); }
+  const at = line.filter((_, i) => i % 2 === n).map(([x, z, h]) => { const ac = new Aircraft(SPECS[key], 0).park(O.x + x, y, O.z + z, h); return Object.assign(ac, { ship: O === CARRIER, at: new THREE.Matrix4().compose(ac.pos, ac.quat, size) }); }); lined.push(...at);
+  const row = (o, at, far) => { const many = new THREE.InstancedMesh(o.geometry, ownMat(o.material), at.length); at.forEach((ac, i) => many.setMatrixAt(i, ac.at)); many.computeBoundingSphere(); many.castShadow = !far; many.receiveShadow = true; many.userData = { at, far, set: -1 }; objects.add(many); parked.push(many); };
+  for (const far of [false, true]) for (const o of buildParked(key, at[0], far).children.slice()) if (o.isMesh) row(o, at, far);
+  for (const ship of [false, true]) { const some = at.filter(ac => ac.ship === ship); if (some.length) row(holdfast(key, ship, at[0].spec.stop / 2.1 * (at[0].wow || 0)), some, false); } }); }
 function lineUp() { const c = camera.position; for (const m of parked) { const { at, far } = m.userData; let n = 0, set = 0; for (let i = 0; i < at.length; i++) { const d = at[i].dead ? 1e9 : at[i].pos.distanceToSquared(c); if (far ? d > 14400 && d < 5e7 : d <= 14400) set |= 1 << i; } if (set === m.userData.set) continue; m.userData.set = set; for (let i = 0; i < at.length; i++) if (set >> i & 1) m.setMatrixAt(n++, at[i].at); m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; } }   // each parked aircraft in the weight its distance asks for
 function populate() {
   objects.clear(); crafts.length = 0; gateMeshes.length = 0; fx.clear(); hud.clear();
@@ -375,7 +377,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 31, NEWS = ['The story is acted: every line at home, on the walk-round and in the opening is spoken again by new voices, with feeling', 'New faces: skin, hair, eyes and hands are rebuilt, and what people feel shows in their faces, also when they only listen', 'After Rook goes down you cannot close your hand on the throttle: a new part of the story, and a rival who has to change her mind', 'Wing Commander Hale walks you round your first aircraft in uniform, points at what he means and looks you in the eye', 'Your squadron talks to you all the way through each chapter, and the last words are said before the results', 'Piano and cello under the scenes at home and the opening'];
+const RELEASE = 32, NEWS = ['The story is acted: every line at home, on the walk-round and in the opening is spoken again by new voices, with feeling', 'New faces: skin, hair, eyes and hands are rebuilt, and what people feel shows in their faces, also when they only listen', 'After Rook goes down you cannot close your hand on the throttle: a new part of the story, and a rival who has to change her mind', 'Wing Commander Hale walks you round your first aircraft in uniform, points at what he means and looks you in the eye', 'Your squadron talks to you all the way through each chapter, and the last words are said before the results', 'Piano and cello under the scenes at home and the opening'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });

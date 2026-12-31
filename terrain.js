@@ -18,6 +18,20 @@ export const FLATS = [ // cx, cz, halfX, halfZ, elevation, margin: ground levell
 export const HOME = { x: 0, z: -3200, elev: 18, halfLen: 1250 };            // runway along z, centred here
 export const TOWN = { x: HOME.x + 1232, z: HOME.z + 476, nx: 11, nz: 20, px: 62, pz: 72 }; // the harbour town beside the home base: a grid of streets, 8 m wide, one block to a square
 export const LAMP = 4.6;   // the street lamps hang this far east of the middle of the road
+// The town's outline: in each row of blocks, north to south, the first with houses on it and the one after the last. Round it lie fields and woods; lanes with cottages lead out into them
+// (metres from the town's corner, from x, z to x, z; the first is the road to the airfield's gate).
+const FIRST = [2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3], PAST = [6, 8, 9, 10, 11, 11, 11, 10, 11, 11, 11, 11, 10, 11, 10, 10, 9, 9, 7, 6];
+export const LANES = [[-592, 0, 124, 0], [248, -330, 248, 0], [-330, 864, 0, 864], [248, 1440, 248, 1760], [682, 288, 960, 288]];
+export const built = (c, r) => c >= FIRST[r] && c < PAST[r];
+export const lampAt = (c, r) => [(r - 1) >> 1, r >> 1].some(q => built(c - 1, q) || built(c, q));   // lamps stand at every corner and half way between, where there is a street
+export const lane = (x, z) => Math.min(...LANES.map(([a, b, c, d]) => Math.hypot(x - TOWN.x - Math.min(c, Math.max(a, x - TOWN.x)), z - TOWN.z - Math.min(d, Math.max(b, z - TOWN.z)))));   // metres to the middle of the nearest
+// The same for the shaders, in metres from the town's corner. streets(): how far to the middle of the street running north, and of the one running east (99: none there), and 1 on a block with houses.
+export const TOWN_GLSL = `const int FIRST[${TOWN.nz}] = int[](${FIRST}), PAST[${TOWN.nz}] = int[](${PAST}); const vec4 LANES[${LANES.length}] = vec4[](${LANES.map(l => `vec4(${l.map(v => v + '.0')})`)});
+bool built(vec2 b) { int c = int(b.x), r = clamp(int(b.y), 0, ${TOWN.nz - 1}); return b.x > -0.5 && b.y > -0.5 && b.y < ${TOWN.nz}.0 && c >= FIRST[r] && c < PAST[r]; }
+vec3 streets(vec2 t) { const vec2 P = vec2(${TOWN.px}.0, ${TOWN.pz}.0); vec2 b = floor(t / P), m = t - (b + 0.5) * P, s = sign(m), g = 0.5 * P - abs(m); bool own = built(b), x = own || built(b + vec2(s.x, 0.0)), z = own || built(b + vec2(0.0, s.y));
+  return vec3(x ? g.x : 99.0, z ? g.y : !x && built(b + s) ? max(g.x, g.y) : 99.0, own ? 1.0 : 0.0); }
+vec2 lane(vec2 t) { vec2 o = vec2(1e3, 0.0); for (int i = 0; i < ${LANES.length}; i++) { vec4 L = LANES[i]; float d = length(t - clamp(t, L.xy, L.zw)) + (i > 0 ? 1.2 : 0.0); if (d < o.x) o = vec2(d, L.x == L.z ? t.y : t.x); } return o; }   // metres to the middle (the lanes are narrower than the road, so theirs start at 1.2), and how far along
+`;
 // What each block is: 0 the middle of town, 1 houses and gardens, 2 workshops (the airfield side), 3 a park, 4 the church and its green. The terrain paints the ground of a block by the same list.
 export function district(c, r) { if (c === 4 && r === 9) return 4; if ((c === 6 && r === 10) || (c === 8 && r === 4) || (c === 3 && r === 15)) return 3; if (c < 2) return 2; return ((c - 5) / 3.4) ** 2 + ((r - 9.5) / 4.6) ** 2 < 1 ? 0 : 1; }
 export const ENEMY_BASE = { x: 4000, z: -33500, elev: 22, halfLen: 1100 };

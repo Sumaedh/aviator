@@ -1,8 +1,8 @@
 // Grass round the camera: two carpets of tufts, each a few crossed cards of drawn blades, that stay put on the land while the carpet slides along under the camera. The graphics card places every one itself:
 // on the same triangles the ground is drawn with, none on tarmac, sand, rock or in the town, short on the airfield, and leaning with gusts that run across the field.
 import * as THREE from 'three';
-import { air } from './gfx.js';
-import { HOME, ENEMY_BASE, TOWN, DOTS_GLSL } from './terrain.js';
+import { air, ahead, sector, SECTORS } from './gfx.js';
+import { HOME, ENEMY_BASE, TOWN, TOWN_GLSL, DOTS_GLSL } from './terrain.js';
 import { SITE } from './skerry.js';
 import { FIELD, PLAN } from './field.js';
 
@@ -14,18 +14,22 @@ export function createGrass(scene, level, half, shared) {
   const P = [], B = [], I = [], r = i => { const v = Math.sin(i * 91.7 + 1.3) * 43758.5453; return v - Math.floor(v); };
   for (let i = 0; i < CARDS; i++) { const b = [r(i) - 0.5, r(i + 31) - 0.5, i * 2.4, 0.75 + 0.5 * r(i + 83)], o = i * 6; for (const y of [0, 0.5, 1]) for (const x of [-1, 1]) { P.push(x, y, 0); B.push(...b); } I.push(o, o + 1, o + 2, o + 2, o + 1, o + 3, o + 2, o + 3, o + 4, o + 4, o + 3, o + 5); }
   loadLeaf();
-  const meshes = RINGS.map((step, k) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(B, 4)); g.setIndex(I); g.instanceCount = N * N;
-    const m = new THREE.Mesh(g, air(new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide }), sh => { Object.assign(sh.uniforms, shared, { uLeaf: LEAF, uGrid: { value: level.grid.texture }, uCentre: level.centre, uField: FIELD });
-      sh.vertexShader = `attribute vec4 aB; uniform highp sampler2D uGrid; uniform sampler2D uField; uniform vec2 uCentre; uniform vec4 uClimate; uniform float uTropic, uTime; varying vec3 vBlade; varying vec4 vTip; flat varying float vMown;\n${DOTS_GLSL}\n` + sh.vertexShader
+  // The tufts of a carpet in order of bearing, twice round, after those close by, which are always drawn (see ahead() in gfx.js).
+  const close = [], by = Array.from({ length: SECTORS }, () => []), starts = [0]; for (let b = -N / 2; b < N / 2; b++) for (let a = -N / 2; a < N / 2; a++) { const d = Math.hypot(a, b); if (d < N / 2 + 2) (d < 12 ? close : by[sector(a, b)]).push([a, b]); }
+  for (let k = 0; k < SECTORS * 2; k++) starts.push(starts[k] + by[k % SECTORS].length);
+  const high = Math.ceil((close.length + starts[SECTORS * 2]) / 128), order = new THREE.DataTexture(new Float32Array(128 * high * 2), 128, high, THREE.RGFormat, THREE.FloatType); [...close, ...by.flat(), ...by.flat()].forEach((t, i) => order.image.data.set(t, i * 2)); order.needsUpdate = true;
+  const meshes = RINGS.map((step, k) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(B, 4)); g.setIndex(I); const from = { value: 0 };
+    const m = new THREE.Mesh(g, air(new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide }), sh => { Object.assign(sh.uniforms, shared, { uFrom: from, uOrder: { value: order }, uLeaf: LEAF, uGrid: { value: level.grid.texture }, uCentre: level.centre, uField: FIELD });
+      sh.vertexShader = `attribute vec4 aB; uniform highp sampler2D uGrid, uOrder; uniform int uFrom; uniform sampler2D uField; uniform vec2 uCentre; uniform vec4 uClimate; uniform float uTropic, uTime; varying vec3 vBlade; varying vec4 vTip; flat varying float vMown;\n${DOTS_GLSL}\n${TOWN_GLSL}\n` + sh.vertexShader
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
         .replace('#include <begin_vertex>', `
-        const float S = ${step.toFixed(2)}, R = ${(step * N / 2).toFixed(1)}; vec2 id = vec2(float(gl_InstanceID % ${N}), float(gl_InstanceID / ${N})) - ${N / 2}.0 + floor(cameraPosition.xz / S), w = mod(id, 511.0);
+        const float S = ${step.toFixed(2)}, R = ${(step * N / 2).toFixed(1)}; int nth = gl_InstanceID < ${close.length} ? gl_InstanceID : gl_InstanceID + uFrom; vec2 id = texelFetch(uOrder, ivec2(nth & 127, nth >> 7), 0).xy + floor(cameraPosition.xz / S), w = mod(id, 511.0);
         vec3 own = fract(sin(vec3(dot(w, vec2(12.99, 78.23)), dot(w, vec2(39.35, 11.13)), dot(w, vec2(73.16, 52.24)))) * 43758.55); vec2 p = (id + own.xy + aB.xy * 0.9 * (1.0 - 0.93 * step(0.5, uClimate.x + uClimate.y))) * S;
         vec2 gp = clamp((p - uCentre) / ${level.cell}.0 + ${half}.0, vec2(0.0), vec2(${half * 2 - 1}.99)); ivec2 g0 = ivec2(gp); vec2 f = fract(gp); vec3 h10 = texelFetch(uGrid, g0 + ivec2(1, 0), 0).xyz, h01 = texelFetch(uGrid, g0 + ivec2(0, 1), 0).xyz;
         bool low = f.x + f.y < 1.0; vec3 hc = texelFetch(uGrid, g0 + (low ? ivec2(0) : ivec2(1)), 0).xyz; float y = low ? hc.x + (h10.x - hc.x) * f.x + (h01.x - hc.x) * f.y : hc.x + (h01.x - hc.x) * (1.0 - f.x) + (h10.x - hc.x) * (1.0 - f.y);   // the very triangle the ground is drawn with
         float d = distance(p, cameraPosition.xz), moist = sNoise(p / 430.0 + 31.7) * 0.6 + 0.2, patchy = sNoise(p / 7.0), tall = (0.3 + 0.45 * patchy) * mix(1.0, 1.5, uTropic) * (1.0 - 0.5 * uClimate.x);
         tall *= smoothstep(7.0, 14.0, y) * (1.0 - smoothstep(700.0, 1100.0, y)) * step(length(hc.yz), 7.0) * step(uClimate.y * 0.86 + uClimate.x * 0.88, own.z);
-        vec2 t = p - vec2(${TOWN.x}.0, ${TOWN.z}.0); if ((t.x > -5.0 && t.x < ${TOWN.nx * TOWN.px + 5}.0 && t.y > -5.0 && t.y < ${TOWN.nz * TOWN.pz + 5}.0) || (abs(t.y) < 4.6 && t.x < 0.0 && t.x > -800.0)) tall = 0.0;
+        vec2 t = p - vec2(${TOWN.x}.0, ${TOWN.z}.0); if (t.x > -640.0 && t.x < 1000.0 && t.y > -420.0 && t.y < 1840.0) { vec3 st = streets(t); float l = lane(t).x; if (st.z > 0.5 || min(st.x, st.y) < 6.5 || l < 4.6) tall = 0.0; else if (l < 27.0 + 8.0 * patchy) tall = min(tall, (0.14 + 0.07 * patchy) * step(uClimate.x, 0.5)); }   // the cottages' gardens are mown
         if (distance(p, vec2(${SITE.x}.0, ${SITE.z}.0)) < 45.0) tall = 0.0;
         for (int i = 0; i < 2; i++) { vec2 q = abs(p - (i == 0 ? vec2(${HOME.x}.0, ${HOME.z}.0) : vec2(${ENEMY_BASE.x}.0, ${ENEMY_BASE.z}.0))); float L = i == 0 ? ${HOME.halfLen}.0 : ${ENEMY_BASE.halfLen}.0; if (q.x > 645.0 || q.y > L + 160.0) continue; float e = p.x - (i == 0 ? ${HOME.x}.0 : ${ENEMY_BASE.x}.0);
           if (e > -255.0) tall = min(tall, (0.13 + 0.08 * patchy) * step(uClimate.x, 0.5));                                                                       // mown
@@ -42,7 +46,9 @@ export function createGrass(scene, level, half, shared) {
         vec4 leaf_ = texture2D(uLeaf, vTip.xy); float lod_ = log2(max(length(dFdx(vTip.xy) * vec2(2048.0, 768.0)), length(dFdy(vTip.xy) * vec2(2048.0, 768.0))) + 1.0); if (leaf_.a * (1.0 + lod_ * 0.3) < 0.42) discard;
         diffuseColor.rgb = vBlade * mix(vec3(0.75), pow(leaf_.rgb / leaf_.a, vec3(2.2)) / (vMown > 0.5 ? vec3(0.044, 0.056, 0.016) : vec3(0.064, 0.064, 0.030)), vMown > 0.5 ? 0.5 : 0.8);`)   // the picture's own light and shade, on the colour of this field
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);')   // both faces of a blade are lit as the field is
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularF90 = 0.35;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vBlade * uSunCol * vTip.z * 0.35 * pow(max(dot(normalize(vFogWorld - cameraPosition), uSunDir), 0.0), 5.0);'); }, 'grass' + k));   // light through the blades, looking toward the sun
+    m.onBeforeRender = (r, s, camera) => { const v = ahead(camera, 0.3); from.value = starts[v.from]; g.instanceCount = close.length + starts[v.from + v.n] - starts[v.from]; };
     m.frustumCulled = false; m.receiveShadow = true; m.visible = false; return m; });
   const g = new THREE.Group(); g.name = 'grass'; g.add(...meshes); scene.add(g);
   return { update(agl, quality) { const n = quality < 0 ? 0 : [2, 3, 4, CARDS][quality]; meshes.forEach((m, k) => { m.visible = n > 0 && agl < (k ? 70 : 28); m.geometry.setDrawRange(0, n * 12); }); } };

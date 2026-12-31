@@ -68,7 +68,7 @@ let paint = null;
 const paper = () => paint ??= air(new THREE.MeshStandardMaterial({ map: atlas(), transparent: true, depthWrite: false, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), sh => {
   sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
     diffuseColor.rgb = pow(diffuseColor.rgb / max(diffuseColor.a, 0.004), vec3(2.2)) * (0.42 + 0.58 * cloudShadow(vFogWorld)) * (1.0 - 0.35 * uWet);   // the picture's edges were averaged with nothing: divide that out again
-    diffuseColor.a *= 0.92 * (1.0 - 0.75 * uFlakes); if (diffuseColor.a < 0.004) discard;`); }, 'paint');
+    diffuseColor.a *= 0.92 * (1.0 - 0.75 * uFlakes) * (uCap.b > 0.5 ? 1.0 - uCap.w * blown(vFogWorld.xz, 0.45, max(length(dFdx(vFogWorld)), length(dFdy(vFogWorld)))) : 1.0); if (diffuseColor.a < 0.004) discard;`); }, 'paint');
 
 /** The painted and stained ground of one airbase, as one mesh. */
 export function markings(B) { if (!bits) draw(); const mat = paper(), P = [], U = [], I = [], r = seeded(77);
