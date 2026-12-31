@@ -106,6 +106,28 @@ def north(out):   # the opening: low strings that keep coming, and the tune far 
     c.tune([(8, 1, 'D4'), (9, 1, 'F4'), (10, 4, 'A4'), (14, 1, 'G4'), (15, 1, 'E4'), (16, 1, 'D4'), (17, 1, 'F4'), (18, 4, 'A#4'), (22, 1, 'A4'), (23, 1, 'G4'), (24, 1, 'E4'), (25, 1, 'G4'), (26, 4, 'C5'), (30, 1, 'D5'), (31, 1, 'E5'), (32, 1, 'A4'), (33, 1, 'D5'), (34, 4, 'F5'), (38, 1, 'E5'), (39, 1, 'D5'), (40, 2, 'A#4'), (42, 2, 'D5'), (44, 4, 'C#5'), (48, 7, 'D5')], 0.6)
     for part, v in (('D3 D3 D3 D3 D3 D3 E3 E3 F3 F3 D3 C#3 D3', 0.3), ('A2 A2 A2 A2 A#2 A#2 G2 G2 A2 A2 A#2 A2 A2', 0.3), ('D2 D2 D2 D2 D2 D2 C2 C2 D2 D2 G2 A2 D2', 0.36)): c.cello([(i * 4, 4 if i < 12 else 7, n) for i, n in enumerate(part.split()) if i > 1], v, who=3, dull=1300)
     c.save('north', out)
+def pub(out):   # Rook at the pub's upright: the same tune, but as a jig, with the left hand going back and forth. Two strings to a note, not quite in tune with each other
+    c = Cue(318, 49, 3, 6, 0.03)
+    A = 'F#4 2 A4 1 D5 2 A4 1|C#5 2 B4 1 A4 3|F#4 2 A4 1 E5 2 D5 1|D5 1 C#5 1 D5 1 B4 3|A4 2 D5 1 F#5 2 E5 1|G5 2 E5 1 B4 3|D5 2 B4 1 A4 2 B4 1|C#5 1 D5 1 E5 1 A4 3'
+    B = 'F#4 2 A4 1 D5 2 A4 1|E5 2 D5 1 C#5 3|D5 2 B4 1 G4 2 A4 1|B4 2 G4 1 A4 3|B4 2 D5 1 G5 2 B5 1|F#5 2 E5 1 D5 3|E5 2 D5 1 E5 1 D5 1 C#5 1|D5 3 D5 2 A4 1'
+    def line(text, bar, v, oct=0):
+        b = bar * 6
+        for m in text.split('|'):
+            n = m.split()
+            for p, d in zip(n[::2], n[1::2]):
+                acc = 1.12 if b % 3 == 0 else 0.9; c.key(b, float(d) * 0.92, p, v * acc, 0.009)
+                if oct: c.key(b, float(d) * 0.92, midi(p) + 12, v * 0.62 * acc, 0.012)
+                b += int(d)
+    D, Ac, Bm, G, Df, Em, Aa = ('D2', 'A2', 'A3 D4 F#4'), ('C#2', 'A2', 'A3 C#4 E4'), ('B1', 'F#2', 'B3 D4 F#4'), ('G1', 'D2', 'G3 B3 D4'), ('F#2', 'A2', 'A3 D4 F#4'), ('E2', 'B2', 'G3 B3 E4'), ('A1', 'E2', 'A3 C#4 G4')
+    left = [D, Ac, Bm, G, Df, Em, Aa, Aa, D, Aa, G, D, G, Bm, Aa, D]
+    for bar in range(48):
+        r, f, ch = left[bar % 16]; v = 0.4 + 0.06 * (bar >= 16) + 0.05 * (bar >= 32)
+        for beat, n in ((0, [r] + ([midi(r) + 12] if bar >= 16 else [])), (2, ch.split()), (3, [f]), (5, ch.split())):
+            for q in n: c.key(bar * 6 + beat, 1.0 if beat in (2, 5) else 1.6, q, v * (1 if beat in (0, 3) else 0.62), 0.01)
+    line(A, 0, 0.6); line(B, 8, 0.62); line(A, 16, 0.68, 1); line(B, 24, 0.7, 1); line(A, 32, 0.72); line(B, 40, 0.78, 1)
+    for q in 'D2 D3 A3 D4 F#4 D5'.split(): c.key(48 * 6, 5, q, 0.7)
+    x = c.piano; t = np.arange(len(x)); w = np.interp(t * 1.0042, t, x[:, 0]); c.piano = np.stack([x[:, 0] * 0.8 + w * 0.5, x[:, 1] * 0.7 + np.interp(t * 0.9968, t, x[:, 1]) * 0.55], 1); c.piano = c.piano - low(c.piano, 170) * 0.7   # a small wooden case has little bass
+    c.save('pub', out)
 if __name__ == '__main__':
     PIANO = {k: f for k, f in bank(sys.argv[1] + '/*.ogg').items() if k <= 96}; CELLO = bank(sys.argv[2] + '/*.mp3', ('As4',))
-    for n in sys.argv[4:] or ['lamp', 'count', 'down', 'lit', 'north']: globals()[n](sys.argv[3])
+    for n in sys.argv[4:] or ['lamp', 'count', 'down', 'lit', 'north', 'pub']: globals()[n](sys.argv[3])

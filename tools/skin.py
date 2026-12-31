@@ -27,4 +27,17 @@ busy = blur(np.abs(lum - blur(lum, N / 500)), N / 90) / (blur(lum, N / 90) + .03
 ears = np.hypot((abs(x - .5) - .25) / .05, (y - .34) / .06) < 1; hair = np.maximum(np.clip(1 - skin * 1.6, 0, 1) * np.clip((busy - .05) / .05, 0, 1), np.clip((busy - .035) / .025, 0, 1) * (lum > .3))
 hair = hair * ((y < .5) & ~face & ~ears | (x > .58) & (y > .72)) * (lum > .015) * ~(ball | mouth); hair = blur(hair * (blur(hair, N / 60) > .45), N / 400)
 b = a.copy(); white = ball & ~iris; b[white] *= np.array([.8, .77, .74]); b[mouth] = np.clip(b[mouth] ** .62 * 1.05, 0, .82)   # the picture was painted dark for want of light in there; the inside of the lips is part of it
+if 'age' in sys.argv[5:]:   # thirty years more: grey in the hair, and creases where a face folds, written for the left half (points on a picture 900 wide) and mirrored; each fades out at its ends
+    k, wide = np.zeros((N, N), np.float32), np.zeros((N, N), np.float32); q = N / 900
+    def crease(P, w, g):
+        P = np.array(P, float); u = np.linspace(0, 1, len(P)); c = np.polyfit(u, P, min(3, len(P) - 1))
+        for t in np.linspace(0, 1, 90):
+            px, py = np.array([np.polyval(c[:, i], t) for i in (0, 1)]) * q + rng.normal(0, .12, 2) * q; a0 = g * np.sin(np.pi * (.12 + .82 * t)) ** .7
+            for B, sg, am in ((k, w * q, a0), (wide, w * 4.5 * q, a0 * .8)): r = int(sg * 3) + 1; i, j = int(py), int(px); Y, X = np.mgrid[i - r:i + r + 1, j - r:j + r + 1]; B[i - r:i + r + 1, j - r:j + r + 1] = np.maximum(B[i - r:i + r + 1, j - r:j + r + 1], am * np.exp(-((X - px) ** 2 + (Y - py) ** 2) / (2 * sg * sg)))
+    for P, w, g in (([(370, 173), (398, 166), (430, 169), (456, 173)], .9, .3), ([(378, 187), (405, 181), (435, 184), (454, 187)], .9, .34), ([(361, 253), (347, 247), (333, 245)], .7, .4), ([(361, 258), (346, 259), (331, 263)], .8, .5), ([(363, 262), (351, 269), (339, 279)], .7, .4), ([(368, 270), (386, 279), (406, 277), (420, 267)], 1.5, .5), ([(420, 311), (409, 327), (401, 345), (398, 362)], 1.6, .62), ([(405, 376), (401, 387), (400, 399)], 1.2, .4), ([(441, 231), (443, 238), (443, 246)], .8, .3)):
+        crease(P, w, g); crease([(902 - u, v - 1) for u, v in P], w, g * .9)
+    for P, w, g in (([(330, 468), (400, 481), (500, 482), (572, 468)], 1.5, .35), ([(340, 519), (400, 530), (500, 531), (560, 519)], 1.4, .28)): crease(P, w, g)
+    bare = np.clip(skin * 1.6, 0, 1); g = b.mean(-1, keepdims=True); far = np.clip((np.hypot((x - .5) / .2, (y - .3) / .17) - 1) * 6, 0, 1); H = blur(np.clip(hair * 1.4 + ((y < .52) * far + (x > .5) * (y > .7)) * np.maximum(np.clip((.34 - lum) * 6, 0, 1), a[..., 2] > a[..., 0]), 0, 1) * (lum > .01), N / 700)[..., None] * ~(ball | mouth)[..., None]
+    b = b * (1 - H) + (.02 + .66 * (1 - np.exp(-g * 3.6))) * np.array([1, .965, .91]) * H; b *= 1 - (.22 * k + .16 * wide)[..., None] * bare[..., None] * np.array([.8, 1, 1.05])
+    h = -(k * 2.4 + wide * 5) * bare * q / 2; n = np.asarray(m.resize((N, N))).astype(np.float32) / 127.5 - 1; n[..., 0] -= (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * .5; n[..., 1] += (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * .5; n /= np.linalg.norm(n, axis=-1, keepdims=True); m = Image.fromarray((n * 127.5 + 127.5).astype('uint8'))
 Image.fromarray((np.clip(b, 0, 1) * 255).astype('uint8')).save(out + 'color.png'); m.save(out + 'normal.png'); Image.fromarray((np.stack([skin, rough, hair], -1) * 255).astype('uint8')).resize((1024, 1024), Image.LANCZOS).save(out + 'orm.png')

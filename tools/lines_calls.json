@@ -1,0 +1,93 @@
+[
+[
+"c_open",
+"ines",
+"Two of them, straight ahead. Nothing clever. Off you go.",
+"controller, before a wave",
+"calls"
+],
+[
+"c_swarm",
+"ines",
+"Lots of them this time, and none of them any good.",
+"controller, before a wave",
+"calls"
+],
+[
+"c_ambush",
+"ines",
+"Behind you. They’re already behind you!",
+"controller, before a wave",
+"calls"
+],
+[
+"c_bombers",
+"ines",
+"Bombers, with an escort. Get past the escort.",
+"controller, before a wave",
+"calls"
+],
+[
+"c_guns",
+"ines",
+"Guns only. Nobody has a missile, and that means you too.",
+"controller, before a wave",
+"calls"
+],
+[
+"c_glass",
+"ines",
+"Everybody breaks easily today. So do you.",
+"controller, before a wave",
+"calls"
+],
+[
+"c_low",
+"ines",
+"They can see everything up high. Stay down, or you’ll be shot at from the ground.",
+"controller, before a wave",
+"calls"
+],
+[
+"c_storm",
+"ines",
+"There’s bad air coming through. Hold on to something.",
+"controller, before a wave",
+"calls"
+],
+[
+"c_clock",
+"ines",
+"Be quick about this one. I’m counting.",
+"controller, before a wave",
+"calls"
+],
+[
+"c_ace",
+"ines",
+"Careful. The next one has a name.",
+"controller, before a wave",
+"calls"
+],
+[
+"c_free",
+"rook",
+"Free hunting. My favourite.",
+"a wingman, taking an order",
+"calls"
+],
+[
+"c_attack",
+"rook",
+"Your target. I’m on him.",
+"a wingman, taking an order",
+"calls"
+],
+[
+"c_cover",
+"rook",
+"Right beside you. Nobody gets near.",
+"a wingman, taking an order",
+"calls"
+]
+]

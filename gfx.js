@@ -296,7 +296,7 @@ export function createStage(canvas) {
       float band = exp(-pow(dot(d, normalize(vec3(0.62, 0.35, 0.7))) * 3.6, 2.0)), px = max(length(fwidth(q)), 0.001), r = max(0.13, px), star = step(0.982 - 0.02 * band, h.x) * smoothstep(r, 0.0, length(fract(q) - 0.5 - (h - 0.5) * 0.4)) * h.y * h.y * min(1.0, 0.02 / (px * px)) * smoothstep(0.0, 0.18, d.y);
       c += vec3(0.007, 0.0075, 0.0105) * band * smoothstep(0.0, 0.4, d.y) + mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.65), h.z) * star * 0.9;
       float disc = smoothstep(0.99990, 0.99993, m); vec2 s = vec2(dot(d, normalize(cross(vec3(0.0, 1.0, 0.0), vSunDirection))), d.y - vSunDirection.y) * 90.0; c += vec3(0.35, 0.42, 0.55) * (pow(max(m, 0.0), 900.0) * 0.16 + pow(max(m, 0.0), 40.0) * 0.02) + disc * vec3(1.0, 0.97, 0.9) * (1.15 - 0.45 * smoothstep(0.2, 0.7, sin(s.x * 5.0 + 1.0) * sin(s.y * 6.0 + s.x * 2.0) * 0.5 + 0.5));
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, c, uNight); }
+      c = mix(c, vec3(0.010, 0.0125, 0.017), min(1.0, uGrey * 1.25)); gl_FragColor.rgb = mix(gl_FragColor.rgb, c, uNight); }
     gl_FragColor.a = 0.0; }`); sky.material.uniforms.uNight = AIR.uNight; const grey = sky.material.uniforms.uGrey = { value: 0 }; scene.add(sky);   // last of the solid things: only where nothing covers it
   let lift = 0.08; const sun = new THREE.DirectionalLight(0xffffff, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 700 }); sun.shadow.bias = -0.0005;

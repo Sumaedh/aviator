@@ -58,6 +58,35 @@ def lay(bm, size, turn=False, off=(0, 0)):
         for l in f.loops: l[uv].uv = (l.vert.co[u] / size + off[0], l.vert.co[v] / size + off[1])
 def cyl(name, p, r, h, m, axis='z', seg=20, r2=None, size=.6):
     bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=seg, radius1=r, radius2=r if r2 is None else r2, depth=h, matrix={'z': Matrix(), 'x': Matrix.Rotation(math.pi / 2, 4, 'Y'), 'y': Matrix.Rotation(math.pi / 2, 4, 'X')}[axis]); lay(bm, size); bmesh.ops.translate(bm, verts=bm.verts, vec=p); o = obj(name, bm, m, True); return o
+oak = lambda: mat('oak', 'weathered_planks', (1.5, 1.15, .85), .6)
+iron = lambda: mat('iron', tint=(.045, .045, .05), rough=.45, metal=.85)
+bark = lambda: mat('log', 'dark_wooden_planks', (.5, .36, .27), .95)
+def window(axis, a0, a1, z0, z1, at, nx, nz):
+    f = .055; P = lambda n, u0, u1, v0, v1, d0=.0, d1=.06: box(n, u0, u1, at + d0, at + d1, v0, v1, white(), .9, bevel=.006) if axis == 'y' else box(n, at + d0, at + d1, u0, u1, v0, v1, white(), .9, bevel=.006)
+    P('fr', a0, a0 + f, z0, z1); P('fr', a1 - f, a1, z0, z1); P('fr', a0, a1, z0, z0 + f); P('fr', a0, a1, z1 - f, z1)
+    for i in range(1, nx): u = a0 + (a1 - a0) * i / nx; P('fr', u - .024, u + .024, z0, z1, .005, .055)
+    for i in range(1, nz): u = z0 + (z1 - z0) * i / nz; P('fr', a0, a1, u - .015, u + .015, .012, .048)
+def hearth():   # on the left wall, its middle at hy
+    box('breast_l', -W, x1, hy - hw, hy - ow, 0, H, stone(), 1.5, False, '-x -z +z'); box('breast_r', -W, x1, hy + ow, hy + hw, 0, H, stone(), 1.5, False, '-x -z +z'); box('breast_t', -W, x1, hy - ow, hy + ow, oh, H, stone(), 1.5, False, '-x -y +y +z')
+    soot = lambda: mat('soot', 'rustic_stone_wall', (.16, .14, .13)); box('back', -W - .02, -W + .02, hy - ow, hy + ow, 0, oh + .1, soot(), 1.2, False, '-x'); box('hearth', -W, x1 + .42, hy - hw - .02, hy + hw + .02, 0, .055, mat('slab', 'plastered_stone_wall', (2.2, 2.05, 1.9)), 1.8, False, '-x -z', bevel=.012)
+    box('mantelbeam', x1 - .1, x1 + .06, hy - ow - .22, hy + ow + .22, oh, oh + .17, wood(), 1.2, True, bevel=.014); box('mantel', x1 - .05, x1 + .2, hy - hw - .03, hy + hw + .03, 1.24, 1.29, oak(), 1.2, True, bevel=.01)
+    for dy in (-.62, .62): box('corbel', x1, x1 + .13, hy + dy - .05, hy + dy + .05, 1.1, 1.24, oak(), .8, bevel=.01)
+    for i, (dy, dx, z, a, r) in enumerate(((-.16, .2, .13, .1, .05), (.13, .26, .13, -.12, .055), (0, .16, .2, .25, .045), (.02, .27, .22, -.2, .04))): o = cyl('log', (0, 0, 0), r, .52, bark(), 'y', 12, size=.4); o.matrix_world = Matrix.Translation((-W + dx, hy + dy * .3, z)) @ Matrix.Rotation(a, 4, 'Z') @ Matrix.Rotation(dy, 4, 'X')
+    for dy in (-.26, -.13, 0, .13, .26): cyl('grate', (-W + .23, hy + dy, .085), .009, .34, iron(), 'x', 8)
+    for dx in (.09, .37): cyl('grate', (-W + dx, hy, .075), .011, .6, iron(), 'y', 8)
+def top(x, y, z):   # the first thing a plumb line from (x, y, z) meets
+    bpy.context.view_layer.update(); d = bpy.context.evaluated_depsgraph_get(); ok, p, *_ = sc.ray_cast(d, Vector((x, y, z)), Vector((0, 0, -1))); return p.z if ok else 0
+def put(n, x, y, z, turn=0, s=1, **k): return item(n, x, y, top(x, y, z), turn, s, **k)
+def picture(name, axis, u, z, at, w, h, cell, cells=(1, 1), lean=0):   # axis: the way it faces; at: the wall
+    f = .022; q = []
+    for a, b, c, d, t in ((-w / 2 - f, w / 2 + f, h / 2, h / 2 + f, .02), (-w / 2 - f, w / 2 + f, -h / 2 - f, -h / 2, .02), (-w / 2 - f, -w / 2, -h / 2, h / 2, .02), (w / 2, w / 2 + f, -h / 2, h / 2, .02)): q.append(box('frame', a, b, 0, t, c, d, oak(), .7, b - a > d - c, '-y', bevel=.003))
+    bm = bmesh.new(); v = [bm.verts.new(p) for p in ((w / 2, .008, -h / 2), (-w / 2, .008, -h / 2), (-w / 2, .008, h / 2), (w / 2, .008, h / 2))]; k = bm.faces.new(v); uv = bm.loops.layers.uv.verify(); g = .004; c0, c1 = cell[0] / 4 + g, (cell[0] + cells[0]) / 4 - g; r1, r0 = 1 - cell[1] / 2 - g, 1 - (cell[1] + cells[1]) / 2 + g
+    for l, t in zip(k.loops, ((c0, r0), (c1, r0), (c1, r1), (c0, r1))): l[uv].uv = t
+    q.append(obj(name, bm, mat('photo', tint=(.6, .55, .48), rough=.35))); p = {'+x': ((at, u, z), -90), '-x': ((at, u, z), 90), '+y': ((u, at, z), 0), '-y': ((u, at, z), 180)}[axis]
+    for o in q: o.matrix_world = Matrix.Translation(p[0]) @ Matrix.Rotation(math.radians(p[1]), 4, 'Z') @ Matrix.Rotation(math.radians(lean), 4, 'X')
+def settle():
+    for o in list(bpy.data.objects):   # pieces carrying a decimate step are baked down now
+        if o.type == 'MESH' and o.modifiers: me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); o.modifiers.clear(); o.data = me
 def build():
     random.seed(4)
     # --- the shell: walls half a metre thick, so the windows sit deep
@@ -69,13 +98,7 @@ def build():
       'b_a': (-W, dx0, -D - .3, -D, 0, H, '-x -y -z +z'), 'b_b': (dx1, W, -D - .3, -D, 0, H, '+x -y -z +z'), 'b_d': (dx0, dx1, -D - .3, -D, dz, H, '-x +x -y +z'), 'l_a': (-O, -W, -D, D, 0, H, '-x -y +y -z +z')}.items(): box(n, *a[:6], wall(), 1.7, False, a[6])
     box('dark', dx0, dx1, -D - .32, -D - .3, 0, dz, mat('black', tint=(.01, .01, .01)), 1, False, '-y -x +x -z +z')
     # windows: painted frames, bars, a board for the sill
-    def window(axis, a0, a1, z0, z1, at, nx, nz):
-        f = .055; P = lambda n, u0, u1, v0, v1, d0=.0, d1=.06: box(n, u0, u1, at + d0, at + d1, v0, v1, white(), .9, bevel=.006) if axis == 'y' else box(n, at + d0, at + d1, u0, u1, v0, v1, white(), .9, bevel=.006)
-        P('fr', a0, a0 + f, z0, z1); P('fr', a1 - f, a1, z0, z1); P('fr', a0, a1, z0, z0 + f); P('fr', a0, a1, z1 - f, z1)
-        for i in range(1, nx): u = a0 + (a1 - a0) * i / nx; P('fr', u - .024, u + .024, z0, z1, .005, .055)
-        for i in range(1, nz): u = z0 + (z1 - z0) * i / nz; P('fr', a0, a1, u - .015, u + .015, .012, .048)
     window('y', wx0, wx1, wz0, wz1, D + .3, 3, 2); window('x', sy0, sy1, sz0, sz1, W + .3, 2, 2)
-    oak = lambda: mat('oak', 'weathered_planks', (1.5, 1.15, .85), .6)
     box('sill', wx0 - .06, wx1 + .06, D - .05, D + .3, wz0 - .035, wz0 + .005, oak(), 1.2, True, bevel=.008); box('sill2', W - .04, W + .3, sy0 - .05, sy1 + .05, sz0 - .03, sz0 + .005, oak(), 1.2, bevel=.008)
     box('lintel', wx0 - .15, wx1 + .15, D - .012, D + .12, wz1, wz1 + .16, wood(), 1.4, True, '+z', bevel=.01)
     for x in (-2.3, -.75, .8, 2.35): box('beam', x - .09, x + .09, -D, D, H - .17, H + .01, wood(), 1.4, True, '+z -y +y', bevel=.014)
@@ -87,19 +110,11 @@ def build():
     for z in (.35, 1.02, 1.68): box('ledge', dx0 + .08, dx1 - .08, -D - .05, -D - .025, z - .06, z + .06, blue(), 1.0, True, '-y', bevel=.005)
     for j0, j1 in ((dx0 - .07, dx0 + .04), (dx1 - .04, dx1 + .07)): box('jamb', j0, j1, -D - .1, -D + .02, 0, dz + .06, white(), .9, bevel=.006)
     box('jamb', dx0 - .07, dx1 + .07, -D - .1, -D + .02, dz - .04, dz + .07, white(), .9, bevel=.006)
-    iron = lambda: mat('iron', tint=(.045, .045, .05), rough=.45, metal=.85)
     for z in (.35, 1.68): box('hinge', dx0 + .06, dx0 + .5, -D - .026, -D - .018, z - .018, z + .018, iron(), 1, bevel=.003)
     cyl('knob', (dx1 - .14, -D + .015, 1.0), .027, .045, iron(), 'y'); box('latch', dx1 - .17, dx1 - .11, -D - .05, -D - .02, .9, 1.1, iron(), 1, bevel=.004)
     box('step', dx0 - .02, dx1 + .02, -D - .3, -D + .04, -.02, .022, oak(), 1.0, True, bevel=.006)
     # the hearth, on the left wall
-    box('breast_l', -W, x1, hy - hw, hy - ow, 0, H, stone(), 1.5, False, '-x -z +z'); box('breast_r', -W, x1, hy + ow, hy + hw, 0, H, stone(), 1.5, False, '-x -z +z'); box('breast_t', -W, x1, hy - ow, hy + ow, oh, H, stone(), 1.5, False, '-x -y +y +z')
-    soot = lambda: mat('soot', 'rustic_stone_wall', (.16, .14, .13)); box('back', -W - .02, -W + .02, hy - ow, hy + ow, 0, oh + .1, soot(), 1.2, False, '-x'); box('hearth', -W, x1 + .42, hy - hw - .02, hy + hw + .02, 0, .055, mat('slab', 'plastered_stone_wall', (2.2, 2.05, 1.9)), 1.8, False, '-x -z', bevel=.012)
-    box('mantelbeam', x1 - .1, x1 + .06, hy - ow - .22, hy + ow + .22, oh, oh + .17, wood(), 1.2, True, bevel=.014); box('mantel', x1 - .05, x1 + .2, hy - hw - .03, hy + hw + .03, 1.24, 1.29, oak(), 1.2, True, bevel=.01)
-    for dy in (-.62, .62): box('corbel', x1, x1 + .13, hy + dy - .05, hy + dy + .05, 1.1, 1.24, oak(), .8, bevel=.01)
-    bark = lambda: mat('log', 'dark_wooden_planks', (.5, .36, .27), .95)
-    for i, (dy, dx, z, a, r) in enumerate(((-.16, .2, .13, .1, .05), (.13, .26, .13, -.12, .055), (0, .16, .2, .25, .045), (.02, .27, .22, -.2, .04))): o = cyl('log', (0, 0, 0), r, .52, bark(), 'y', 12, size=.4); o.matrix_world = Matrix.Translation((-W + dx, hy + dy * .3, z)) @ Matrix.Rotation(a, 4, 'Z') @ Matrix.Rotation(dy, 4, 'X')
-    for dy in (-.26, -.13, 0, .13, .26): cyl('grate', (-W + .23, hy + dy, .085), .009, .34, iron(), 'x', 8)
-    for dx in (.09, .37): cyl('grate', (-W + dx, hy, .075), .011, .6, iron(), 'y', 8)
+    hearth()
     # cloth: curtains gathered at the sides of the window, a rug
     def curtain(x0, x1):
         bm = bmesh.new(); nx, nz = 46, 14; g = [[bm.verts.new((x0 + (x1 - x0) * i / nx, D - .075 + .034 * math.sin(i * 1.05 + math.sin(j * .35) * .5) * (.55 + .45 * j / nz) + .012 * math.sin(i * .37 + 1), 2.2 - 1.5 * j / nz)) for j in range(nz + 1)] for i in range(nx + 1)]
@@ -122,9 +137,6 @@ def build():
         for l in f.loops: l[uv].uv = ((l.vert.co.x + 2.4) / 1.9, (l.vert.co.y + 1.55) / 2.5)
     obj('rug', bm, mat('rug', f'{OUT}/rug.png', rough=.98), True)
     # --- furniture
-    def top(x, y, z):   # the first thing a plumb line from (x, y, z) meets
-        bpy.context.view_layer.update(); d = bpy.context.evaluated_depsgraph_get(); ok, p, *_ = sc.ray_cast(d, Vector((x, y, z)), Vector((0, 0, -1))); return p.z if ok else 0
-    def put(n, x, y, z, turn=0, s=1, **k): return item(n, x, y, top(x, y, z), turn, s, **k)
     item('painted_wooden_table', TX, TY, 0, 0, .775)
     CH = {'a': (TX - 1.16, TY, 90), 'b': (TX + 1.16, TY, -90), 'c': (TX, TY - .72, 180), 'd': (TX + .1, TY + .74, 0)}
     for k, (x, y, t) in CH.items(): item('painted_wooden_chair_01' if k != 'b' else 'painted_wooden_chair_02', x, y, 0, t, .97 if k != 'b' else .82, name='seat_' + k)
@@ -142,17 +154,9 @@ def build():
     item('hanging_industrial_lamp', TX, TY - .1, H - .02, 0, .7, cap=4200)
     for i in range(4): o = cyl('log', (-W + .5 + .1 * (i % 2), hy + 1.12 + .09 * (i - 1.5), .13 + .05 * (i % 2)), .045, .34, bark(), 'x', 10, size=.4)
     # pictures on the walls: a thin oak frame round one cell of the sheet home.js draws (four across, two down; the chart takes four cells)
-    def picture(name, axis, u, z, at, w, h, cell, cells=(1, 1), lean=0):   # axis: the way it faces; at: the wall
-        f = .022; q = []
-        for a, b, c, d, t in ((-w / 2 - f, w / 2 + f, h / 2, h / 2 + f, .02), (-w / 2 - f, w / 2 + f, -h / 2 - f, -h / 2, .02), (-w / 2 - f, -w / 2, -h / 2, h / 2, .02), (w / 2, w / 2 + f, -h / 2, h / 2, .02)): q.append(box('frame', a, b, 0, t, c, d, oak(), .7, b - a > d - c, '-y', bevel=.003))
-        bm = bmesh.new(); v = [bm.verts.new(p) for p in ((w / 2, .008, -h / 2), (-w / 2, .008, -h / 2), (-w / 2, .008, h / 2), (w / 2, .008, h / 2))]; k = bm.faces.new(v); uv = bm.loops.layers.uv.verify(); g = .004; c0, c1 = cell[0] / 4 + g, (cell[0] + cells[0]) / 4 - g; r1, r0 = 1 - cell[1] / 2 - g, 1 - (cell[1] + cells[1]) / 2 + g
-        for l, t in zip(k.loops, ((c0, r0), (c1, r0), (c1, r1), (c0, r1))): l[uv].uv = t
-        q.append(obj(name, bm, mat('photo', tint=(.6, .55, .48), rough=.35))); p = {'+x': ((at, u, z), -90), '-x': ((at, u, z), 90), '+y': ((u, at, z), 0), '-y': ((u, at, z), 180)}[axis]
-        for o in q: o.matrix_world = Matrix.Translation(p[0]) @ Matrix.Rotation(math.radians(p[1]), 4, 'Z') @ Matrix.Rotation(math.radians(lean), 4, 'X')
     picture('photo_family', '+x', hy + .42, 1.405, x1 + .1, .15, .2, (0, 0), lean=9); picture('photo_dad', '+x', hy - .4, 1.40, x1 + .1, .13, .18, (1, 0), lean=9); picture('photo_boy', '-x', .3, 1.62, W, .24, .32, (2, 0)); picture('photo_boat', '-x', -.03, 1.6, W, .2, .26, (3, 0)); picture('photo_light', '-y', 2.5, 1.62, D, .36, .48, (0, 1)); picture('chart', '+y', -1.38, 1.55, -D, .98, .65, (1, 1), (3, 1))
-    for o in list(bpy.data.objects):   # pieces carrying a decimate step are baked down now
-        if o.type == 'MESH' and o.modifiers: me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); o.modifiers.clear(); o.data = me
-if MODE in ('shot', 'prep'): build()
+    settle()
+SHOTS = (((2.6, -2.2, 1.6), (-.8, 1.2, 1.0)), ((-2.6, 2.0, 1.65), (1.2, -1.2, .95)), ((1.9, 1.0, 1.4), (-3, -.6, 1.0)))
 # --- light
 def lamp(kind, name, p, e, **k):
     l = bpy.data.lights.new(name, kind); l.energy = e; o = bpy.data.objects.new(name, l); sc.collection.objects.link(o); o.location = p
@@ -167,12 +171,14 @@ def lights(ch):
     if ch in ('fire', 'all'):
         for y, e in ((-.14, 22), (.12, 26)): lamp('POINT', 'fire', (-W + .3, hy + y, .34), e, shadow_soft_size=.12)
     if ch in ('sun', 'all'): o = lamp('SUN', 'sun', (0, 0, 0), 4, angle=.012); az, el = math.radians(28), math.radians(11); o.rotation_euler = Vector((math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el))).to_track_quat('Z', 'Y').to_euler()
+if os.environ.get('ROOM'): exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.environ['ROOM'] + '.py')).read())   # another room on the same workbench: ROOM=pub (tools/pub.py) brings its own build(), lights() and measures
+if MODE in ('shot', 'prep'): build()
 sc.render.engine = 'CYCLES'; sc.cycles.max_bounces = 10; sc.cycles.diffuse_bounces = 8; sc.cycles.caustics_reflective = sc.cycles.caustics_refractive = False; sc.view_settings.view_transform = 'AgX'
 meshes = [o for o in bpy.data.objects if o.type == 'MESH']; tri = lambda o: sum(len(p.vertices) - 2 for p in o.data.polygons)
 print('TRIS', sum(map(tri, meshes)), 'objects', len(meshes), sorted(((tri(o), o.name) for o in meshes), reverse=True)[:14])
 if MODE == 'shot':
     lights(sys.argv[4]); cam = bpy.data.cameras.new('c'); co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co; cam.lens = 18; sc.cycles.samples = int(sys.argv[5]); sc.cycles.use_denoising = True; sc.render.resolution_x, sc.render.resolution_y = 960, 540; sc.view_settings.exposure = float(sys.argv[6])
-    for i, (p, t) in enumerate((((2.6, -2.2, 1.6), (-.8, 1.2, 1.0)), ((-2.6, 2.0, 1.65), (1.2, -1.2, .95)), ((1.9, 1.0, 1.4), (-3, -.6, 1.0)))): co.location = p; co.rotation_euler = (Vector(t) - Vector(p)).to_track_quat('-Z', 'Y').to_euler(); sc.render.filepath = f'{OUT}/shot{i}.png'; bpy.ops.render.render(write_still=True)
+    for i, (p, t) in enumerate(SHOTS): co.location = p; co.rotation_euler = (Vector(t) - Vector(p)).to_track_quat('-Z', 'Y').to_euler(); sc.render.filepath = f'{OUT}/shot{i}.png'; bpy.ops.render.render(write_still=True)
 CH4 = ('sky', 'lamp', 'fire', 'sun')
 def join(name, L):
     for o in L:
@@ -197,6 +203,12 @@ if MODE == 'bake':
     ch, n = sys.argv[4], int(sys.argv[5]); lights(ch); a, b = bpy.data.objects['flat'], bpy.data.objects['dense']; sc.cycles.samples = n; sc.cycles.use_adaptive_sampling = False; sc.cycles.sample_clamp_indirect = 6; sc.cycles.sample_clamp_direct = 0; K = sc.render.bake; K.use_pass_direct = K.use_pass_indirect = True; K.use_pass_color = False; K.margin = 6
     im = bpy.data.images.new('light', 1024, 1024, float_buffer=True, is_data=True)
     for m in a.data.materials: q = m.node_tree.nodes.new('ShaderNodeTexImage'); q.image = im; m.node_tree.nodes.active = q
+    for m in {*a.data.materials, *b.data.materials}:   # only diffuse surfaces store light: metal counts as paint here, and colour kept in the points (join() drops it) must not turn a thing black
+        for q in [q for q in m.node_tree.nodes if q.type == 'BSDF_PRINCIPLED']:
+            for l in list(q.inputs['Metallic'].links): m.node_tree.links.remove(l)
+            q.inputs['Metallic'].default_value = 0
+        for q in [q for q in m.node_tree.nodes if q.type == 'ATTRIBUTE']:
+            for l in list(q.outputs['Color'].links): i = l.to_socket; m.node_tree.links.remove(l); i.default_value = (1, 1, 1, 1)
     a.data.uv_layers.active = a.data.uv_layers['LIGHT']; c = b.data.color_attributes.new('light', 'FLOAT_COLOR', 'POINT'); b.data.color_attributes.active_color = c
     for o, t in ((b, 'VERTEX_COLORS'), (a, 'IMAGE_TEXTURES')): bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o; bpy.ops.object.bake(type='DIFFUSE', target=t)
     v = np.zeros(len(b.data.vertices) * 4, 'f4'); b.data.color_attributes['light'].data.foreach_get('color', v); p = np.zeros(1024 * 1024 * 4, 'f4'); im.pixels.foreach_get(p); v = v.reshape(-1, 4)[:, :3].mean(1); E = np.zeros(len(b.data.edges) * 2, 'i4'); b.data.edges.foreach_get('vertices', E); E = E.reshape(-1, 2)
@@ -207,8 +219,16 @@ if MODE == 'export':   # brightest useful value of each channel becomes 1, cube 
     a, b = bpy.data.objects['flat'], bpy.data.objects['dense']; Z = [np.load(f'{OUT}/light_{c}.npz') for c in CH4]; top4 = [float(np.percentile(z['p'][z['p'] > 0], q)) for z, q in zip(Z, (99, 99.5, 96, 99))]; print('PEAK', dict(zip(CH4, [round(x, 4) for x in top4]))); e = lambda x, t: np.cbrt(np.clip(x / t, 0, 1)); S = np.zeros((2048, 2048))
     for i, (z, t) in enumerate(zip(Z, top4)): S[i // 2 * 1024:i // 2 * 1024 + 1024, i % 2 * 1024:i % 2 * 1024 + 1024] = e(z['p'], t)
     Image.fromarray((S * 255 + .5).astype('uint8')).save(f'{OUT}/light.png'); at = b.data.attributes.new('_LIGHT', 'FLOAT_COLOR', 'POINT'); at.data.foreach_set('color', np.stack([e(z['v'], t) for z, t in zip(Z, top4)], 1).astype('f4').ravel())
+    for o in (a, b) if 'swings' in globals() else ():   # what turns on a hinge gets materials of its own, so home.js can take hold of it
+        for p in o.data.polygons:
+            m = o.data.materials[p.material_index]; n = m.name.split('.')[0]
+            if n[:6] != 'swing_' and swings(p.center, n):
+                k = o.data.materials.find('swing_' + n)
+                if k < 0: c = m.copy(); c.name = 'swing_' + n; o.data.materials.append(c); k = len(o.data.materials) - 1
+                p.material_index = k
     bpy.ops.export_scene.gltf(filepath=f'{OUT}/home_raw.glb', export_format='GLB', export_attributes=True, export_apply=False, export_yup=True, export_vertex_color='NONE', export_materials='EXPORT')
-if MODE == 'props':   # each stands on its own origin; home.js puts them where a scene wants them
+if MODE == 'props' and 'things' in globals(): things()
+elif MODE == 'props':   # each stands on its own origin; home.js puts them where a scene wants them
     def prop(name, n, cap=1500, s=1, **k):
         L = item(n, 0, 0, 0, 0, s, cap=cap, **k); bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get()
         for o in L: me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data = me
