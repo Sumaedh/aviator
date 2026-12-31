@@ -89,7 +89,7 @@ export class Battle {
     this.kills[1 - ac.team]++;
     if (by) by.kills++;
     this.events.push({ type: 'kill', victim: ac, by, how });
-    this.events.push({ type: 'explosion', pos: ac.pos.clone(), size: 14 * Math.sqrt(ac.spec.scale || 1) });
+    this.events.push({ type: 'explosion', pos: ac.pos.clone(), vel: ac.vel.clone(), size: 14 * Math.sqrt(ac.spec.scale || 1) });
   }
   // Online, each player's own machine decides what their weapons hit: a remote player's shots only draw sparks here, and hits on a remote player are sent to them.
   hurt(ac, n, by, how) { if (ac.spared) n = Math.min(n, Math.max(0, ac.hp - ac.spec.hp * 0.25)); if (this.net) { if (by && by.remote) return; if (ac.remote) { if (by && by.player) this.net.hit(ac, n, how); return; } }

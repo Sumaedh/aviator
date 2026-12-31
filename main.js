@@ -7,6 +7,7 @@ import { watch as radar, chart } from './mfd.js';
 import { buildAircraft, buildParked, enter, holdfast, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
 import { portrait, loadPilot, look, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
+import { loadBillows } from './billow.js';
 import { loadBombers, buildBomber, shape } from './bombers.js';
 import { createSolid } from './solid.js';
 import { createHud } from './hud.js';
@@ -45,7 +46,7 @@ const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls'
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], parked = [], objects = new THREE.Group(); scene.add(objects);
 (new URLSearchParams(location.search).get('relief') !== '0' ? loadRelief().catch(e => console.warn('relief not loaded, flying over the plain formula:', e)) : Promise.resolve()).then(chart);   // the jets' map is drawn from the land as it is then
-loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }).catch(e => console.warn('the people did not load:', e)); loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); pictures.then(() => { window.__stock = true; }); }).catch(e => console.warn('the town did not load:', e)); loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }).catch(e => console.warn('the trees did not load:', e)); loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return loadBombers(); }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
+loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }).catch(e => console.warn('the people did not load:', e)); loadBillows(stage.renderer).then(() => { window.__billows = true; }).catch(e => console.warn('fire and smoke did not load:', e)); loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); pictures.then(() => { window.__stock = true; }); }).catch(e => console.warn('the town did not load:', e)); loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }).catch(e => console.warn('the trees did not load:', e)); loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return loadBombers(); }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
 const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; if (mode === 'fly' && !cine && capT <= 0) caption(who, text, 2.6); else hud.say(`${who}: ${text}`, color, 4); };
@@ -350,7 +351,7 @@ function switches() { // key and button presses that toggle something: handled o
 function events() {
   for (const e of battle.events) {
     const d = e.pos ? e.pos.distanceTo(camera.position) : 0;
-    if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground); audio.explosion(d); solid.blast(e.pos, e.size); world.crowd.blast(e.pos, e.size); const w = e.wreck; if (w && !e.water) fx.shatter(...shape(w.spec), w.pos, w.quat, w.fling || w.vel.multiplyScalar(2), !!w.inside); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
+    if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground, e.vel); audio.explosion(d); solid.blast(e.pos, e.size); world.crowd.blast(e.pos, e.size); const w = e.wreck; if (w && !e.water) fx.shatter(...shape(w.spec), w.pos, w.quat, w.fling || w.vel.multiplyScalar(2), !!w.inside); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
     else if (e.type === 'gun') { const far = e.ac.pos.distanceTo(camera.position); if (far < 2500) fx.guns(e.ac, e.n || 1, far, e.turret); if (e.ac === player) shake = Math.max(shake, 0.12); }
     else if (e.type === 'spark') { fx.spark(e.pos, e.on); if (e.on && e.on !== player && mode === 'fly' && d < 1500) audio.hit(); }
     else if (e.type === 'puff') fx.puff(e.pos, e.water);
