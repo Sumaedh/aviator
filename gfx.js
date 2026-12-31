@@ -61,6 +61,13 @@ float farlit(vec3 wp, vec3 n) {
   return 1.0 - k * (1.0 - texture(uFar, vec3(q.xy, q.z - uFarAt.w)));
 }
 float noise3(vec3 x) { vec3 p = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); vec2 uv = (p.xy + vec2(37.0, 17.0) * p.z) + f.xy; vec2 rg = textureLod(uNoise, (uv + 0.5) / 256.0, 0.0).yx; return mix(rg.x, rg.y, f.z); }
+float patchy(vec2 x) { vec2 i = floor(x), f = x - i; return textureLod(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r; }
+// Snow the wind has left on level ground: long tongues, broken up at their edges. much: from 0 (bare) to 1 (covered). px: how much ground a pixel covers.
+float blown(vec2 p, float much, float px) { vec2 w = vec2(p.x * 0.94 + p.y * 0.34, p.y * 0.94 - p.x * 0.34) + (patchy(p * 0.05) - 0.5) * 5.0;
+  float n = patchy(w * vec2(0.05, 0.3)) * 0.46 + patchy(w * vec2(0.2, 1.1) + 31.0) * 0.32 * (1.0 - smoothstep(0.6, 2.0, px)) + patchy(p * 5.0) * 0.14 * (1.0 - smoothstep(0.08, 0.3, px)) + 0.04; float t = 0.86 - much * 0.8; return max(smoothstep(t - 0.05, t + 0.05 + 0.1 * smoothstep(0.3, 3.0, px), n), 0.4 * smoothstep(t - 0.2, t, n)); }   // and a thin veil round each
+// What the season leaves on things (uCap): snow in clumps with a clear edge, sand as a film. up: which way the surface faces. need: how level it must be to hold. foot: how much has gathered against the thing's foot.
+float lain(vec3 p, vec3 up, float need, float foot) { vec2 q = p.xz + p.y * 0.37; float soft = uCap.b > 0.5 ? 0.05 : 0.2;
+  float t = up.y + (patchy(q * 0.8) - 0.5) * 0.4 + (patchy(q * 3.7) - 0.5) * 0.14 + (patchy(q * 15.0) - 0.5) * 0.05; return uCap.w * max(smoothstep(need - soft, need + soft, t), uCap.b > 0.5 ? foot : 0.0); }
 const float CLOUD_LO = 1900.0, CLOUD_HI = 3900.0;
 // How thick the cloud is at a point: banks a few kilometres across, heaped into towers with flat bases, their edges eaten into wisps (fine 1; 0 leaves the wisps out).
 float cloudAt(vec3 p, float fine) {
@@ -190,7 +197,7 @@ void main() {
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, col * col * (3.0 - 2.0 * col), 0.6);   // the film curve rolls off softly toward white; this gives the middle its punch back
   col = mix(vec3(l), col, 1.4) * mix(vec3(0.95, 1.0, 1.07), vec3(1.05, 1.0, 0.93), smoothstep(0.1, 0.8, l));
-  col = max(col + (col.r - col.b + 0.02) * uWarm * vec3(0.55, 0.05, -0.55), 0.0);   // golden hour: what the low sun lights leans further to orange, what only the sky lights leans further to blue
+  float lean = col.r - col.b + 0.02; col = max(col + lean * (lean < 0.0 ? 0.5 : 1.0) * uWarm * vec3(0.55, 0.05, -0.55), 0.0);   // golden hour: what the low sun lights leans further to orange, what only the sky lights leans further to blue
   col *= 1.0 - uVig * r2 * 1.7;
   // High g: vision greys and tunnels; negative g: red. Hits flash.
   float tunnel = smoothstep(0.75 - uG * 0.7, 0.95 - uG * 0.5, sqrt(r2) * 1.6) * step(0.001, uG);

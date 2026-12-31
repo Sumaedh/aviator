@@ -2,7 +2,7 @@
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
 import { createStage, loadRelief } from './gfx.js';
-import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed } from './world.js';
+import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed, capped } from './world.js';
 import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
 import { portrait, loadPilot, look, cast, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
@@ -72,7 +72,7 @@ function face(shot = 'bust', turn = shot === 'full' ? -0.5 : -0.3) { if (!pilotO
 loadPilot().then(ok => { pilotOK = ok; if (ok && mode === 'menu') { record(); if (ui.tab === 'hangar') drawMenu(); } });
 const LINES = [[HOME, HOME.elev, [...STANDS.filter(z => z !== 95).map(z => [200, z, 4.71]), ...[380, 464, 548].map(z => [178, z, 4.71])]], [CARRIER, CARRIER.deck, SPOTS]];   // the flight line at home, and aircraft on the carrier's deck: [east, south, heading] of each; the place at 95 is the player's own
 function addCraft(ac) { detail.lite = stage.lite; const group = buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player, ac === player ? tag() : ac.remote && ac.name ? { name: ac.name } : null); objects.add(group); crafts.push({ ac, group }); }
-const own = new Map(), ownMat = m => { let c = own.get(m); if (!c) { c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; own.set(m, c); } return c; };   // a material shared by single and instanced meshes is looked up again at every switch
+const own = new Map(), ownMat = m => { let c = own.get(m); if (!c) { c = m.clone(); c.onBeforeCompile = sh => { m.onBeforeCompile(sh); capped(sh, 0.97); }; c.customProgramCacheKey = () => 'stood' + m.customProgramCacheKey(); own.set(m, c); } return c; };   // a material shared by single and instanced meshes is looked up again at every switch
 const lined = [];   // every parked aircraft, for the collisions
 function flightLine() { objects.remove(...parked); parked.length = lined.length = 0; const size = new THREE.Vector3(1, 1, 1); for (const [O, y, line] of LINES) (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin']).forEach((key, n) => {
   const at = line.filter((_, i) => i % 2 === n).map(([x, z, h]) => { const ac = new Aircraft(SPECS[key], 0).park(O.x + x, y, O.z + z, h); return Object.assign(ac, { at: new THREE.Matrix4().compose(ac.pos, ac.quat, size) }); }); lined.push(...at);

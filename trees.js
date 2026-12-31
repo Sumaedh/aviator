@@ -47,7 +47,7 @@ const THROUGH = `#include <lights_fragment_end>
 // Snow lies in clumps on the upper side of the boughs. n: which way they face, p: where on the tree.
 const SNOW = `float h3_(vec3 p) { p = fract(p * vec3(0.1031, 0.103, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
  float lump_(vec3 p) { vec3 i = floor(p), f = p - i; f *= f * (3.0 - 2.0 * f); vec2 e = vec2(0.0, 1.0); return mix(mix(mix(h3_(i), h3_(i + e.yxx), f.x), mix(h3_(i + e.xyx), h3_(i + e.yyx), f.x), f.y), mix(mix(h3_(i + e.xxy), h3_(i + e.yxy), f.x), mix(h3_(i + e.xyy), h3_(i + e.yyy), f.x), f.y), f.z); }
- vec3 snow_(vec3 c, vec3 n, vec3 p, vec4 cap) { if (cap.w <= 0.0 || cap.b < 0.5) return c; p += 200.0; float lump = lump_(p * vec3(0.9, 1.7, 0.9)) * 0.6 + lump_(p * vec3(2.6, 4.1, 2.6)) * 0.4, fine = dot(c, vec3(0.33)); return mix(c, cap.rgb * 0.92, cap.w * 0.9 * smoothstep(0.62, 0.92, n.y * 0.34 + lump * 0.72 + min(fine * 3.0, 0.2))); }\n`;
+ vec3 snow_(vec3 c, vec3 n, vec3 p, vec4 cap) { if (cap.w <= 0.0 || cap.b < 0.5) return c; p += 200.0; float lump = lump_(p * vec3(0.9, 1.7, 0.9)) * 0.6 + lump_(p * vec3(2.6, 4.1, 2.6)) * 0.4, fine = dot(c, vec3(0.33)); return mix(c, cap.rgb * 0.92, cap.w * 0.9 * smoothstep(-0.05, 0.3, n.y) * smoothstep(0.62, 0.92, n.y * 0.34 + lump * 0.72 + min(fine * 3.0, 0.2))); }\n`;
 
 export function createTrees(scene, renderer, climate) {
   const near = air(new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }), sh => { Object.assign(sh.uniforms, { uPics: PICS, uPic: PIC, uDye: DYE, uHand: HAND, uClimate: climate });

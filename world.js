@@ -122,7 +122,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         col = mix(col, rock, cliff);
         float snowLine = mix(1650.0 + nBig * 500.0, -260.0, uClimate.x) + (uClimate.y + uTropic) * 5000.0 - uClimate.w * 700.0 - uClimate.z * 250.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6, 0.36, slope) * (1.0 - 0.55 * trees * uClimate.x) * mix(1.0, smoothstep(1.0, 5.0, h), uClimate.x);   // winter: snow down to the shore, thinner under the trees
         snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x);                                                              // winter: wind-blown ground shows through the thin places
-        if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.8 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.55), snow);
+        if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.88 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.4), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
         float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
@@ -143,7 +143,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           vec3 tarmac = vec3(0.088, 0.087, 0.086) * grain * photo; float along = gs.x < gs.y ? vWp.z : vWp.x, cross_ = max(gs.x, gs.y), line = 0.0;
           line = (1.0 - smoothstep(0.07, 0.07 + px, road)) * step(fract(along / 6.0), 0.5) * step(9.0, cross_); line = max(line, step(5.2, cross_) * step(cross_, 8.0) * step(road, 3.6) * step(fract(road / 1.1 + 0.25), 0.5));   // the middle of the road, and crossings at every corner
           tarmac = mix(tarmac, vec3(0.5), line * 0.75 * (1.0 - smoothstep(0.4, 1.6, px)));
-          paved = 1.0 - smoothstep(4.0, 4.0 + max(px, 0.05), road); col = mix(mix(yard, stone, 1.0 - smoothstep(6.3, 6.4 + px, road)), tarmac, paved); col = mix(col, vec3(0.4), (1.0 - smoothstep(0.1, 0.12 + px, abs(road - 4.1))) * 0.6 * fine); col = mix(col, vec3(0.8, 0.83, 0.88), uClimate.x * 0.45 * (1.0 - paved) * nFine); trees = 0.0; }
+          paved = 1.0 - smoothstep(4.0, 4.0 + max(px, 0.05), road); col = mix(mix(yard, stone, 1.0 - smoothstep(6.3, 6.4 + px, road)), tarmac, paved); col = mix(col, vec3(0.4), (1.0 - smoothstep(0.1, 0.12 + px, abs(road - 4.1))) * 0.6 * fine); trees = 0.0; }
         if (way) { paved = 1.0; col = mix(vec3(0.105, 0.104, 0.102) * photo * (0.8 + 0.4 * nMid), vec3(0.42), (1.0 - smoothstep(0.07, 0.07 + px, abs(tq.y))) * step(fract(q.x / 6.0), 0.5) * 0.7 * (1.0 - smoothstep(0.4, 1.6, px))); }
         // Airfields: asphalt runway with painted markings, concrete apron with joints.
         {
@@ -171,14 +171,24 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
             if (paved > 0.5) rough = 0.85;
           }
         }
-        if (uFlakes > 0.0 && paved > 0.0) { float drift = smoothstep(0.42, 0.75, sNoise(vWp.xz * vec2(0.05, 0.012) + nMid) * 0.65 + dB.x * 0.35); col = mix(col, vec3(0.8, 0.83, 0.88), paved * uFlakes * (0.12 + 0.75 * drift)); }   // snow blown across the tarmac in long drifts
+        float cold = max(uClimate.x, uFlakes), film = 0.0;                                                                              // snow on what people keep clear: pushed to the sides, blown back over in tongues, worn away where wheels run
+        if (cold > 0.0 && (paved > 0.0 || town)) { float run = 0.0, heap = 0.0, step_ = 0.0, r_ = (nFine - 0.5) + (dB.x - 0.5);
+          if (strip) { run = 1.0 - 0.6 * smoothstep(10.0, 26.0, abs(q.x)); heap = smoothstep(27.6, 29.0, abs(q.x) + r_ * 2.4); }
+          else if (town || way) { float road = town ? min(gs.x, gs.y) : abs(tq.y); run = 1.0 - smoothstep(0.25, 0.6, abs(abs(road - 1.95) - 0.8) + r_ * 0.25); run = mix(run, 0.45, smoothstep(0.5, 1.5, px)); heap = smoothstep(3.1, 3.7, road + r_ * 0.9);
+            if (town && road > 4.1) { float walk = 1.0 - smoothstep(6.0, 6.5, road); run = walk * 0.35; heap = 0.0;                              // pavements: trodden, with the prints of whoever came last
+              if (walk > 0.0 && px < 0.05) { float al = gs.x < gs.y ? vWp.z : vWp.x, ac = road - 5.2; for (int i = 0; i < 3; i++) { float s_ = al / 0.72 + float(i) * 0.37, n_ = floor(s_); vec2 d_ = vec2(ac - (float(i) - 1.0) * 0.52 - (patchy(vec2(al * 0.2, float(i) * 9.0)) - 0.5) * 0.7 - (mod(n_, 2.0) - 0.5) * 0.24, (fract(s_) - 0.5) * 0.72); step_ = max(step_, 1.0 - smoothstep(0.75, 1.1, length(d_ / vec2(0.06, 0.15)))); } } } }
+          else { vec3 wide = textureLod(uField, (q - vec2(${PLAN.x}.0, ${PLAN.z}.0)) / vec2(${PLAN.w}.0, ${PLAN.d}.0), 2.5).rgb; run = min(plan.b * 3.5, 1.0); heap = smoothstep(0.9, 0.62, wide.r + wide.g + r_ * 0.3); }
+          film = max(blown(vWp.xz, (town && paved < 0.5 ? 1.0 : 0.62) - 0.45 * run + 0.3 * uFlakes, px), heap) * cold * (town ? 1.0 : smoothstep(0.05, 0.5, paved));
+          col = mix(col, mix(vec3(0.8, 0.83, 0.88), vec3(0.4, 0.39, 0.38), min(run * (1.0 - run) * 2.4 * step(0.5, paved) + step_ * 0.55, 1.0)) * (0.92 + 0.16 * nFine), film * 0.94); rough = mix(rough, 0.75, film); }
         if (uWet > 0.0) { col *= 1.0 - uWet * mix(0.22, 0.5, paved) * (1.0 - snow); rough = mix(rough, mix(0.6, mix(0.34, 0.05, puddle(vWp.xz)), paved), uWet * (1.0 - snow)); }                            // wet ground is darker, and wet tarmac shines
         diffuseColor.rgb = col * (0.42 + 0.58 * cloudShadow(vWp)) * (0.4 + 0.6 * skyVis);                                         // cloud shadows drift over the land`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(rough, 0.25, wet * 0.8);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = clamp(1.0 - dCam / 9000.0, 0.0, 1.0);
         vec2 bump = dA.yz * (0.25 * cliff + 0.12 + 0.3 * trees) * (1.0 - smoothstep(2500.0, 11000.0, dCam)) + dB.yz * 0.4 * near * nearK * (cliff + trees + 0.2);
-        normal = normalize(mat3(viewMatrix) * normalize(nGeo - vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.7) * (1.0 - 0.94 * paved * uWet)));`);
+        if (snow + film > 0.0 && uClimate.x + uFlakes > 0.0 && kN > 0.0) { vec2 wd = vec2(0.94, 0.34); vec3 rp = sNoiseD(vec2(dot(vWp.xz, wd) * 1.1, dot(vWp.xz, vec2(-wd.y, wd.x)) * 0.35)), lp = sNoiseD(vWp.xz * 0.31 + 5.0);                 // ripples across the wind, and soft hummocks
+          bump = mix(bump, (vec2(wd.x * rp.y - wd.y * rp.z * 0.3, wd.y * rp.y + wd.x * rp.z * 0.3) * 0.16 * kC + lp.yz * 0.13) * kN * max(1.0 - paved * 0.6, 0.0) + bump * 0.3, max(snow * (1.0 - paved), film)); }
+        normal = normalize(mat3(viewMatrix) * normalize(nGeo - vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.35) * (1.0 - 0.94 * paved * uWet)));`);
   }, grid ? 'terrain' : 'terrain-formula');
 }
 export function createTerrain(scene, renderer) {
@@ -258,9 +268,11 @@ export function createSea(scene, renderer) { let relief = -1;
 
 // ---------------------------------------------------------------- built things
 // What the season leaves on level surfaces: snow in winter, dust in the desert (uCap: its colour, and how much of it).
-const CAP = `#include <normal_fragment_maps>
-  if (uCap.w > 0.0) { vec3 up_c = inverseTransformDirection(normal, viewMatrix); float lie = uCap.w * smoothstep(0.35, 0.75, up_c.y + 0.25 * (texture2D(uNoise, vFogWorld.xz / 700.0).r - 0.5)); diffuseColor.rgb = mix(diffuseColor.rgb, uCap.rgb, lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie; }`;
-const capped = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', CAP); };
+const CAP = need => `#include <normal_fragment_maps>
+  if (uCap.w > 0.0) { vec3 up_c = inverseTransformDirection(normal, viewMatrix); float lie = lain(vFogWorld, up_c, ${need}, 0.0); diffuseColor.rgb = mix(diffuseColor.rgb, uCap.rgb, lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie;
+    float deep_ = 0.05 * (1.0 - smoothstep(25.0, 60.0, vViewPosition.z)); if (uCap.b > 0.5 && deep_ > 0.0) { vec3 px_c = dFdx(-vViewPosition), py_c = dFdy(-vViewPosition), a_c = cross(py_c, normal), b_c = cross(normal, px_c); float d_c = dot(px_c, a_c); normal = normalize(abs(d_c) * normal - sign(d_c) * deep_ * (dFdx(lie) * a_c + dFdy(lie) * b_c)); } }`;   // snow is a hand deep: its edge catches the light and throws shade
+/** need: how level a surface must be to hold what falls (above 0.9 only patches stay, as on an aircraft that is swept now and then). */
+export const capped = (sh, need) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', CAP(typeof need === 'number' ? need : '0.74')); };
 const M = (color, o = {}) => air(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, ...o }), color === 0x202326 || o.emissive ? null : capped, 'capped');   // not the carrier's deck: its crew sweeps it
 /** Holes in what is not in stock.glb (the bridge, the lighthouse and its cottage): where, and how wide (below 0: a tower cut through, so all that stood above is gone too). A new one takes the place of the oldest. */
 export const HITS = { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }; let nth = 0;
