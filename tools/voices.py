@@ -1,5 +1,5 @@
 # The spoken lines, from single recordings to the two files the game reads: python3 tools/voices.py <lines.json> <out folder> <folder of recordings> [<folder that wins> ...]
-# lines.json: [key, who, words exactly as the game shows them, how it is acted, home|walk|intro]; a recording is <key>.wav or .mp3. Writes voice.wav and hale.wav with { words: [start, seconds] } beside each.
+# lines.json (tools/lines.json): [key, who, words exactly as the game shows them, how it is acted, home|walk|intro]; a recording is <key>.wav or .mp3. Writes voice.wav and hale.wav with { words: [start, seconds] } beside each.
 # The recordings: first set by VoxCPM2 (Apache 2.0, run on our own machine), voices invented from a description; second set by ElevenLabs through vidIQ. Nobody's real voice is copied.
 import sys, json, os, numpy as np, soundfile as sf, librosa
 SR = 44100; L = json.load(open(sys.argv[1])); out = sys.argv[2]; dirs = sys.argv[3:][::-1]; books = {'voice': ([], {}, [0.0]), 'hale': ([], {}, [0.0])}; missing = []
