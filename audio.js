@@ -27,7 +27,7 @@ export function createAudio() {
   // Every spoken line is a recording (tools/voices.py) in one of four books, each a file and where every line starts in it and how long it runs. The words are the key, so a caption and its voice cannot drift apart. `radio` is what is said in flight, `hale` his walk round the aircraft and the opening, both there from the start; `voice` is fetched the first time the pilot goes home, `pub` the first time he goes to the pub, both heard in a small room.
   const STAMP = new URL(import.meta.url).search, told = [], tales = {};   // a book and its list have to be of one release
   const read = name => tales[name] ||= Promise.all([fetch(`assets/home/${name}.mp3${STAMP}`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)), fetch(`assets/home/${name}.json${STAMP}`).then(r => r.json())]).then(([tape, spots]) => { told.push({ tape, spots, air: name === 'radio', open: name === 'hale' }); }).catch(e => { tales[name] = null; console.warn('voices not loaded, subtitles only:', name, e); });
-  let voiceIn = null, wet = null, ear = null, spread = null, tick = 0, tock = false, spit = 0.4, hum = null;
+  let voiceIn = null, wet = null, ear = null, spread = null, told_ = 0, tick = 0, tock = false, spit = 0.4, hum = null;
   function room() { const b = ctx.createBuffer(2, ctx.sampleRate * 0.32, ctx.sampleRate), echo = ctx.createConvolver(); wet = gain(0.1); for (const ear of [0, 1]) { const d = b.getChannelData(ear); for (let i = Math.round(ctx.sampleRate * 0.012); i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / d.length * 7); } echo.buffer = b; voiceIn = gain(1.7); voiceIn.connect(voiceOut); ear = ctx.createAnalyser(); ear.fftSize = 1024; ear.smoothingTimeConstant = 0.3; spread = new Uint8Array(ear.frequencyBinCount); voiceIn.connect(ear); chain(voiceIn, echo, filter('lowpass', 3800), wet, voiceOut); hum = gain(0); chain(noise(), filter('lowpass', 240), hum, master); }
   function atHome(on, pub) { if (!ctx) return; hum.gain.setTargetAtTime(on ? 0.05 : 0, ctx.currentTime, on ? 0.5 : 0.3); if (on) return Promise.all([read(pub ? 'pub' : 'voice'), pub && clip('cheer'), pub && clip('murmur')]); tune(null, 3); crowd(0, 0.5); storm(0); }
   // The pub: people talking, a cheer (tools/pubsound.py), the wind when the power is cut, and small things made on the spot.
@@ -41,6 +41,14 @@ export function createAudio() {
   let air = null, want = null, due = null; const swell = (quick = 0.9) => (hushed(quick), air) && air.g.gain.setTargetAtTime(line ? 0.15 : 0.42, ctx.currentTime, quick);
   async function tune(name, fade = 2) { want = name; if (air) { air.g.gain.setTargetAtTime(0, ctx.currentTime, fade / 4); air.s.stop(ctx.currentTime + fade); air = null; } if (!name || !ctx) return;
     try { const b = await ctx.decodeAudioData(await (await fetch(`assets/home/score_${name}.mp3`)).arrayBuffer()); if (want !== name || air) return; const s = ctx.createBufferSource(), g = gain(line ? 0.15 : 0.42); s.buffer = b; chain(s, g, radioOut); s.start(); air = { s, g }; } catch (e) { console.warn('no music:', name, e); } }
+  // Music in a fight (tools/score_fight.py): two layers of one piece going round side by side. `heat` 0 nothing, up to about 0.45 only the pulse underneath, from there on the whole band comes in. Fetched at the first fight. Once a frame.
+  const ROUND = 160 / 3; let band = null, score = 1;
+  function fight(heat) { if (!ctx || ctx.state !== 'running') return; const t = ctx.currentTime; if (!score) heat = 0;
+    if (!band) { if (heat <= 0) return; const b = band = { out: gain(0), on: null, cold: 0 }; b.out.connect(ctx.destination); Promise.all(['chase', 'fight'].map(async n => ctx.decodeAudioData(await (await fetch(`assets/home/score_${n}.mp3`)).arrayBuffer()))).then(tapes => { b.tapes = tapes; }).catch(e => console.warn('no fight music:', e)); }
+    if (!band.tapes || (!band.on && heat <= 0)) return;
+    if (!band.on) { band.on = band.tapes.map(tape => { const s = ctx.createBufferSource(), g = gain(0); s.buffer = tape; s.loop = true; s.loopStart = 0.1; s.loopEnd = 0.1 + ROUND; chain(s, g, band.out); s.start(t + 0.05, 0.1); return { s, g }; }); band.out.gain.value = 0; }
+    if (heat > 0) band.cold = t; else if (t - band.cold > 9) { for (const { s } of band.on) s.stop(); band.on = null; return; }   // over: the next fight starts from the first bar
+    const full = Math.max(0, Math.min(1, (heat - 0.45) / 0.3)), [low, all] = band.on; low.g.gain.setTargetAtTime(heat > 0 ? 0.9 : 0, t, heat > 0 ? 0.8 : 2.2); all.g.gain.setTargetAtTime(full, t, full > 0 ? 0.35 : 1.8); band.out.gain.setTargetAtTime(muted ? 0 : vol * score * (line ? 0.35 : 0.85), t, 0.15); }
   // What the mouth of whoever speaks at home should be doing: [how far open, how wide], from how loud the voice is and where in its range. Null when there is nothing to hear.
   function lips() { if (!line || !ear) return null; ear.getByteFrequencyData(spread); const hz = ctx.sampleRate / ear.fftSize, band = (a, b) => { let s = 0; const i0 = Math.round(a / hz), i1 = Math.round(b / hz); for (let i = i0; i < i1; i++) s += spread[i]; return s / (i1 - i0) / 255; }, low = band(250, 900), high = band(1800, 3200); return [Math.min(1, Math.max(0, (low - 0.35) * 2.2)), Math.max(-1, Math.min(1, (high - low * 0.75) * 4))]; }
   function hearth(dt, fire) { if ((tick -= dt) < 0) { tick += 1; burst((tock = !tock) ? 2600 : 2300, 9, 0.05, 0.03); } if (fire && (spit -= dt) < 0) { spit = 0.04 + Math.random() * 0.5; burst(900 + Math.random() * 2600, 2, 0.03 + Math.random() * 0.08, 0.02 + Math.random() * 0.04); } }   // the clock and the fire
@@ -62,7 +70,7 @@ export function createAudio() {
   function hush() { due = null; if (line) { const l = line; line = null; l.s.stop(); swell(); duck.gain.setTargetAtTime(1, ctx.currentTime, 0.1); } }
   function hold(on) { if (line) for (const s of [line.s, line.hiss]) if (s) s.playbackRate.value = on ? 0 : 1; }   // a paused flight stops the radio mid-word
   const level = () => { if (master) master.gain.value = radioOut.gain.value = voiceOut.gain.value = muted ? 0 : vol; if (muted) hush(); };
-  return { wake, say, lips, atHome, tune, hearth, effect, hush, hold, talking: () => !!line, voice(v) { voices = v; if (v === 'off') hush(); },
+  return { wake, say, lips, fight, music(v) { score = { off: 0, quiet: 0.45 }[v] ?? 1; }, won() { if (score) { fight(0); band?.on?.forEach(({ g }) => g.gain.setTargetAtTime(0, ctx.currentTime, 0.12)); tune('won', 0.3); } else this.good(); }, atHome, tune, hearth, effect, hush, hold, talking: () => !!line, voice(v) { voices = v; if (v === 'off') hush(); },
     mute(on) { muted = on; level(); },
     // Called every frame with what the player's aircraft is doing.
     update(ac, f) {
@@ -80,6 +88,7 @@ export function createAudio() {
     },
     volume(v) { vol = v; level(); },
     launch() { burst(1800, 0.6, 0.5, 1.3, 0.2); }, flare() { burst(3000, 1, 0.12, 0.25, 0.5); }, hit() { burst(240, 1.2, 0.7, 0.14, 0.5); },
+    mark() { const t = ctx?.currentTime || 0; if (t - told_ < 0.05) return; told_ = t; burst(2900, 5, 0.5, 0.05, 0.7); }, kill(big) { burst(62, 0.5, big ? 2.2 : 1.5, big ? 1.1 : 0.6, 0.5); burst(1300, 1.5, 0.5, 0.12, 0.3); beep(1245, 0.09, 0.07, 0.05); beep(1865, big ? 0.5 : 0.28, 0.07, 0.13); },   // a round striking home; and the thump and two notes that say he is finished
     explosion(dist) { const v = Math.min(1, 900 / Math.max(dist, 60)); if (v > 0.02) { burst(160, 0.4, 1.2 * v, 1.6, 0.25); burst(900, 0.5, 0.35 * v, 0.3, 0.3); } },
     flak() { burst(500, 0.8, 0.05, 0.12, 0.5); }, thunder() { burst(90, 0.3, 1.1, 2.8, 0.4); }, gear() { burst(300, 2, 0.2, 0.5, 0.6); },
     gate(last) { beep(880, 0.12); beep(last ? 1760 : 1320, 0.25, 0.12, 0.1); }, good() { beep(660, 0.15); beep(880, 0.15, 0.12, 0.14); beep(1320, 0.4, 0.12, 0.28); }, bad() { beep(300, 0.4, 0.15); beep(220, 0.6, 0.15, 0.3); } };
