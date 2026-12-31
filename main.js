@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { createStage, loadRelief } from './gfx.js';
 import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed, capped } from './world.js';
-import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
+import { buildAircraft, buildParked, holdfast, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
 import { portrait, loadPilot, look, cast, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
 import { createSolid } from './solid.js';
@@ -75,8 +75,10 @@ function addCraft(ac) { detail.lite = stage.lite; const group = buildAircraft(ac
 const own = new Map(), ownMat = m => { let c = own.get(m); if (!c) { c = m.clone(); c.onBeforeCompile = sh => { m.onBeforeCompile(sh); capped(sh, 0.97); }; c.customProgramCacheKey = () => 'stood' + m.customProgramCacheKey(); own.set(m, c); } return c; };   // a material shared by single and instanced meshes is looked up again at every switch
 const lined = [];   // every parked aircraft, for the collisions
 function flightLine() { objects.remove(...parked); parked.length = lined.length = 0; const size = new THREE.Vector3(1, 1, 1); for (const [O, y, line] of LINES) (battle.era === 'jet' ? ['peregrine', 'condor'] : ['swift', 'marlin']).forEach((key, n) => {
-  const at = line.filter((_, i) => i % 2 === n).map(([x, z, h]) => { const ac = new Aircraft(SPECS[key], 0).park(O.x + x, y, O.z + z, h); return Object.assign(ac, { at: new THREE.Matrix4().compose(ac.pos, ac.quat, size) }); }); lined.push(...at);
-  for (const far of [false, true]) for (const o of buildParked(key, at[0], far).children.slice()) if (o.isMesh) { const many = new THREE.InstancedMesh(o.geometry, ownMat(o.material), at.length); at.forEach((ac, i) => many.setMatrixAt(i, ac.at)); many.computeBoundingSphere(); many.castShadow = !far; many.receiveShadow = true; many.userData = { at, far, set: -1 }; objects.add(many); parked.push(many); } }); }
+  const at = line.filter((_, i) => i % 2 === n).map(([x, z, h]) => { const ac = new Aircraft(SPECS[key], 0).park(O.x + x, y, O.z + z, h); return Object.assign(ac, { ship: O === CARRIER, at: new THREE.Matrix4().compose(ac.pos, ac.quat, size) }); }); lined.push(...at);
+  const row = (o, at, far) => { const many = new THREE.InstancedMesh(o.geometry, ownMat(o.material), at.length); at.forEach((ac, i) => many.setMatrixAt(i, ac.at)); many.computeBoundingSphere(); many.castShadow = !far; many.receiveShadow = true; many.userData = { at, far, set: -1 }; objects.add(many); parked.push(many); };
+  for (const far of [false, true]) for (const o of buildParked(key, at[0], far).children.slice()) if (o.isMesh) row(o, at, far);
+  for (const ship of [false, true]) { const some = at.filter(ac => ac.ship === ship); if (some.length) row(holdfast(key, ship, at[0].spec.stop / 2.1 * (at[0].wow || 0)), some, false); } }); }
 function lineUp() { const c = camera.position; for (const m of parked) { const { at, far } = m.userData; let n = 0, set = 0; for (let i = 0; i < at.length; i++) { const d = at[i].dead ? 1e9 : at[i].pos.distanceToSquared(c); if (far ? d > 14400 && d < 5e7 : d <= 14400) set |= 1 << i; } if (set === m.userData.set) continue; m.userData.set = set; for (let i = 0; i < at.length; i++) if (set >> i & 1) m.setMatrixAt(n++, at[i].at); m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; } }   // each parked aircraft in the weight its distance asks for
 function populate() {
   objects.clear(); crafts.length = 0; gateMeshes.length = 0; fx.clear(); hud.clear();
