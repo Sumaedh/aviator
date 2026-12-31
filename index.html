@@ -53,10 +53,10 @@ body.flying:not(.bars):not(.walk)::after { display: none; }   /* a blended layer
 <div id="dip" hidden></div><div id="cine" hidden><div id="cineText"></div></div><div id="photo" hidden>Drag to look round · wheel to zoom · S saves the picture · Esc goes back</div>
 
 <style>
-#loading { display: grid; place-content: center; justify-items: center; gap: 22px; background: var(--ink); color: var(--dim); transition: opacity .6s; z-index: 50; } #loading.done { opacity: 0; pointer-events: none; }
-#loading i { width: min(190px, 46vw); aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--lit); background: conic-gradient(transparent 62%, rgba(134, 239, 176, .42)), radial-gradient(circle, transparent 32.6%, var(--line) 33% 33.8%, transparent 34.2% 65.6%, var(--line) 66% 66.8%, transparent 67.2%); animation: turn 2.4s linear infinite; } #loading span { font: 700 17px/1 var(--sans); color: var(--text); } @keyframes turn { to { transform: rotate(360deg); } }
+#loading { display: grid; place-content: center; justify-items: center; gap: 22px; background: var(--ink); color: var(--dim); transition: opacity .6s; z-index: 56; } #loading.done { opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; }
+#loading i { width: min(190px, 46vw); aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--lit); background: conic-gradient(transparent 62%, rgba(134, 239, 176, .42)), radial-gradient(circle, transparent 32.6%, var(--line) 33% 33.8%, transparent 34.2% 65.6%, var(--line) 66% 66.8%, transparent 67.2%); animation: turn 2.4s linear infinite; } #loading span { font: 700 17px/1 var(--sans); color: var(--text); } #loading p { width: min(260px, 60vw); height: 4px; margin: 0; background: var(--line); } #loadBar { display: block; height: 100%; background: var(--lit); transform: scaleX(0); transform-origin: 0 0; transition: transform .3s; } @keyframes turn { to { transform: rotate(360deg); } }
 </style>
-<div id="loading" class="layer"><i></i><span>Aviator is starting</span></div>
+<div id="loading" class="layer"><i></i><span id="loadText">Aviator is starting</span><p><b id="loadBar"></b></p></div>
 
 <style>
 /* The menu: a strip of page keys along the top, the page on the left-hand display, the briefing on the right-hand one, and the world outside. */

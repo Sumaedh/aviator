@@ -5,6 +5,7 @@ import { AIR, createStage, loadRelief, air } from './gfx.js';
 import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed, capped } from './world.js';
 import { watch as radar, chart } from './mfd.js';
 import { buildAircraft, buildParked, enter, holdfast, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
+import { busy, loadPit } from './pit.js';
 import { portrait, loadPilot, look, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
 import { loadBombers, buildBomber, shape } from './bombers.js';
@@ -44,8 +45,16 @@ function applySettings() { if (params.has('quality')) { const q = +params.get('q
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], parked = [], objects = new THREE.Group(); scene.add(objects);
-(new URLSearchParams(location.search).get('relief') !== '0' ? loadRelief().catch(e => console.warn('relief not loaded, flying over the plain formula:', e)) : Promise.resolve()).then(chart);   // the jets' map is drawn from the land as it is then
-loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }).catch(e => console.warn('the people did not load:', e)); loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); pictures.then(() => { window.__stock = true; }); }).catch(e => console.warn('the town did not load:', e)); loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }).catch(e => console.warn('the trees did not load:', e)); loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return loadBombers(); }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
+// What the world is made of comes in side by side; the loading screen's bar counts it in megabytes. Whatever fails is left out and said in the console.
+let here = 0, all = 0; const loads = [], part = (mb, what, p) => { all += mb; loads.push(p = p.catch(e => console.warn(what + ' did not load:', e)).then(() => { here += mb; })); return p; };
+stage.renderer.debug.checkShaderErrors = TEST; stage.eager = !TEST;
+part(4, 'relief (flying over the plain formula)', params.get('relief') !== '0' ? loadRelief() : Promise.resolve()).then(chart);   // the jets' map is drawn from the land as it is then
+part(4, 'the people', loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }));
+part(23, 'the town', loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); return pictures; }).then(() => { window.__stock = true; }));
+part(1, 'the trees', loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }));
+part(3, 'the ground', loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024));
+part(8, 'the aircraft', loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return loadBombers(); }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; }));
+part(2, 'the cockpit', loadPit(save.aircraft));
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
 const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; if (mode === 'fly' && !cine && capT <= 0) caption(who, text, 2.6); else hud.say(`${who}: ${text}`, color, 4); };
@@ -104,8 +113,7 @@ function attract() { // behind the menu: two fighters of the same era flying a g
 }
 const irisOpen = () => { const ir = $('iris'); ir.classList.remove('opening'); void ir.offsetWidth; ir.classList.add('opening'); };   // the view opens through a growing circle
 function fly(o = {}) {
-  sceneKey = '';
-  irisOpen(); start = null;
+  sceneKey = ''; start = null;
   const first = !save.walked && !TEST_SKIP && ui.tab !== 'online'; if (first) { ui.tab = 'campaign'; ui.event = 0; ui.level = 0; }   // nobody flies before the walk-round: the very first flight is flight school, and it starts on foot
   const def = level(); gen++;
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
@@ -114,7 +122,9 @@ function fly(o = {}) {
   const hour = ui.tab === 'free' ? ui.time : def.time; stage.setTime(hour, land(), sky()); world.climate(land()); Object.assign(battle.air, AIRS[hour] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
-  duel = null; capOff(); lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (first) walkround(false); else if (def.story && !TEST_SKIP) { const i = ACTS.findIndex(a => a.before === def.id); if (i < 0 || (save.acts || 0) >> i & 1) opening(def); else atHome(ACTS[i], () => { stage.setTime(hour, land(), sky()); world.climate(land()); opening(def); }); } else cine = null;
+  duel = null; capOff(); lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; cine = null; const i = !first && def.story && !TEST_SKIP ? ACTS.findIndex(a => a.before === def.id) : -1;
+  if (i >= 0 && !((save.acts || 0) >> i & 1)) { irisOpen(); if (stage.eager) stage.warm(); atHome(ACTS[i], () => { stage.setTime(hour, land(), sky()); world.climate(land()); opening(def); }); }   // while he is at home the flight gets ready
+  else curtain('Getting your aircraft ready', () => { irisOpen(); if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); }, { ready: () => !busy() });
   if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
 }
 // Story: a chapter opens on a slow turn round the aircraft with the world held still, the tale read over it between two black bars. Any key, click or tap begins.
@@ -183,7 +193,7 @@ function atHome(A, done, free) { const me = act = { A, done, free, on: false, re
   const line = (who, text, o) => { if (text) return subtitle(who === 'pilot' ? save.name || 'You' : WHOSE[who] || '', text, '', o.fx?.sound === 'set'); $('cap').hidden = true; return 0; };
   const slow = new Promise((_, no) => setTimeout(no, 40000, new Error('too slow')));
   Promise.race([slow, (async () => { home = await (await import('./home.js')).loadHome(stage.renderer); if (act !== me) return; const [where, hour, weather, sun] = A.sky; stage.setTime(hour, where, weather, sun && SKERRY.sun); stage.lens.uWarm.value *= 0.3; world.climate(where);
-    await home.open(A, { exposure: stage.lens.uExposure.value, line, sound: n => audio.effect(n), tune: n => audio.tune(n, 0.8), talking: () => audio.talking(), lips: () => audio.lips(), done: homeEnd }, free); if (act !== me) return; stage.room = home; await stage.renderer.compileAsync(home.scene, home.camera); await heard; me.ready = true; })()]).catch(e => { console.warn('home:', e); if (act === me && !me.on) homeEnd(); }); }
+    await home.open(A, { exposure: stage.lens.uExposure.value, line, sound: n => audio.effect(n), tune: n => audio.tune(n, 0.8), talking: () => audio.talking(), lips: () => audio.lips(), done: homeEnd }, free); if (act !== me) return; stage.room = home; stage.warm(home.scene, home.camera, home.scene); while (stage.pending && act === me) await new Promise(ok => setTimeout(ok, 50)); await heard; me.ready = true; })()]).catch(e => { console.warn('home:', e); if (act === me && !me.on) homeEnd(); }); }
 function homeStep(dt) { act.t += dt; if (!act.on) { if (act.ready && act.t > 2.8) { act.on = true; $('dip').classList.add('gone'); home.begin(); } return; }
   home.camera.aspect = camera.aspect; home.lean.copy(lean); audio.hearth(dt, act.A.light.fire); const go = act.free ? (onScreen() ? 'Tap to go on' : 'Space goes on, Esc leaves') : ''; if ($('capGo').textContent !== go) $('capGo').textContent = go; home.step(dt); }
 function homeNext() { if (act?.on) home.next(true); }
@@ -746,18 +756,26 @@ let last = performance.now(), drawing = true;
 let fpsN = 0, fpsT = 0;
 // Display: one frame each time the screen refreshes (60, 120, 144, 240 a second: whatever the screen does). Unlimited: the next frame starts as soon as the last is done,
 // through a message to ourselves, which the browser does not hold back to the screen's rate; a hidden tab goes back to the display's clock so it stops drawing.
+// The loading screen. The world stands still behind it until the graphics driver has translated everything the next picture needs (`stage.eager` in gfx.js): on Intel graphics under Windows that is a third of a second
+// for each of about 90 programs, and three.js does it one at a time with the page frozen. ready(): whatever else has to be there first. Nothing is shown when nothing is missing.
+let closed = null;
+function curtain(text, then, { ready = () => true, share = () => 1, most = 20 } = {}) { if (!stage.eager) return void then?.(); stage.warm(); $('loadText').textContent = text; closed = { then, ready, share, end: performance.now() + most * 1000, most: 1, drawn: 0, here: false }; }
+function curtainStep(now) { const H = closed, late = now > H.end; if (!H.here && (late || H.ready())) { H.here = true; stage.warm(); H.end = Math.max(H.end, now + 12000); }
+  const left = stage.pending; H.most = Math.max(H.most, left); if (!H.here || left) $('loading').classList.remove('done'); $('loadBar').style.transform = `scaleX(${(H.here ? 0.8 + 0.2 * (1 - left / H.most) : H.share() * 0.8).toFixed(3)})`;
+  if (!H.here || (left && now < H.end)) return;
+  advance(0); if ((stage.pending || ++H.drawn < 3) && now < H.end) return;   // pictures made behind the screen ask for the rest (shadows) and send everything to the graphics memory
+  closed = null; $('loading').classList.add('done'); H.then?.(); }
 const tickCh = new MessageChannel(); tickCh.port1.onmessage = () => frame(performance.now());
-function frame(now) { if (save.rate === 'max' && !document.hidden) tickCh.port2.postMessage(0); else requestAnimationFrame(frame); const dt = Math.min((now - last) / 1000, 0.1); if (dt <= 0) return; last = now; advance(dt); if (save.fps && ++fpsN && now - fpsT >= 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps'; fpsN = 0; fpsT = now; } }
+function frame(now) { if (save.rate === 'max' && !document.hidden) tickCh.port2.postMessage(0); else requestAnimationFrame(frame); if (closed) { curtainStep(now); last = performance.now(); return; } const dt = Math.min((now - last) / 1000, 0.1); if (dt <= 0) return; last = now; advance(dt); if (save.fps && ++fpsN && now - fpsT >= 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps'; fpsN = 0; fpsT = now; } }
 
 applySettings(); attract(); drawMenu(); $('menu').hidden = false; $('hud').hidden = true;
-$('loading').classList.add('done'); setTimeout(() => $('loading').remove(), 700);
 if (TEST) { // test hook: no draw loop. __fly starts a level, __adv steps it (auto = an AI flies your aircraft), __jpg draws one frame.
   Object.assign(window, { __boats: () => world.boats?.fleet, __home: (i, free) => { visit(i < 0 ? lookRound() : ACTS[i], free); return new Promise((ok, no) => { const t0 = Date.now(), h = setInterval(() => { if (!act) { clearInterval(h); no(new Error('home gave up')); } else if (act.ready) { clearInterval(h); ok(); } else if (Date.now() - t0 > 60000) no(new Error('slow')); }, 50); }); }, __act: () => act && { on: act.on, beat: home?.at, t: act.t, cap: $('cap').hidden ? '' : $('capText').textContent }, __next: () => home.next(true), __room: () => home, __ui: ui, __save: save, __battle: battle, __events: EVENTS, __fly: (o = {}) => { if (o.aircraft) save.aircraft = o.aircraft; Object.assign(ui, o); fly(); return mission.def.title; }, __menu: toMenu, __view: v => { viewMode = v; }, __story: () => ({ cine: !!cine, lines: lines.length, photo: !!photo, view: viewMode }), __shoot: shoot, __world: world, __solid: solid, __three: { stage, scene, camera, world },
     __adv: (sec, auto = true) => { player.ai.mode = auto ? 'fighter' : 'player'; drawing = false; for (let t = 0; t < sec; t += STEP) advance(STEP); drawing = true; const p = player; return { mode, status: mission?.status, why: mission?.why, alive: p.alive, kt: +(p.ias * KT).toFixed(0), alt: +p.pos.y.toFixed(0), agl: +p.agl.toFixed(0), onGround: p.onGround, kills: battle.kills, obj: mission?.current, crash: p.crashWhy, time: +(mission?.time || 0).toFixed(1) }; },
     __online: (host, room) => { ui.room = room; return goOnline(host).then(() => ui.status || 'ok'); }, __net: () => ({ id: net?.id, me: { kills: player.kills, deaths, alive: player.alive, hp: player.hp }, peers: [...peers.values()].map(p => ({ n: p.name, k: p.kills, d: p.deaths, ac: !!p.ac, alive: p.ac?.alive, pos: p.ac?.pos.toArray().map(Math.round) })) }),
     __pad: thumb, __cur: cur, __scheme: scheme, __player: () => player, __mission: () => mission, __jpg: () => { advance(0); return view.toDataURL('image/jpeg', 0.9); }, __face: face, __pilot: () => pilotOK, __tick: dt => { advance(dt); const c = crafts.find(k => k.ac === player); return [...c.group.quaternion.toArray(), ...player.quat.toArray()]; }, __cloud: () => window.__doc, __signin: (u, doc) => { if (doc !== undefined) window.__doc = doc; acct = { load: async () => window.__doc ?? null, put: async j => { window.__doc = j; }, out: async () => onUser(null), check: async () => onUser({ ...user, verified: true }), resend: async () => {}, reset: async () => {}, remove: async () => onUser(null), signIn: async () => { throw { code: 'auth/invalid-credential' }; } }; onUser(u); }, __gate: () => $('enlistF').dataset.state, __ready: true });
 } else requestAnimationFrame(frame);
-if (!save.opened && (!TEST || params.has('intro'))) prologue();
-if (!save.walked) person('hale', { dress: outside }).catch(() => {});   // he will be wanted soon
+if (!save.walked) part(3, 'Wing Commander Hale', person('hale', { dress: outside }).then(P => { if (stage.eager) stage.warm(P.root, camera, scene); }));   // he will be wanted soon
+{ const go = () => { $('loading').classList.add('done'); last = performance.now(); if (!save.opened && (!TEST || params.has('intro'))) prologue(); }; let came = !stage.eager; Promise.all(loads).then(() => { came = true; }); curtain('Aviator is starting', go, { ready: () => came, share: () => here / all, most: 45 }); }   // on a slow line it starts after 45 s and the rest comes in while you play
 window.__up = true;   // the menu is up: from here an error is a fault to log, not a page that failed to start
 view.addEventListener('webglcontextlost', e => { e.preventDefault(); window.__oops?.('The graphics driver reset. Reload to carry on: your progress is saved.'); });

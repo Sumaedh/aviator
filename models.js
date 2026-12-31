@@ -304,7 +304,7 @@ const FOE = new THREE.Color(0.6, 0.5, 0.47), tint = (sc, jet) => { const k = c =
 function paint(key, team, scheme, src) { // one material per look: the model's own paint, tinted or with another skin for the other side or for a scheme bought in the hangar
   const jet = !DESIGN[key].prop, own = src.name === 'skin', id = jet || own ? `${key}/${team}/${scheme}/${src.uuid}` : src.uuid; if (paints.has(id)) return paints.get(id);   // own: the propeller fighters' painted sheet, which every scheme has its own version of. The jets keep their pictures: a scheme is a tint
   const m = air(src.clone()), sc = scheme !== 'standard' && SCHEMES[scheme], tone = () => tint(sc, jet);
-  if (m.transparent) { m.userData.pane = true; m.forceSinglePass = !jet; m.color.set(jet ? 0xc9b98a : 0x9aa5aa); m.metalness = 1; m.roughness = 0.05; m.envMapIntensity = 1.3; m.opacity = 1; air(m, clear, 'pane'); }   // canopy glass
+  if (m.transparent) { m.userData.pane = true; m.color.set(jet ? 0xc9b98a : 0x9aa5aa); m.metalness = 1; m.roughness = 0.05; m.envMapIntensity = 1.3; m.opacity = 1; air(m, clear, 'pane'); }   // canopy glass
   else if (SKIN[key].plain) { m.userData.plan = true; air(m, panelled, 'panelled'); }
   if (own) { const file = sc ? scheme : team ? 'foe' : '', swap = (file, done) => new THREE.TextureLoader().load(`${skinBase}skins/${key}_${file}.webp`, t => { const o = m.map; t.flipY = o.flipY; t.wrapS = o.wrapS; t.wrapT = o.wrapT; t.anisotropy = o.anisotropy; t.channel = o.channel; done(t); m.needsUpdate = true; }, undefined, () => {});
     if (sc) m.color.copy(tone()); else if (team) m.color.setRGB(0.95, 0.78, 0.6);   // a tint until the skin has arrived, and for good if it never does
@@ -438,7 +438,7 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
   parts.vapor = [1, -1].map(side => { const w = D.wings[0], v = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: puffTex, transparent: true, opacity: 0, depthWrite: false, fog: false, side: THREE.DoubleSide })); // cloud that forms over the wings in a hard pull
     v.rotation.x = -Math.PI / 2; v.position.set(side * (w.at[0] + w.span * 0.42), w.at[1] + 0.3, w.at[2] + w.sections[0].chord * 0.55); v.scale.set(w.span * 0.95, w.sections[0].chord * 0.85, 1); g.add(v); return v; });
   parts.gear = weld(gear); g.add(parts.gear);
-  if (pit && D.nozzles.length) { const n = D.nozzles[0], lamp = new THREE.PointLight(0xffa066, 0, 40, 2); lamp.position.set(0, n[1], n[2] + 3); lamp.layers.enableAll(); g.add(lamp); parts.lamp = lamp; }   // the flame lights the tail of your own aircraft
+  if (pit && D.nozzles.length) { const n = D.nozzles[0], lamp = new THREE.Object3D(); lamp.power = 0; lamp.position.set(0, n[1], n[2] + 3); g.add(lamp); parts.lamp = lamp; }   // the flame lights the tail of your own aircraft: where the light in fx.js goes
   const frame = new THREE.Group(), stay = new Set([parts.gear, parts.hub, parts.lamp, ...parts.burners, ...parts.vapor]); for (const c of [...g.children]) if (!stay.has(c)) frame.add(c); g.add(frame); // everything a modelled airframe replaces
   Object.assign(parts, { frame, key, team, scheme, own: pit, tag });
   g.scale.setScalar(scale); g.userData = parts; applySkin(g);
@@ -490,7 +490,7 @@ export function animateAircraft(g, ac, dt, far = false, near = false) { // far: 
   for (const b of p.burners) { const u = b.userData, U = b.material.uniforms, L = u.len * (0.45 + 0.55 * ab); b.visible = ab > 0.02; U.uPow.value = ab; U.uKick.value = p.kick; b.scale.set(u.wide, u.wide, L); U.uSize.value.copy(b.scale); b.position.z = u.z + L / 2; }
   if (p.petals) { const tilt = Math.asin(Math.max(-0.45, Math.min(0.12, (open - 0.94) / 0.9))); for (const ring of p.petals) lay(ring, tilt); }   // exit radius = hinge radius + petal length x sin(tilt)
   for (const gl of p.glows) { gl.material.uniforms.uThr.value = thr; gl.material.uniforms.uAb.value = ab; }
-  if (p.lamp) p.lamp.intensity = ab * (260 + 500 * p.kick);
+  if (p.lamp) p.lamp.power = ab * (260 + 500 * p.kick);
   for (const n of p.pipes) n.scale.set(open, 1, open);                                                                       // the nozzle closes down as power comes up and opens wide in afterburner
   for (const t of p.tails) t.rotation.x = -(ac.de || 0) * (p.hub ? 0.4 : 1) - t.userData.side * (ac.da || 0) * (p.hub ? 0 : 0.5);
   if (p.vanes) for (const o of p.vanes) { const u = o.userData; o.quaternion.setFromAxisAngle(u.axis, (u.turn === 'dr' ? 1 : -1) * (ac[u.turn] || 0)); o.position.copy(u.home).applyQuaternion(o.quaternion).add(u.at); }   // ailerons, elevators and rudder about their hinges
