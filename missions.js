@@ -209,7 +209,7 @@ export function updateMission(s, dt) {
   if (p.touchdown && !s.landing && p.onGround && s.time > 5) s.landing = p.touchdown;
   if (!p.onGround) s.landing = null;
   const o = s.objectives[s.current];
-  if (o && CHECK[o.type](s, o)) { o.done = true; s.current++; s.battle.events.push({ type: 'objective', text: o.text }); }
+  if (o && CHECK[o.type](s, o)) { o.done = true; s.current++; s.battle.events.push({ type: 'objective', text: o.text, kind: o.type }); }
   const left = s.objectives.slice(s.current);
   if (!p.alive) { s.endTimer += dt; if (s.endTimer > 3.5) { s.status = left.every(x => x.optional) && s.objectives.length && p.crashed !== 'wall' ? 'won' : 'lost'; s.why = p.crashWhy ? 'You crashed: ' + p.crashWhy : 'You were shot down'; } return; }
   for (const f of s.fails) if (f.fn(s)) { s.status = 'lost'; s.why = f.why; return; }
