@@ -2,7 +2,7 @@
 // and for the rounds in flight (fx.js). Sizes follow real classes of weapon (docs/RESEARCH.md); the designs are our own. Nose toward -z, metres.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { air } from './gfx.js';
+import { air, gleam } from './gfx.js';
 import { late } from './post.js';
 
 // k: which finish a part has. 0 paint, 1 bare metal, 2 glass. It travels in the texture coordinate, which nothing else here uses, so a whole weapon is one draw.
@@ -43,9 +43,9 @@ const SHAPES = {
 const made = {};
 export const weaponGeo = name => made[name] ??= mergeGeometries(SHAPES[name]());
 let mat;
-export const weaponMat = () => mat ??= air(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), sh => { const put = (s, a, b) => s.replace(a, a + b);   // paint, bare metal, glass
+export const weaponMat = () => mat ??= gleam(air(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), sh => { const put = (s, a, b) => s.replace(a, a + b);   // paint, bare metal, glass
   sh.vertexShader = put(put(sh.vertexShader, '#include <common>', '\nvarying float vFin;'), '#include <begin_vertex>', '\nvFin = uv.x;');
-  sh.fragmentShader = put(sh.fragmentShader, '#include <common>', '\nvarying float vFin;').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= vFin < 0.5 ? 0.58 : vFin < 1.5 ? 0.34 : 0.06;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFin > 0.5 && vFin < 1.5 ? 0.85 : 0.0;'); }, 'weapon');
+  sh.fragmentShader = put(sh.fragmentShader, '#include <common>', '\nvarying float vFin;').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= vFin < 0.5 ? 0.58 : vFin < 1.5 ? 0.34 : 0.06;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFin > 0.5 && vFin < 1.5 ? 0.85 : 0.0;'); }, 'weapon'));
 // which shape a kind of store takes on a jet or a propeller aircraft, how far under the wing its axis hangs, and its radius
 export const STORE_SHAPE = (kind, jet) => kind === 'aam' ? 'aam' : kind === 'bomb' ? (jet ? 'bomb' : 'bomb0') : jet ? 'pod' : 'rocket0';
 export const HANG = { aam: 0.2, bomb: 0.26, bomb0: 0.25, pod: 0.3, rocket0: 0.13 };

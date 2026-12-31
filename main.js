@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { createStage, loadRelief } from './gfx.js';
 import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed, capped } from './world.js';
-import { buildAircraft, buildParked, holdfast, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
+import { watch as radar } from './mfd.js';
+import { buildAircraft, buildParked, enter, holdfast, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
 import { portrait, loadPilot, look, cast, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
 import { createSolid } from './solid.js';
@@ -22,6 +23,7 @@ import { joinRoom } from './net.js';
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator';
 const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage;
 const world = createWorld(scene, stage.renderer), fx = createFx(scene, camera, stage), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle(), solid = battle.solid = createSolid(world, battle, fx);
+radar(battle);   // the jets' screens show who is up there
 const breaks = (o, what, stuff, fell) => solid.add(o, what, (p, d, r) => { const cut = fell?.(p); fx.debris(p, d, cut ? 90 : 44, 0.8, stuff); if (cut) p.y -= r * 0.3; fx.burn(p, r, battle.time + 75); p.addScaledVector(d, r * 0.3); if (cut) p.y += r * 0.9; holed(p, cut ? -r : r); });
 breaks(world.bridge, 'the bridge', 'metal'); world.skerry.ready.then(() => breaks(world.skerry.house, 'the lighthouse', 'brick', world.skerry.fell));
 for (const w of [400, 700]) document.fonts?.load(`${w} 16px "B612 Mono"`);   // the flight display is drawn on a canvas, which only uses a typeface that has already been fetched
@@ -362,7 +364,7 @@ function events() {
 }
 function sync(alpha, dt) {
   lineUp();
-  for (const { ac, group } of crafts) { group.visible = !(ac.crashed && !ac.alive); group.position.copy(ac.pos).addScaledVector(ac.vel, ac.alive || !ac.crashed ? alpha : 0); group.quaternion.copy(ac.quat); animateAircraft(group, ac, dt, group.position.distanceToSquared(camera.position) > 1e5); }
+  for (const { ac, group } of crafts) { group.visible = !(ac.crashed && !ac.alive); group.position.copy(ac.pos).addScaledVector(ac.vel, ac.alive || !ac.crashed ? alpha : 0); group.quaternion.copy(ac.quat); const d = group.position.distanceToSquared(camera.position); animateAircraft(group, ac, dt, d > 1e5, d < 200); }
   world.strike(dt); solid.update(dt); world.deflect(!!player?.cat && player.onGround);
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
@@ -417,7 +419,7 @@ function updateCamera(dt, alpha) {
   shake = Math.max(0, shake - dt * 2.2); const s = (shake + (mode === 'fly' && p.alive ? clamp((speed - 150) / 900, 0, 0.12) * (p.agl < 150 ? 2 : 1) + p.ab * 0.05 + Math.max(0, p.g - 6) * 0.04 + (p.sep > 0.25 && !p.onGround ? 0.5 : 0) : 0)) * (save.shake ?? 1); // the airframe shakes when the wing stalls
   if (s > 0) { camera.rotateX((Math.random() - 0.5) * 0.012 * s); camera.rotateY((Math.random() - 0.5) * 0.012 * s); camera.rotateZ((Math.random() - 0.5) * 0.02 * s); }
   const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive, P = entry?.group.userData; stage.pit.enabled = inPit;
-  if (P && !!P.inPit !== inPit) { P.inPit = inPit; entry.group.traverse(o => { if (!o.userData.late && !o.isLight) o.layers.set(inPit ? 1 : 0); }); if (P.pilot) P.pilot.visible = !inPit; if (P.skin) { P.skin.visible = !inPit; P.frame.visible = inPit; } }                // from the cockpit, the aircraft is drawn in its own pass, without the pilot's head
+  if (P && !!P.inPit !== inPit) enter(entry.group, inPit);
   camera.fov += (fov - camera.fov) * ease(dt, 3); camera.near = cine?.walk ? 0.8 : clamp(p.agl * 0.03, 2, 9);   // the walk-round's camera stands on the apron: the ground at its feet must not be cut away
   camera.updateProjectionMatrix();
   // The lens reacts: streaks at speed down low, grey-out under sustained g, red-out pushing over.
@@ -544,7 +546,7 @@ function prefs(page, sub, redraw, flying) {
     if (user) { note(`Signed in as <b>${esc(user.email)}</b>${user.admin ? '. <b>Owner</b>: everything is unlocked.' : '.'}`); const row = group('Account'); press(row, 'Sign out', () => acct.out());
       press(row, resetArmed === 'acct' ? 'Press again to delete your account for good' : 'Delete account', async () => { if (resetArmed !== 'acct') { resetArmed = 'acct'; return redraw(); } try { await acct.remove(); } catch (e) { ui.status = WHY[e.code] ?? 'The account could not be deleted. Try again.'; redraw(); } }); }
     else if (acct === false) note('Sign-in is not available here, so your pilot record is kept on this device only.');
-    page.append(el('p', 'note', `${esc(BUILD)} Jet models: "F-16 Fighting Falcon" by k.botond431 and the shape of "Boeing F/A-18E/F Super Hornet" by andertan, both from Sketchfab, CC BY 4.0, changed for the game. Town, cars, airbase, ships, targets and trees: 70 models by Daniel Zhabotinsky, AleixoAlonso, LOLIPOP, Dari, Muhamad Mirza Arrafi, xFORTUNAx and 37 others, all from Sketchfab, CC BY 4.0, changed for the game; each is named with a link under Credits. Propeller fighters and pilot: generated with PicoBerry (Tripo), CC BY 4.0. Ground and grass photographs: Poly Haven and ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
+    page.append(el('p', 'note', `${esc(BUILD)} Jet models: "F-16 Fighting Falcon" by k.botond431 and the shape of "Boeing F/A-18E/F Super Hornet" by andertan, both from Sketchfab, CC BY 4.0, changed for the game. Town, cars, airbase, ships, targets and trees: 70 models by Daniel Zhabotinsky, AleixoAlonso, LOLIPOP, Dari, Muhamad Mirza Arrafi, xFORTUNAx and 37 others, all from Sketchfab, CC BY 4.0, changed for the game; each is named with a link under Credits. Cockpit of the propeller fighters: "The Spitfire Cockpit experience" by Alexios Apokaukos; pilot in the seat: "Fighter Pilot Character" by SoftNote; ejection seat by k.botond431; all from Sketchfab, CC BY 4.0, changed for the game. Propeller fighters and the pilot in the menus: generated with PicoBerry (Tripo), CC BY 4.0. Ground and grass photographs: Poly Haven and ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
     note('<a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a> · © 2026 Sumaedh');
   }
 }
@@ -718,7 +720,7 @@ function advance(dt) {
     const t = mission.doneAt || mission.time, top = (net ? '' : clockText(t) + (mission.par ? `<small>${t <= mission.par[1] ? 'gold ' + clockText(mission.par[1]) : t <= mission.par[0] ? 'silver ' + clockText(mission.par[0]) : 'bronze'}</small>` : '')) + (p.realistic ? `<small>fuel ${Math.round(p.fuel)} kg</small>` : '');
     if (top !== topText) $('top').innerHTML = topText = top;
   } else audio.update(null, { paused: true });
-  if (drawing) { movers.length = 0; for (const c of crafts) if (c.group.visible) { const m = c.move ||= { key: c, pos: c.group.position, r: 0, ground: 0 }; m.r = (c.group.userData.len ?? 12) * (c.ac.spec.scale || 1) * 0.62; m.ground = c.ac.agl < 40 ? c.ac.pos.y - c.ac.agl : -1e4; movers.push(m); } stage.render(dt, p.pos, movers); }
+  if (drawing) { movers.length = 0; for (const c of crafts) if (c.group.visible) { const m = c.move ||= { key: c, pos: c.group.position, r: 0, ground: 0 }; m.r = (c.group.userData.len ?? 12) * (c.ac.spec.scale || 1) * 0.62; m.ground = c.ac.agl < 40 ? c.ac.pos.y - c.ac.agl : -1e4; movers.push(m); } stage.near = p?.alive ? { at: p.pos, high: p.agl, group: crafts.find(c => c.ac === p)?.group } : null; stage.render(dt, p.pos, movers); }
   lead(0, false);
 }
 // Between two rules steps the picture runs ahead by the time left over: positions along the velocity (sync) and, here, attitudes along the turn rate. Without it a roll

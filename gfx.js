@@ -16,6 +16,7 @@ export const AIR = {
   uFar: { value: null }, uFarM: { value: new THREE.Matrix4() }, uFarAt: { value: new THREE.Vector4(1e9, 1e9, 1, 1) }, uFarNear: { value: new THREE.Vector3() }, uFarLift: { value: new THREE.Vector3(1, 1, 1) },   // the far shadows (shade.js): the picture, world to picture, its middle (x, z) with reach and a margin in depth; the middle of the sun's own shadow map; a texel and a half in metres, each way
   uReflect: { value: null }, uReflectM: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uMirrorY: { value: 0 },   // the mirror picture of land, ships and aircraft, and the height of the water it was made for: the sea, or a wet runway
   uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
+  uNear: { value: null }, uNearAt: { value: new THREE.Vector4() },   // what stands round an aircraft on the ground, as its paint mirrors it: the picture, where it was taken and how much of it to show
   uSky9: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },   // the light of the whole sky and ground on a surface, by the way it faces
   uBeamP: { value: new THREE.Vector3() }, uBeamD: { value: new THREE.Vector4(0, 0, -1, 0) },   // wet ground, rain and snow falling, lamps lit (0 to 1), stars; the landing light: where it is, where it points, how bright
   uRelief: { value: new THREE.DataTexture(new Uint16Array(1), 1, 1, THREE.RedFormat, THREE.HalfFloatType) }, uReliefN: { value: new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1) }, uReliefOn: { value: 0 },
@@ -112,7 +113,7 @@ vec3 lamplight(vec3 wp, vec3 n) {
   vec3 c = vec3(${CARRIER.x + 14}.0, ${CARRIER.deck + 24}.0, ${CARRIER.z + 92}.0) - wp; float c2 = dot(c, c); if (c2 < 40000.0) L += vec3(1.0, 0.8, 0.58) * 1500.0 * max(dot(n, c / sqrt(c2)), 0.0) / (c2 + 900.0);                                                                                        // the carrier's island
   return L * uLamps; }
 // The landing light, a cone out of the nose.
-vec3 beam(vec3 wp, vec3 n) { vec3 d = wp - uBeamP; float r = length(d); d /= r; return vec3(1.0, 0.95, 0.85) * uBeamD.w * smoothstep(0.955, 0.995, dot(d, uBeamD.xyz)) * max(-dot(n, d) + 0.05, 0.0) / (r * r + 40.0); }
+vec3 beam(vec3 wp, vec3 n) { vec3 d = wp - uBeamP; float r = length(d); d /= r; return vec3(1.0, 0.95, 0.85) * uBeamD.w * smoothstep(0.955, 0.995, dot(d, uBeamD.xyz)) * max(-dot(n, d) + 0.05, 0.0) / (r * r + 40.0) * smoothstep(6.0, 12.0, r); }   // the lamp hangs inside the nose: it must not light the nose itself
 // Aerial perspective: haze is thick near the sea and thins with height, and glows toward the sun.
 vec3 applyAir(vec3 col, vec3 wp) {
   vec3 v = wp - cameraPosition; float d = length(v); v /= max(d, 1.0);
@@ -167,9 +168,16 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 // A rough surface takes its light from half the sky at once: nine numbers say how much for every direction, where three.js reads a picture twice (a tenth of a frame on built-in graphics).
 { const C = THREE.ShaderChunk, was = C.envmap_physical_pars_fragment; C.envmap_physical_pars_fragment = `#if defined(USE_ENVMAP) && defined(USE_FOG)
 uniform vec3 uSky9[9]; vec3 sky9(vec3 n) { return max(uSky9[0] + uSky9[1] * n.x + uSky9[2] * n.y + uSky9[3] * n.z + uSky9[4] * (n.x * n.y) + uSky9[5] * (n.y * n.z) + uSky9[6] * (n.x * n.z) + uSky9[7] * (3.0 * n.y * n.y - 1.0) + uSky9[8] * (n.x * n.x - n.z * n.z), 0.0); }
+#endif
+#ifdef NEARBY
+uniform samplerCube uNear; uniform vec4 uNearAt;
 #endif\n` + was.replace('vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );', '#ifdef USE_FOG\n return PI * sky9(worldNormal) * envMapIntensity;\n#endif\n$&')
   .replace('vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );', `#ifdef USE_FOG
- float dull_ = smoothstep(0.65, 0.85, roughness); vec3 wide_ = dull_ > 0.0 ? sky9(reflectVec) : vec3(0.0); if (dull_ == 1.0) return wide_ * envMapIntensity; return mix(textureCubeUV(envMap, reflectVec, roughness).rgb, wide_, dull_) * envMapIntensity;
+ float dull_ = smoothstep(0.65, 0.85, roughness); vec3 wide_ = dull_ > 0.0 ? sky9(reflectVec) : vec3(0.0); if (dull_ == 1.0) return wide_ * envMapIntensity; vec3 sharp_ = textureCubeUV(envMap, reflectVec, roughness).rgb;
+ #ifdef NEARBY
+  if (uNearAt.w > 0.0) sharp_ = mix(sharp_, textureLod(uNear, reflectVec, 6.0 * roughness * (1.7 - 0.7 * roughness)).rgb, uNearAt.w * (1.0 - smoothstep(20.0, 45.0, distance((vec4(-vViewPosition, 0.0) * viewMatrix).xyz + cameraPosition, uNearAt.xyz))));
+ #endif
+ return mix(sharp_, wide_, dull_) * envMapIntensity;
 #endif\n$&`); if (C.envmap_physical_pars_fragment.split('sky9(').length !== 4) throw new Error('three.js has changed its sky light'); }
 THREE.ShaderChunk.roughnessmap_fragment += '\n#ifdef USE_FOG\n roughnessFactor *= 1.0 - 0.55 * uWet;\n#endif';
 /** Call on every material: hands it the shared air uniforms, then runs any extra shader edits. */
@@ -178,6 +186,8 @@ export function air(material, extra, key) {
   if (extra) material.customProgramCacheKey = () => key;
   return material;
 }
+/** For what gleams on an aircraft (paint, glass, metal), after air(): near the ground it mirrors what stands around it, not the bare sky. */
+export function gleam(m) { const was = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = sh => { was(sh); sh.fragmentShader = '#define NEARBY\n' + sh.fragmentShader; }; m.customProgramCacheKey = () => 'gleam' + key; return m; }
 
 export const TIMES = { // sun elevation and azimuth in degrees, haze, cloud cover
   golden: { elev: 8, az: 318, turbidity: 8, rayleigh: 3, haze: 0.000028, cover: 0.4, exposure: 0.52, sun: 12, warm: 0.42, mie: 0.005 },
@@ -344,6 +354,15 @@ export function createStage(canvas) {
     weather.px(vcam, mirror.height); renderer.setRenderTarget(mirror); renderer.clear(); renderer.render(scene, vcam); renderer.setRenderTarget(null);
     renderer.setClearAlpha(alpha); renderer.shadowMap.autoUpdate = true; renderer.clippingPlanes = []; sky.visible = true; weather.fall.visible = drops; AIR.uReflect.value = mirror.texture; AIR.uReflectOn.value = 1; if (seaMesh) seaMesh.visible = true; if (lawn) lawn.visible = true; weather.px(camera, drawnH);
   }
+  // What stands round the player's aircraft while it is on or near the ground, for its paint and glass to mirror: a cube of small pictures taken from where it stands, without it. One side is drawn at a time, every
+  // fourth frame while it rolls and every eighth while it stands; the blurred copies three.js makes of a picture do for the duller paint.
+  const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), eyes = new THREE.CubeCamera(0.5, 160000, cube); eyes.coordinateSystem = renderer.coordinateSystem; eyes.updateCoordinateSystem(); let side = 0, rest = 0, hour;
+  function around() { const N = stage.near, at = AIR.uNearAt.value, k = N && !lite && !pit.enabled && !stage.room?.on ? 1 - THREE.MathUtils.smoothstep(N.high, 12, 35) : 0; at.w = k; if (!k) { hour = null; return; }
+    const fresh = hour !== envRT || eyes.position.distanceToSquared(N.at) > 1600, rolls = eyes.position.distanceToSquared(N.at) > 0.25; if (!fresh && --rest > 0) return; rest = rolls ? 4 : 8; hour = envRT;   // another place or another hour: all six at once
+    eyes.position.copy(N.at); eyes.updateMatrixWorld(); at.set(N.at.x, N.at.y, N.at.z, k); seaMesh ??= scene.getObjectByName('sea');
+    const lawn = scene.getObjectByName('grass'), hide = [lawn, N.group, weather.fall].filter(o => o?.visible), mirrored = AIR.uReflectOn.value; for (const o of hide) o.visible = false; AIR.uReflect.value = blank; AIR.uReflectOn.value = 0; AIR.uNear.value = null; renderer.shadowMap.autoUpdate = false; sky.position.copy(N.at); veil.position.copy(N.at); veil.scale.setScalar(40); scene.add(veil);
+    for (let n = fresh ? 6 : 1; n--; side = (side + 1) % 6) { cube.texture.generateMipmaps = !n; renderer.setRenderTarget(cube, side); renderer.clear(); renderer.render(scene, eyes.children[side]); }
+    renderer.setRenderTarget(null); scene.remove(veil); veil.position.set(0, 0, 0); veil.scale.setScalar(1); sky.position.copy(camera.position); renderer.shadowMap.autoUpdate = true; AIR.uReflect.value = mirror.texture; AIR.uReflectOn.value = mirrored; AIR.uNear.value = cube.texture; for (const o of hide) o.visible = true; }
   function render(dt, focus, movers = []) {
     AIR.uTime.value += dt; lens.uT.value = (lens.uT.value + dt) % 100;
     sky.position.copy(camera.position);
@@ -353,7 +372,7 @@ export function createStage(canvas) {
     lens.uDrops.value += ((falling === 'rain' && pit.on && camera.position.y < 1900 ? 1 : 0) - lens.uDrops.value) * (dt ? Math.min(1, dt * 2) : 1); weather.update(dt, camera, falling, drawnH);
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
-    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; timed(() => { if (!room?.on || room.sees()) reflect(); post.render(dt, movers, room); }); pace(dt);
+    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; timed(() => { if (!room?.on || room.sees()) { reflect(); around(); } post.render(dt, movers, room); }); pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
   // Where the browser can time the graphics chip, a slow processor is not mistaken for slow graphics.

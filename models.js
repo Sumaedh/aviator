@@ -1,7 +1,7 @@
 // Aircraft built from measurements: lofted fuselages, airfoil-section wings, painted and weathered skins.
 // Body axes: nose toward -z, up +y, right wing +x. Metres.
 import * as THREE from 'three';
-import { air, AIR } from './gfx.js';
+import { air, gleam, AIR } from './gfx.js';
 import { late } from './post.js';
 import { SPECS } from './sim.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { weaponGeo, weaponMat, hardware, STORE_SHAPE, HANG } from './weapons.js';
 import { surveyed, panelled } from './panels.js';
+import { IN, board, fly, loadCrew, seated, tailor } from './pit.js';
 
 // A skin stretched over cross-sections. Each station: z, width, height, y offset, e (2 = ellipse, higher = boxier).
 export function loft(stations, seg = 24, hole) { // hole = [z0, z1]: leave the top open between those stations, for a cockpit
@@ -296,20 +297,20 @@ const skins = {}, paints = new Map(), solid = g => { const l = []; g?.traverse(o
 let skinBase = 'assets/';
 // 'hi' and 'lo' are each a mesh, or a group of meshes when the model has several materials.
 export function loadSkins(base = 'assets/') { skinBase = base; const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // a model that fails to load leaves its aircraft code-built
-  return Promise.allSettled(Object.keys(SKIN).map(key => loader.loadAsync(`${base}${key}.glb`).then(f => { const k = {}; f.scene.traverse(o => { if (/^(hi|lo|far)$/.test(o.name)) k[o.name] = o; }); if (k.hi && k.lo) { if (SKIN[key].plain) for (const o of [k.hi, k.lo, k.far]) surveyed(o); skins[key] = k; } })).concat(loader.loadAsync(base + 'gear.glb').then(f => { f.scene.updateMatrixWorld(true); f.scene.traverse(o => { if (/_(hi|lo|far)$/.test(o.name)) LEGS[o.name] = o; }); })));
+  return Promise.allSettled(Object.keys(SKIN).map(key => loader.loadAsync(`${base}${key}.glb`).then(f => { const k = {}; f.scene.traverse(o => { if (/^(hi|lo|far)$/.test(o.name)) k[o.name] = o; }); if (k.hi && k.lo) { if (SKIN[key].plain) for (const o of [k.hi, k.lo, k.far]) surveyed(o); skins[key] = k; } })).concat(loader.loadAsync(base + 'gear.glb').then(f => { f.scene.updateMatrixWorld(true); f.scene.traverse(o => { if (/_(hi|lo|far)$/.test(o.name)) LEGS[o.name] = o; }); }), loadCrew(base)));
 }
 function paint(key, team, scheme, src) { // one material per look: the model's own paint, tinted for the other side or for a scheme bought in the hangar
   const one = skins[key].hi.isMesh, id = `${key}/${team}/${scheme}/${one ? '' : src.uuid}`; if (paints.has(id)) return paints.get(id);                // a model of several materials keeps them all: its schemes are tints, there is no single skin to swap
   const m = air((one ? skins[key].hi.material : src).clone()), jet = !DESIGN[key].prop, sc = scheme !== 'standard' && SCHEMES[scheme];
   if (!one && m.transparent) { m.userData.pane = true; m.color.set(0xc9b98a); m.metalness = 1; m.roughness = 0.05; m.envMapIntensity = 1.3; m.opacity = 1; air(m, clear, 'pane'); }   // canopy glass
   else if (!one && SKIN[key].plain) { m.userData.plan = true; air(m, panelled, 'panelled'); }
-  if (!one) { if (!m.transparent) { if (sc) { const a = new THREE.Color(sc.top), b = new THREE.Color(PAINT.jet0.top), k = c => Math.min(1.9, Math.max(0.35, c)); m.color.multiply(a.setRGB(k(a.r / b.r), k(a.g / b.g), k(a.b / b.b))); if (sc.gloss) m.roughness *= sc.gloss; } else if (team) m.color.multiply(new THREE.Color(0.6, 0.5, 0.47)); }
-    paints.set(id, m); return m; }
+  if (!one) { if (!m.transparent) { if (sc) { const a = new THREE.Color(sc.top), b = new THREE.Color(PAINT.jet0.top), k = c => Math.min(1.9, Math.max(0.35, c)); m.color.multiply(a.setRGB(k(a.r / b.r), k(a.g / b.g), k(a.b / b.b))); if (sc.gloss) m.roughness *= sc.gloss; if (sc.orm && m.metalness < 0.9) { m.metalness = 0.92; m.metalnessMap = null; m.roughness = Math.min(m.roughness, 0.5); } } else if (team) m.color.multiply(new THREE.Color(0.6, 0.5, 0.47)); }
+    paints.set(id, gleam(m)); return m; }
   if (sc) { const a = new THREE.Color(sc.top), b = new THREE.Color(PAINT[jet ? 'jet0' : 'prop0'].top), k = c => Math.min(1.9, Math.max(0.35, c)); m.color.setRGB(k(a.r / b.r), k(a.g / b.g), k(a.b / b.b));   // a tint until the scheme's own skin has arrived, and for good if it never does
     const swap = (file, done) => new THREE.TextureLoader().load(`${skinBase}skins/${key}_${file}.webp`, t => { const o = m.map; t.flipY = o.flipY; t.wrapS = o.wrapS; t.wrapT = o.wrapT; t.anisotropy = o.anisotropy; t.channel = o.channel; done(t); m.needsUpdate = true; }, undefined, () => {});
     swap(scheme, t => { t.colorSpace = m.map.colorSpace; m.map = t; m.color.setRGB(1, 1, 1); }); if (sc.orm) swap(scheme + '_orm', t => { m.roughnessMap = m.metalnessMap = m.aoMap = t; }); if (sc.gloss) m.roughness *= sc.gloss; }
   else if (team) m.color.setRGB(...(jet ? [0.6, 0.5, 0.47] : [0.95, 0.78, 0.6]));
-  m.side = SKIN[key].open ? THREE.DoubleSide : THREE.FrontSide; paints.set(id, m); return m;
+  m.side = SKIN[key].open ? THREE.DoubleSide : THREE.FrontSide; paints.set(id, gleam(m)); return m;
 }
 export const detail = { lite: false, far: false };   // Performance mode: your own aircraft uses the shape the others have (33,000 triangles in place of 166,000), from the next flight on
 const petalAt = new THREE.Matrix4(), petalTilt = new THREE.Matrix4();
@@ -319,7 +320,7 @@ const LEGS = {}, legMat = {};
 function undercarriage(P) { const S = SKIN[P.key], fine = P.own && !detail.lite ? '_hi' : detail.far ? '_far' : '_lo'; if (!S.legs || !LEGS['nose' + fine]) return; let G = new THREE.Group();
   for (const w of SPECS[P.key].wheels) { const nose = w.x === 0, [size, more] = S.legs[nose ? 'nose' : 'main'], leg = new THREE.Group(), src = LEGS[(nose ? 'nose' : w.x > 0 ? 'right' : 'left') + fine];
     src.traverse(o => { if (!o.isMesh) return; const geo = o.geometry.clone(), A = geo.attributes.position, out = new Float32Array(A.count * 3), top = nose ? 0.52 : 0.74; for (let i = 0; i < A.count; i++) { vA.fromBufferAttribute(A, i).applyMatrix4(o.matrixWorld); out[i * 3] = vA.x * size; out[i * 3 + 1] = vA.y * size + more * Math.min(1, Math.max(0, (vA.y - top) / 0.45)); out[i * 3 + 2] = vA.z * size; }
-      geo.setAttribute('position', new THREE.BufferAttribute(out, 3)); leg.add(mesh(geo, legMat[o.material.name] ||= air(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: o.material.metalness, roughness: o.material.roughness })))); });
+      geo.setAttribute('position', new THREE.BufferAttribute(out, 3)); leg.add(mesh(geo, legMat[o.material.name] ||= gleam(air(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: o.material.metalness, roughness: o.material.roughness }))))); });
     const hinge = (nose ? 1.0 : 1.35) * size + more; for (const m of leg.children) m.geometry.translate(0, -hinge, 0); leg.position.set(w.x, w.y + hinge, w.z); leg.userData = { y: w.y + hinge, x: w.x, way: nose ? 1 : -1 }; G.add(leg); }
   if (P.own) P.legs = G.children; else G = weld(G); P.gear.clear(); P.gear.add(...G.children); P.gear.traverse(o => { o.layers.mask = P.skin.layers.mask; }); if (P.legs) P.legs = [...P.gear.children]; }
 // What your own aircraft's shadow is cast by: the lighter shape in one piece, drawn into the shadow map only.
@@ -336,6 +337,7 @@ function applySkin(g) { const P = g.userData, S = SKIN[P.key], K = skins[P.key];
   P.tips[0].set(-S.tip[0], S.tip[1], S.tip[2]); P.tips[1].set(S.tip[0], S.tip[1], S.tip[2]);
   for (const kind of ['aam', 'bomb', 'rocket']) { let k = 0; for (const [x, y, z] of S.st[kind]) for (const side of x === 0 ? [1] : [1, -1]) { const w = P.stores[kind][k++]; if (!w) break; // weapons move to the model's own wing, each on its pylon, rail or stubs
     const tip = kind === 'aam' && x === S.st.aam[0][0] && x > S.tip[0] - 0.4; rack.push(hardware(w.userData.shape, tip).translate(x * side, y + S.y, z)); w.castShadow = P.own; w.position.set(x * side, y + S.y - HANG[w.userData.shape], z); } }
+  board(g, P.key, () => furnished(g)); if (!detail.far) { P.crew = seated(P.key, detail.parked); if (P.crew) { P.crew.layers.mask = g.layers.mask; g.add(P.crew); } }
   if (rack.length) { const h = mesh(mergeGeometries(rack), weaponMat()); h.castShadow = P.own; h.layers.mask = g.layers.mask; g.add(h); (P.fine ||= []).push(h); }   // all the pylons are one draw; only your own aircraft's stores throw shadows, the rest are too small to see
 }
 function lay(ring, tilt) { const r = ring.userData.r; if (Math.abs((ring.userData.tilt ?? 9) - tilt) < 0.002) return; ring.userData.tilt = tilt;   // hinge each petal about the pipe's rim
@@ -358,7 +360,21 @@ function letter(g) { const P = g.userData, S = SKIN[P.key], m = P.skin; if (!m) 
     const geo = strip(g, m, [P.key, P.hi ? 1 : 0, side].join(), side, S.name); if (!geo) continue; const d = new THREE.Mesh(geo, ink(text, col, 512, 64, '700 44px "B612 Mono", "Courier New", monospace')); d.layers.mask = m.layers.mask; d.renderOrder = 2; d.userData.mark = true; m.add(d); P.marks.push(d); }
 }
 export const retag = (g, tag) => { g.userData.tag = tag; letter(g); };   // new lettering on an aircraft already built
-export const dress = suit => { SUIT = suit; PIT?.suit.color.set(suit); };   // the flight suit seen from the cockpit
+export const dress = suit => { SUIT = suit; PIT?.suit.color.set(suit); tailor(suit); };   // the flight suit seen from the cockpit
+// A model with a solid canopy, without it: the triangles that stand where the cockpit's own windscreen and hood are.
+function opened(geo, P, M) { const A = geo.attributes.position, I = geo.index.array, { y, z } = P.eye, keep = []; for (let i = 0; i < I.length; i += 3) { vA.set(0, 0, 0); for (let k = 0; k < 3; k++) vA.add(vB.fromBufferAttribute(A, I[i + k])); vA.multiplyScalar(1 / 3).applyMatrix4(M);
+    if (vA.z > z - 0.72 && vA.z < z + 1.5 && (Math.abs(vA.x) < 0.6 && vA.y > y - 0.5 || Math.abs(vA.x) < 0.45 && vA.y > y - 1.1) || vA.z > z - 1.15 && vA.z < z && Math.abs(vA.x) < 0.45 && vA.y > y - (P.key === 'swift' ? 0.15 : 0.08)) continue; keep.push(I[i], I[i + 1], I[i + 2]); }
+  const k = new THREE.BufferGeometry(); for (const n in geo.attributes) k.setAttribute(n, geo.attributes[n]); k.setIndex(keep); k.boundingSphere = geo.boundingSphere; return k; }
+// The heavy jet's own model has a front cockpit, dark blocks in plain greys (its paint is never quite grey): ours stands in its place.
+function emptied(geo, P, M) { const A = geo.attributes.position, C = geo.attributes.color, I = geo.index.array, { y, z } = P.eye, keep = []; for (let i = 0; i < I.length; i += 3) { vA.set(0, 0, 0); for (let k = 0; k < 3; k++) vA.add(vB.fromBufferAttribute(A, I[i + k])); vA.multiplyScalar(1 / 3).applyMatrix4(M); if (Math.abs(C.getX(I[i]) - C.getZ(I[i])) < 0.015 && Math.abs(vA.x) < 0.5 && vA.y > y - 1.3 && vA.y < y + 0.1 && vA.z > z - 1.34 && vA.z < z + 0.5) continue; keep.push(I[i], I[i + 1], I[i + 2]); }
+  const k = new THREE.BufferGeometry(); for (const n in geo.attributes) k.setAttribute(n, geo.attributes[n]); k.setIndex(keep); k.boundingSphere = geo.boundingSphere; return k; }
+const bare = new Map();
+function furnished(g) { const P = g.userData; if (P.key === 'condor' && !P.bare) { P.bare = true; g.updateWorldMatrix(true, true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(); for (const o of solid(P.skin)) { if (o.material.name !== 'flat') continue; const was = o.geometry; o.geometry = bare.get(was) || bare.set(was, emptied(was, P, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))).get(was); const b = P.body?.find(b => b[0] === o); if (b) b[1] = o.geometry; } }
+  enter(g, !!P.inPit); }
+/** Into the cockpit and out of it: the aircraft is drawn in a pass of its own from there (layer 1), without the pilot's head. A model's own nose and wings are what the pilot sees; a solid canopy is cut away. */
+export function enter(g, on) { const P = g.userData, real = !!(P.skin && P.kit); P.inPit = on; g.traverse(o => { if (!o.userData.late && !o.isLight) o.layers.set(on ? 1 : 0); }); if (P.pilot) P.pilot.visible = !on;
+  if (P.skin) { P.skin.visible = !on || real; P.frame.visible = on && !real; for (const o of solid(P.skin)) { if (o.material === ghost) { o.visible = !on; continue; } if (real && SKIN[P.key].open && !o.userData.mark) o.geometry = on ? o.userData.cut ||= opened(o.userData.whole ||= o.geometry, P, new THREE.Matrix4().copy(g.matrixWorld).invert().multiply(o.matrixWorld)) : o.userData.whole || o.geometry; } }
+  if (P.kit) { P.cabin.visible = on; P.kit.helmet.visible = !on; IN.value = +on; } }
 export const reskin = groups => groups.forEach(applySkin);
 export const repaint = (g, scheme) => { const P = g.userData; if (P.skin) { clad(P, P.skin, scheme); const was = P.scheme; P.scheme = scheme; letter(g); P.scheme = was; } };   // the hangar tries a scheme on before you buy it // for aircraft built before their model arrived
 
@@ -428,7 +444,7 @@ function weld(g) { // everything solid and visible in g as one mesh per material
 }
 export function buildParked(key, ac, far = false) {   // far: the weight for a flight line seen from the air
   const id = key + far; if (still.has(id)) return still.get(id).clone();
-  detail.far = far; const g = buildAircraft(key, 0); detail.far = false; animateAircraft(g, ac, 0, far); if (!g.userData.skin) return g;                            // the model has not arrived yet: the code-built one stands in, whole
+  detail.far = far; detail.parked = true; const g = buildAircraft(key, 0); detail.far = detail.parked = false; animateAircraft(g, ac, 0, far); if (!g.userData.skin) return g;                            // the model has not arrived yet: the code-built one stands in, whole
   const out = weld(g); still.set(id, out); return out.clone();
 }
 /** What holds a parked aircraft: chocks at the main wheels and, aboard ship, chains from each leg to the deck. In the aircraft's own frame, one piece. */
@@ -448,7 +464,7 @@ export function pieces(key) { const T = hull(key); if (!T) return null; if (torn
   const L = z1 - z0, parts = [[], [], [], [], []]; for (let i = 0; i < T.length; i += 9) { const x = (T[i] + T[i + 3] + T[i + 6]) / 3, z = (T[i + 2] + T[i + 5] + T[i + 8]) / 3, k = z < z0 + L * 0.3 ? 0 : z > z0 + L * 0.74 ? 2 : Math.abs(x) > x1 * 0.26 ? (x > 0 ? 3 : 4) : 1; for (let j = 0; j < 9; j++) parts[k].push(T[i + j]); }
   const out = parts.map(p => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.computeVertexNormals(); geo.computeBoundingBox(); const at = geo.boundingBox.getCenter(new THREE.Vector3()), half = geo.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(0.5); geo.translate(-at.x, -at.y, -at.z); return { geo, at, half, mat: WRECK }; }); torn.set(key, out); return out; }
 // Called every frame: moving parts follow the aircraft's state.
-export function animateAircraft(g, ac, dt, far = false) { // far: too distant for nozzle petals and pylons to show
+export function animateAircraft(g, ac, dt, far = false, near = false) { // far: too distant for nozzle petals and pylons to show. near: close enough to look into the cockpit
   const p = g.userData; if (p.fine && p.far !== far) { p.far = far; for (const f of p.fine) f.visible = !far; for (const [o, near, light] of p.body || []) o.geometry = far ? light : near; }
   p.gear.visible = ac.gear > 0.02; p.gear.position.y = ac.spec.stop / 2.1 * (ac.wow || 0);   // the struts give under the weight, so that the tyres stand on the ground and not in it
   if (p.legs) for (const l of p.legs) { const up = 1 - ac.gear, u = l.userData; l.rotation.x = u.way * up * 1.65; l.position.y = u.y + up * 0.35; } else p.gear.scale.y = Math.max(0.05, ac.gear);
@@ -463,7 +479,9 @@ export function animateAircraft(g, ac, dt, far = false) { // far: too distant fo
   for (const t of p.tails) t.rotation.x = -(ac.de || 0) * (p.hub ? 0.4 : 1) - t.userData.side * (ac.da || 0) * (p.hub ? 0 : 0.5);
   if (p.stick) { p.stick.rotation.set(ac.stick.pitch * 0.2, 0, -ac.stick.roll * 0.2); p.lever.position.z = p.lever.userData.z - 0.1 * ac.thr;
     vA.set(1, 0, 0).applyQuaternion(ac.quat); vB.set(0, 1, 0).applyQuaternion(ac.quat); p.adi.rotation = Math.atan2(-vA.y, vB.y); p.adi.offset.y = Math.asin(Math.max(-1, Math.min(1, vA.set(0, 0, -1).applyQuaternion(ac.quat).y))) * 0.57; } // the attitude display follows the real horizon
-  if (p.hub) { const rpm = ac.alive ? 6 + ac.thr * 34 : 0; p.blades.rotation.z -= rpm * dt * 6.28; p.blades.visible = rpm < 14; p.disc.visible = rpm >= 14; p.disc.rotation.z += dt * 2.3; }
+  if (p.crew) { const whole = !!p.kit && (p.inPit || near); if (p.kit) p.cabin.visible = whole; p.crew.visible = !whole && !far; }
+  if (p.kit && p.cabin.visible) fly(p.kit, ac);
+  if (p.hub) { const rpm = ac.alive ? 6 + ac.thr * 34 : 0; p.blades.rotation.z -= rpm * dt * 6.28; p.blades.visible = rpm < 14; p.disc.visible = rpm >= 14; p.disc.rotation.z += dt * 2.3; p.disc.material.color.copy(AIR.uHaze.value).multiplyScalar(0.6); }
   const blink = performance.now() % 1300; p.lights[0].visible = p.lights[1].visible = ac.alive; p.lights[2].visible = ac.alive && blink < 90;
   for (const k of ['aam', 'bomb', 'rocket']) { const list = p.stores[k], left = ac.stores[k], per = k === 'rocket' ? Math.max(1, Math.ceil(ac.spec.stores.rocket / Math.max(1, list.length))) : 1; list.forEach((s, i) => s.visible = i < Math.ceil(left / per) && ac.spec.stores[k] > 0); }
 }
