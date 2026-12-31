@@ -404,7 +404,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 42, NEWS = ['The game no longer freezes when you open it: everything gets ready behind a short loading bar, and then it runs smoothly from the first second', 'Phones use half the picture memory and start in Performance mode', 'The tails of the propeller fighters are no longer cut off by the camera high up'];
+const RELEASE = 44, NEWS = ['Six enemy aces with their own paint, their own way of flying and something to say: Magpie, Heron, Red Kite, Petrel, Nightjar and Jackdaw. Your service record counts the ones you have beaten', 'Fourteen levels change halfway: an escort home, a counter-attack, a general who runs for it', 'Wingmen no longer give up a chase just short of gun range', 'Since the last card: the game no longer freezes when you open it'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
