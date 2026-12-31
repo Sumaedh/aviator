@@ -381,7 +381,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 38, NEWS = ['The coasts are real: sea cliffs, coves, stacks and beaches built from 69,000 scanned rocks, with waves that break into foam along the shore', 'Thirty-five boats, some moored in the harbour and some under way with a wake: trawlers, yachts, a tug and container ships, and they burn and sink', 'Race gates are tethered balloons and marker buoys now, and flying into a cable costs you the aircraft', 'Practice targets are old orange bombers flown by radio'];
+const RELEASE = 39, NEWS = ['Everyone has a new voice: all 191 lines at home, on the radio, on the walk-round and in the opening are recorded again', 'Voices at home keep their quiet and their loud moments, and the room round them sounds like a room', 'The radio is clearer: voices stand further above the engine'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });

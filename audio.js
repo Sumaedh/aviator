@@ -1,6 +1,6 @@
 // Sound made on the spot with Web Audio: engine, wind, guns, missiles, explosions and cockpit warning tones. Speech and music are recordings.
 export function createAudio() {
-  let ctx = null, master, duck, radioIn, radioOut, line = null, voices = 'all', noiseBuf, n = {}, muted = false, vol = 0.5;
+  let ctx = null, master, duck, radioIn, radioOut, voiceOut, line = null, voices = 'all', noiseBuf, n = {}, muted = false, vol = 0.5;
   const noise = () => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(); return s; };
   const chain = (...nodes) => { for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]); return nodes; };
   const gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
@@ -11,8 +11,10 @@ export function createAudio() {
     try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
     master = gain(muted ? 0 : vol); duck = gain(1); const comp = ctx.createDynamicsCompressor(); chain(master, duck, comp, ctx.destination);
     // A cockpit radio: only the middle of the voice gets through, pushed until it breaks up a little.
-    const push = ctx.createWaveShaper(), peak = filter('peaking', 1700, 0.9); peak.gain.value = 7; push.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 3.2) * 0.62);
-    radioIn = gain(1); radioOut = gain(muted ? 0 : vol); chain(radioIn, filter('highpass', 380), filter('highpass', 300), peak, push, filter('lowpass', 3100), filter('lowpass', 3600), radioOut, comp);
+    const push = ctx.createWaveShaper(), peak = filter('peaking', 1700, 0.9); peak.gain.value = 4; push.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6) * 1.15);
+    radioIn = gain(1); radioOut = gain(muted ? 0 : vol); 
+    // Voices do not go through `comp`: at 12 to 1 it flattened every rise and fall, and a loud engine pressed them down.
+    const lead = ctx.createDynamicsCompressor(); lead.threshold.value = -12; lead.knee.value = 12; lead.ratio.value = 2.5; lead.attack.value = 0.01; lead.release.value = 0.2; voiceOut = gain(muted ? 0 : vol); chain(voiceOut, lead, ctx.destination); chain(radioIn, filter('highpass', 300), filter('highpass', 260), peak, push, filter('lowpass', 3500), filter('lowpass', 4100), radioOut, lead);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noiseBuf.getChannelData(0); let last = 0; for (let i = 0; i < d.length; i++) { last = (last + 0.04 * (Math.random() * 2 - 1)) / 1.04; d[i] = last * 6 + (Math.random() * 2 - 1) * 0.25; }
     n.jetF = filter('bandpass', 500, 0.7); n.jetG = gain(0); chain(noise(), n.jetF, n.jetG, master);
     n.rumbleG = gain(0); chain(noise(), filter('lowpass', 110), n.rumbleG, master);
@@ -23,9 +25,9 @@ export function createAudio() {
     n.tone = osc('square', 900); n.toneG = gain(0); chain(n.tone, filter('lowpass', 3000), n.toneG, master); room(); read('radio'); read('hale'); if (want) tune(want);
   }
   // Every spoken line is a recording (tools/voices.py) in one of three books, each a file and where every line starts in it and how long it runs. The words are the key, so a caption and its voice cannot drift apart. `radio` is what is said in flight, `hale` his walk round the aircraft and the opening, both there from the start; `voice` is fetched the first time the pilot goes home, and heard in a small room.
-  const told = [], tales = {}; const read = name => tales[name] ||= Promise.all([fetch(`assets/home/${name}.mp3`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)), fetch(`assets/home/${name}.json`).then(r => r.json())]).then(([tape, spots]) => { told.push({ tape, spots, air: name === 'radio' }); }).catch(e => { tales[name] = null; console.warn('voices not loaded, subtitles only:', name, e); });
-  let voiceIn = null, ear = null, spread = null, tick = 0, tock = false, spit = 0.4, hum = null;
-  function room() { const b = ctx.createBuffer(1, ctx.sampleRate * 0.32, ctx.sampleRate), d = b.getChannelData(0), wet = gain(0.16), echo = ctx.createConvolver(); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / d.length * 7); echo.buffer = b; voiceIn = gain(1.7); voiceIn.connect(radioOut); ear = ctx.createAnalyser(); ear.fftSize = 1024; ear.smoothingTimeConstant = 0.3; spread = new Uint8Array(ear.frequencyBinCount); voiceIn.connect(ear); chain(voiceIn, echo, filter('lowpass', 3800), wet, radioOut); hum = gain(0); chain(noise(), filter('lowpass', 240), hum, master); }
+  const told = [], tales = {}; const read = name => tales[name] ||= Promise.all([fetch(`assets/home/${name}.mp3`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)), fetch(`assets/home/${name}.json`).then(r => r.json())]).then(([tape, spots]) => { told.push({ tape, spots, air: name === 'radio', open: name === 'hale' }); }).catch(e => { tales[name] = null; console.warn('voices not loaded, subtitles only:', name, e); });
+  let voiceIn = null, wet = null, ear = null, spread = null, tick = 0, tock = false, spit = 0.4, hum = null;
+  function room() { const b = ctx.createBuffer(2, ctx.sampleRate * 0.32, ctx.sampleRate), echo = ctx.createConvolver(); wet = gain(0.1); for (const ear of [0, 1]) { const d = b.getChannelData(ear); for (let i = Math.round(ctx.sampleRate * 0.012); i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / d.length * 7); } echo.buffer = b; voiceIn = gain(1.7); voiceIn.connect(voiceOut); ear = ctx.createAnalyser(); ear.fftSize = 1024; ear.smoothingTimeConstant = 0.3; spread = new Uint8Array(ear.frequencyBinCount); voiceIn.connect(ear); chain(voiceIn, echo, filter('lowpass', 3800), wet, voiceOut); hum = gain(0); chain(noise(), filter('lowpass', 240), hum, master); }
   function atHome(on) { if (!ctx) return; hum.gain.setTargetAtTime(on ? 0.05 : 0, ctx.currentTime, on ? 0.5 : 0.3); if (on) return read('voice'); tune(null, 3); }
   // Music under a scene (written and played by tools/score.py): one cue at a time, drawn back while somebody speaks. Null lets it die away.
   let air = null, want = null, due = null; const swell = (quick = 0.9) => air && air.g.gain.setTargetAtTime(line ? 0.15 : 0.42, ctx.currentTime, quick);
@@ -42,13 +44,13 @@ export function createAudio() {
   // Says a line and returns how long it takes, 0 when it stays silent. What is said in flight goes over the radio, with its hiss and the click of the switch.
   function say(text, wireless) { hush(); const own = told.find(b => b.spots[text]); if (voices === 'off' || muted || !ctx) return 0;
     if (!own || ctx.state !== 'running') { const asked = performance.now(); due = text; Promise.all(Object.values(tales)).then(() => { const own = told.find(b => b.spots[text]); if (own && due === text && ctx.state === 'running' && performance.now() - asked < (own.air ? 2500 : 15000)) say(text, wireless); }); return 0; }   // the first line after the first click: said as soon as its recording has come
-    const t = ctx.currentTime, [at, secs] = own.spots[text], s = ctx.createBufferSource(), l = line = { s }; s.buffer = own.tape; s.connect(own.air || wireless ? radioIn : voiceIn); s.start(t + 0.07, at, secs); duck.gain.setTargetAtTime(0.4, t, 0.05); swell(0.2);
+    const t = ctx.currentTime, [at, secs] = own.spots[text], s = ctx.createBufferSource(), l = line = { s }; s.buffer = own.tape; s.connect(own.air || wireless ? radioIn : voiceIn); wet.gain.value = own.open ? 0 : 0.1; s.start(t + 0.07, at, secs); duck.gain.setTargetAtTime(own.air ? 0.28 : 0.4, t, 0.05); swell(0.2);
     if (own.air) { l.hiss = noise(); chain(l.hiss, filter('highpass', 900), gain(0.05), radioOut); click(); }
     s.onended = () => { l.hiss?.stop(); if (line !== l) return; line = null; if (own.air) click(); swell(); duck.gain.setTargetAtTime(1, ctx.currentTime, 0.15); }; return secs + 0.07; }
   function click() { const s = noise(), g = gain(0.5), t = ctx.currentTime; chain(s, filter('bandpass', 1500, 0.7), g, radioOut); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07); s.stop(t + 0.08); }   // the press of the transmit switch
   function hush() { due = null; if (line) { const l = line; line = null; l.s.stop(); swell(); duck.gain.setTargetAtTime(1, ctx.currentTime, 0.1); } }
   function hold(on) { if (line) for (const s of [line.s, line.hiss]) if (s) s.playbackRate.value = on ? 0 : 1; }   // a paused flight stops the radio mid-word
-  const level = () => { if (master) master.gain.value = radioOut.gain.value = muted ? 0 : vol; if (muted) hush(); };
+  const level = () => { if (master) master.gain.value = radioOut.gain.value = voiceOut.gain.value = muted ? 0 : vol; if (muted) hush(); };
   return { wake, say, lips, atHome, tune, hearth, effect, hush, hold, talking: () => !!line, voice(v) { voices = v; if (v === 'off') hush(); },
     mute(on) { muted = on; level(); },
     // Called every frame with what the player's aircraft is doing.
