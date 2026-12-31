@@ -22,7 +22,7 @@ export function createShore(renderer, capped, climate, tropic, base = 'assets/')
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aL; varying vec2 vU; flat varying vec2 vL;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vU = uv; vL = aL;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform highp sampler2DArray uRocks; uniform vec4 uClimate; uniform float uTropic; varying vec2 vU; flat varying vec2 vL; const vec3 MEAN[${KINDS}] = vec3[${KINDS}](${mean.map(v => `vec3(${v.map(c => c.toFixed(4))})`)});`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-  vec4 nap_ = texture(uRocks, vec3(vU, vL.x + ${KINDS}.0), vL.y); vec3 P = vFogWorld, own_ = texture(uRocks, vec3(vU, vL.x), vL.y).rgb / MEAN[int(vL.x + 0.5)], top_ = inverseTransformDirection(normalize(vNormal), viewMatrix);
+  vec4 nap_ = texture(uRocks, vec3(vU, vL.x + ${KINDS}.0), vL.y + log2(uFine)); vec3 P = vFogWorld, own_ = texture(uRocks, vec3(vU, vL.x), vL.y + log2(uFine)).rgb / MEAN[int(vL.x + 0.5)], top_ = inverseTransformDirection(normalize(vNormal), viewMatrix);
   float big_ = patchy(P.xz * 0.013), mid_ = patchy(P.xz * 0.21 + P.y * 0.13), fine_ = patchy(P.xz * 1.9 + P.y * 1.3);
   vec3 stone_ = mix(vec3(0.115, 0.108, 0.102), vec3(0.25, 0.225, 0.196), big_) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * mix(vec3(1.0), vec3(0.5, 0.53, 0.46), uTropic);   // the same stone as the land's own cliffs
   stone_ *= mix(vec3(dot(own_, vec3(0.35, 0.45, 0.2))), own_, 0.7 * (1.0 - uClimate.y)); stone_ *= mix(1.0, nap_.r, 0.6);

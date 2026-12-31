@@ -1,6 +1,6 @@
 // What happens to a frame after the world has been drawn, cheapest route first: clouds and contact shade are worked out on a small picture and laid over the
-// full one along its edges, bloom and sun shafts come from smaller pictures still, and one last pass is the lens. When the world is drawn below the
-// screen's own size, the finished picture is enlarged along its edges (AMD FidelityFX Super Resolution 1, EASU, MIT licence), so a slow computer sees nearly what a fast one does.
+// full one along its edges, bloom and sun shafts come from smaller pictures still, then comes the lens. The world is drawn below the screen's own size, and a hair to one side,
+// another one each frame: JOIN lays every frame into a picture of the screen's size, each point moved along with whatever it belongs to, so a dozen coarse frames add up to a fine one. SHOW sharpens that and bends it as a lens does.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
@@ -11,14 +11,14 @@ export const MOVERS = 6;   // aircraft near the camera whose own motion the moti
 // Each such material asks the finished depth how far the solid world is, fades out softly where it meets it (`soft`, metres), and is veiled by as much cloud as lies in front.
 const LATE = { lDepth: { value: null }, lCloud: { value: null }, lDist: { value: null }, lNF: { value: new THREE.Vector4() }, lD: { value: 4 } };   // lNF: near, far, cockpit on, and 1 while the late pass runs
 // half: thick smoke, drawn by the screenful one puff over another, goes into a picture of their own of half the width and height (layer 3), which is then laid over the world. Flames have edges that show, and stay full size.
-const PUFFS = [];
+const PUFFS = [], MARKS = [];   // MARKS: what adds to the picture without saying so in its alpha; while the late pass runs it does, and JOIN knows from it where the last frames have nothing to say (a tracer is somewhere else each time)
 export function late(o, soft = 0.05, lead = 0, half = false) {   // lead: metres it counts as nearer than it is, for a flame that rises out of the thing that would hide its root
-  const m = o.material, whole = m.blending === THREE.CustomBlending, was = m.onBeforeCompile; o.layers.set(half ? 3 : 2); if (half) PUFFS.push(o); o.userData.late = true; if (m.userData.late) return o; m.userData.late = true;
+  const m = o.material, whole = m.blending === THREE.CustomBlending, was = m.onBeforeCompile; o.layers.set(half ? 3 : 2); if (half) PUFFS.push(o); o.userData.late = true; if (m.userData.late) return o; m.userData.late = true; if (m.blendSrcAlpha === THREE.ZeroFactor) MARKS.push(m);
   m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); Object.assign(sh.uniforms, LATE); sh.fragmentShader = sh.fragmentShader.replace(/void main\s*\(\s*\)/, 'void inner_()') + `
     uniform sampler2D lDepth, lCloud, lDist; uniform vec4 lNF; uniform float lD;
     void main() { inner_(); if (lNF.w < 0.5) return; ivec2 p = ivec2(gl_FragCoord.xy)${half ? ' * 2' : ''}; float d = 1.0 / gl_FragCoord.w, z = texelFetch(lDepth, p, 0).x; z = z >= 0.9999999 ? 1e9 : z < 0.0202 && lNF.z > 0.0 ? 0.5 : lNF.x * lNF.y / (lNF.y - z * (lNF.y - lNF.x));
       vec2 g = texelFetch(lDist, min(p / int(lD), textureSize(lDist, 0) - 1), 0).rg; float k = smoothstep(0.0, min(${soft.toFixed(3)}, d * 0.1), z - d + ${lead.toFixed(3)}) * mix(1.0, texture2D(lCloud, (vec2(p) + 0.5) / vec2(textureSize(lDepth, 0))).a, smoothstep(g.y, max(g.x, g.y + 300.0), d));
-      ${whole ? 'gl_FragColor *= k;' : 'gl_FragColor.a *= k;'} }`; };
+      ${whole ? 'gl_FragColor *= k;' : 'gl_FragColor.a *= k;'}${whole && m.blendDst === THREE.OneFactor ? ' gl_FragColor.a = min(max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)), 1.0);' : ''} }`; };
   m.customProgramCacheKey = () => 'late' + soft + lead + whole + half; return o;
 }
 // The half-size smoke over the full-size world: each pixel takes the neighbours that stand as far away as it does, so no edge of an aircraft or a wall is eaten into.
@@ -29,7 +29,7 @@ const blanket = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMa
       vec2 h = gl_FragCoord.xy * 0.5 - 0.5, f = fract(h); ivec2 b = ivec2(floor(h)); float z = far_(P), sum = 0.0; s = vec4(0.0);
       for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), q = clamp(b + o, ivec2(0), H - 1); float y = far_(q * 2), w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) / (0.02 + abs(z - y) / max(z, y)) + 1e-5; s += texelFetch(tPuff, q, 0) * w; sum += w; }
       gl_FragColor = s / sum; }` }));
-blanket.frustumCulled = false; blanket.renderOrder = 2.5; blanket.visible = false; blanket.layers.set(2);
+MARKS.push(blanket.material); blanket.frustumCulled = false; blanket.renderOrder = 2.5; blanket.visible = false; blanket.layers.set(2);
 
 // Two kinds of cellular noise and one smooth one in a block that repeats in every direction: r billowy cloud shape, g b a ever finer wisps. Made once, at start-up.
 export function cloudVolume(n = 64) {
@@ -117,20 +117,19 @@ void main() { ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tNow, 0) - 1; 
   if (z > 1400.0) { gl_FragColor = vec4(1.0); return; }
   for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) { ivec2 q = clamp(p + ivec2(x, y), ivec2(0), top); float k = max(0.0, 1.0 - abs(zAt(q * D + D / 2) - z) / (0.03 * z + 0.05)) + 1e-4; s += texelFetch(tNow, q, 0).r * k; w += k; } gl_FragColor = vec4(s / w); }`;
 // Lay clouds and shade over the full picture. Each full pixel listens to those of its four small neighbours that lie at its own distance, so no cloud leaks round a wing.
-const LAY = `varying vec2 vUv; uniform sampler2D tDiffuse, tCloud, tShade, tDist;\n${DEPTH}
-void main() {
+const LAY = `varying vec2 vUv; uniform sampler2D tDiffuse, tCloud, tShade, tDist; uniform vec2 uJit;\n${DEPTH}
+void main() {   // the clouds are worked out as if the frame were not set to one side (uJit): their own history would go soft from being moved about
   ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tCloud, 0) - 1, small = textureSize(tDist, 0) - 1; int D = int(uD); vec4 px = texelFetch(tDiffuse, p, 0); vec3 col = px.rgb; float z = zAt(p), W = 0.0, V = 0.0, ao = 0.0; vec4 cl = vec4(0.0);
+  vec3 S = vec3(-1.0); float near = z; if (px.a > 0.01 && px.a < 0.99) for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854; ivec2 q = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * 2.0)), ivec2(0), ivec2(uSize) - 1); float zq = zAt(q); near = min(near, zq); if (zq < 1e8 || S.r >= 0.0) continue; vec4 s = texelFetch(tDiffuse, q, 0); if (s.a <= 0.01) S = s.rgb; }
+  bool edge = S.r >= 0.0; if (edge) z = 1e9;   // against the sky, part something and part sky (the sky alone writes no alpha): each part gets the cloud that lies in front of it
   bool before = z < 400.0 && texelFetch(tDist, clamp(p / D, ivec2(0), small), 0).g >= z;                         // in front of all cloud
-  if (!before) { vec2 f = gl_FragCoord.xy / (uD * 0.5) - 0.5, b = floor(f), k = f - b;
+  if (!before) { vec2 f = (gl_FragCoord.xy - uJit * uSize) / (uD * 0.5) - 0.5, b = floor(f), k = f - b;
     for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), top); vec4 n = texelFetch(tCloud, q, 0); float zq = zAt(ivec2(spot(q))), zc = zq < 400.0 && texelFetch(tDist, min(q >> 1, small), 0).g >= zq ? 1e9 : zq, v = ((o.x == 1 ? k.x : 1.0 - k.x) * (o.y == 1 ? k.y : 1.0 - k.y) + 0.001) / (0.02 + (n.a < 0.1 && (zc > 1e8) != (z > 1e8) && texelFetch(tDist, min(q >> 1, small), 0).r < z * 0.95 ? 0.0 : abs(zc - z) / min(zc, z))); cl += n * v; V += v; }
     if (V < 0.5) for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; ivec2 q = clamp(ivec2(round(f + 3.0 * vec2(cos(a), sin(a)))), ivec2(0), top); float zq = zAt(ivec2(spot(q))), zc = zq < 400.0 && texelFetch(tDist, min(q >> 1, small), 0).g >= zq ? 1e9 : zq, v = 0.2 / (0.02 + abs(zc - z) / min(zc, z)); cl += texelFetch(tCloud, q, 0) * v; V += v; } }   // none of the four lies at this distance: ask further round
   if (z < 1400.0) { vec2 f = (gl_FragCoord.xy - 0.5 - floor(uD * 0.5)) / uD, b = floor(f), k = f - b; for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), small); float zq = zAt(q * D + D / 2), w = ((o.x == 1 ? k.x : 1.0 - k.x) * (o.y == 1 ? k.y : 1.0 - k.y) + 0.001) / (0.02 + abs(zq - z) / min(zq, z)); ao += texelFetch(tShade, q, 0).r * w; W += w; } } else ao = W = 1.0;
   cl = before || (z < 1e8 && V < 0.5) ? vec4(0.0, 0.0, 0.0, 1.0) : cl / V; ao /= W; float lum = dot(col, vec3(0.3, 0.6, 0.1)); ao = mix(ao, 1.0, 0.35 * smoothstep(0.6, 2.5, lum));                              // direct sunlight fills a corner that skylight does not reach
-  if (px.a > 0.01 && px.a < 0.99) {   // an edge against the sky, part something and part sky (the sky alone writes no alpha): each part gets the cloud that lies in front of it
-    vec3 S = vec3(-1.0); vec4 C = vec4(0.0); float n = z;
-    for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854; ivec2 q = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * 2.0)), ivec2(0), ivec2(uSize) - 1); float zq = zAt(q); n = min(n, zq); if (zq < 1e8 || S.r >= 0.0) continue; vec4 s = texelFetch(tDiffuse, q, 0); if (s.a > 0.01) continue; S = s.rgb; C = texelFetch(tCloud, clamp(ivec2((vec2(q) + 0.5) / (uD * 0.5)), ivec2(0), top), 0); }
-    if (S.r >= 0.0) { vec3 part = max(col - (1.0 - px.a) * S, 0.0); if (n > 400.0) part = part * C.a + px.a * C.rgb; gl_FragColor = vec4(min(part + (1.0 - px.a) * (S * C.a + C.rgb), 60000.0), 1.0); return; } }
-  gl_FragColor = vec4(min(col * ao * cl.a + cl.rgb, 60000.0), 1.0);
+  if (edge) { vec3 part = max(col - (1.0 - px.a) * S, 0.0); if (near > 400.0) part = part * cl.a + px.a * cl.rgb; gl_FragColor = vec4(min(part + (1.0 - px.a) * (S * cl.a + cl.rgb), 60000.0), 0.0); return; }
+  gl_FragColor = vec4(min(col * ao * cl.a + cl.rgb, 60000.0), 0.0);   // alpha: see MARKS
 }`;
 const DOWN = `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 uPx; uniform float uFirst;
 vec3 s(float x, float y) { vec3 c = texture2D(tDiffuse, vUv + vec2(x, y) * uPx).rgb; if (uFirst > 0.0) { float l = max(c.r, max(c.g, c.b)); c *= max(l - uFirst, 0.0) / max(l, 1e-4); c /= 1.0 + 0.08 * l; } return c; }   // only what is brighter than white glows; one blinding pixel must not flicker the whole glow
@@ -142,78 +141,95 @@ const SHAFT = `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 uSunUv
 void main() { vec3 s = vec3(0.0); vec2 to = uSunUv - vUv; float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // the bright sky round the sun smeared outward along its rays: clouds and ridges throw beams through the haze
   for (int i = 0; i < 16; i++) { float t = (float(i) + j) / 16.0; vec2 p = vUv + to * t * 0.92; vec3 c = texture2D(tDiffuse, p).rgb * uExposure; s += max(c / (c + 0.6) - 0.62, 0.0) * (1.0 - t * 0.6) * smoothstep(0.8, 0.0, length((p - uSunUv) * vec2(uAspect, 1.0))); }
   gl_FragColor = vec4(s / 16.0, 1.0); }`;
-const ENLARGE = `uniform sampler2D tDiffuse; uniform vec2 uIn, uOut; uniform float uGrain, uT;
-void tap(inout vec3 C, inout float W, vec2 o, vec2 d, vec2 l, float lob, float clp, vec3 c) { vec2 v = vec2(dot(o, d), dot(o, vec2(-d.y, d.x))) * l; float d2 = min(dot(v, v), clp), b = 0.4 * d2 - 1.0, a = lob * d2 - 1.0; b *= b; a *= a; b = 1.5625 * b - 0.5625; C += c * b * a; W += b * a; }
-void edge(inout vec2 d, inout float n, float w, float a, float b, float c, float e, float f) { float x = e - b, y = f - a, lx = clamp(abs(x) / max(max(abs(e - c), abs(c - b)), 1e-5), 0.0, 1.0), ly = clamp(abs(y) / max(max(abs(f - c), abs(c - a)), 1e-5), 0.0, 1.0); d += vec2(x, y) * w; n += (lx * lx + ly * ly) * w; }
-vec3 F(ivec2 p) { return texelFetch(tDiffuse, clamp(p, ivec2(0), ivec2(uIn) - 1), 0).rgb; } float L(vec3 c) { return c.g + 0.5 * (c.r + c.b); }
+// tNow: this frame in the screen's colours, its alpha how much of it is fire, smoke or tracer; tGo: how far each point has moved since the last frame. Everything in the small picture lies uJit to one side.
+// tOld's alpha counts the frames a point has been seen, up to three: one that has just come out from behind a wing takes what there is and catches up.
+const JOIN = `uniform sampler2D tNow, tGo, tOld; uniform vec2 uIn, uOut; uniform vec2 uJit; uniform float uCut, uT;
+vec3 yc(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), 0.5 * (c.r - c.b), 0.5 * c.g - 0.25 * (c.r + c.b)); } vec3 rgb(vec3 c) { float t = c.x - c.z; return vec3(t + c.y, c.x + c.z, t - c.y); }
 void main() {
-  vec2 pp = gl_FragCoord.xy * uIn / uOut - 0.5, fp = floor(pp); pp -= fp; ivec2 q = ivec2(fp);
-  vec3 f = F(q), g = F(q + ivec2(1, 0)), j = F(q + ivec2(0, 1)), k = F(q + ivec2(1, 1)), lo_ = min(min(f, g), min(j, k)), hi_ = max(max(f, g), max(j, k)), gap = hi_ - lo_; float grit = (fract(sin(dot(gl_FragCoord.xy + uT * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain;
-  if (max(gap.r, max(gap.g, gap.b)) < 0.008) { gl_FragColor = vec4(mix(mix(f, g, pp.x), mix(j, k, pp.x), pp.y) + grit, 1.0); return; }   // clear sky and haze have no edge to keep
-  vec3 b = F(q + ivec2(0, -1)), c = F(q + ivec2(1, -1)), e = F(q + ivec2(-1, 0)), h = F(q + ivec2(2, 0)), i = F(q + ivec2(-1, 1)), l = F(q + ivec2(2, 1)), n = F(q + ivec2(0, 2)), o = F(q + ivec2(1, 2));
-  float lb = L(b), lc = L(c), le = L(e), lf = L(f), lg = L(g), lh = L(h), li = L(i), lj = L(j), lk = L(k), ll = L(l), ln = L(n), lo = L(o); vec2 d = vec2(0.0); float len = 0.0;
-  edge(d, len, (1.0 - pp.x) * (1.0 - pp.y), lb, le, lf, lg, lj); edge(d, len, pp.x * (1.0 - pp.y), lc, lf, lg, lh, lk); edge(d, len, (1.0 - pp.x) * pp.y, lf, li, lj, lk, ln); edge(d, len, pp.x * pp.y, lg, lj, lk, ll, lo);
-  float r = dot(d, d); d = r < 3e-5 ? vec2(1.0, 0.0) : d / sqrt(r); len *= 0.5; len *= len; float st = 1.0 / max(abs(d.x), abs(d.y)), lob = 0.5 - 0.29 * len, clp = 1.0 / lob, W = 0.0; vec2 l2 = vec2(1.0 + (st - 1.0) * len, 1.0 - 0.5 * len); vec3 C = vec3(0.0);
-  tap(C, W, vec2(0.0, -1.0) - pp, d, l2, lob, clp, b); tap(C, W, vec2(1.0, -1.0) - pp, d, l2, lob, clp, c); tap(C, W, vec2(-1.0, 1.0) - pp, d, l2, lob, clp, i); tap(C, W, vec2(0.0, 1.0) - pp, d, l2, lob, clp, j); tap(C, W, -pp, d, l2, lob, clp, f); tap(C, W, vec2(-1.0, 0.0) - pp, d, l2, lob, clp, e);
-  tap(C, W, vec2(1.0, 1.0) - pp, d, l2, lob, clp, k); tap(C, W, vec2(2.0, 1.0) - pp, d, l2, lob, clp, l); tap(C, W, vec2(2.0, 0.0) - pp, d, l2, lob, clp, h); tap(C, W, vec2(1.0, 0.0) - pp, d, l2, lob, clp, g); tap(C, W, vec2(1.0, 2.0) - pp, d, l2, lob, clp, o); tap(C, W, vec2(0.0, 2.0) - pp, d, l2, lob, clp, n);
-  gl_FragColor = vec4(clamp(C / W, lo_, hi_) + grit, 1.0);
+  vec2 at = gl_FragCoord.xy / uOut, s = (at + uJit) * uIn, b = floor(s), k = uOut / uIn; ivec2 p = ivec2(b), top = ivec2(uIn) - 1; vec3 dx = b.x + vec3(-0.5, 0.5, 1.5) - s.x, dy = b.y + vec3(-0.5, 0.5, 1.5) - s.y;
+  vec3 wx = exp(-1.9 * dx * dx), wy = exp(-1.9 * dy * dy), fx = exp(-1.3 * k.x * k.x * dx * dx), fy = exp(-1.3 * k.y * k.y * dy * dy), m = vec3(0.0), v = m, wide = m, fine = m; float W = 0.0, N = 0.0, hot = 0.0;   // wide: how one frame alone would be enlarged; fine: only what was drawn right here
+  for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) { vec4 t = texelFetch(tNow, clamp(p + ivec2(x - 1, y - 1), ivec2(0), top), 0); vec3 c = yc(t.rgb); float w = wx[x] * wy[y], f = fx[x] * fy[y]; m += c; v += c * c; wide += c * w; W += w; fine += c * f; N += f; hot += t.a * w; }
+  m /= 9.0; v = sqrt(max(v / 9.0 - m * m, 0.0)); wide /= W; hot = min(hot / W * 1.6, 0.85); vec3 c = mix((fine + wide * 0.02) / (N + 0.02), wide, hot);
+  vec3 g = texelFetch(tGo, clamp(p, ivec2(0), top), 0).xyz; vec2 go = g.xy; { vec2 h = texture2D(tGo, s / uIn).xy; if (distance(h, go) < 0.2 * length(go)) go = h; } vec2 uv = at - go;   // the movement runs smoothly over one surface and jumps at its edge
+  float seen = 0.0;
+  if (uCut < 0.5 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) { vec2 q = uv * uOut, o = floor(q - 0.5) + 0.5, f = q - o; seen = texelFetch(tOld, ivec2(q), 0).a * 3.0;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w3 = f * f * (-0.5 + 0.5 * f), w12 = 1.0 - w0 - w3, h0 = (o - 1.0) / uOut, h3 = (o + 2.0) / uOut, h1 = (o + 1.0 - w1 / w12) / uOut;   // a curve through four points each way, in five reads: read straight, the picture would go soft a little more with every move
+    vec4 e = vec4(w12.x * w0.y, w0.x * w12.y, w3.x * w12.y, w12.x * w3.y); float mid = w12.x * w12.y;
+    vec3 old = (texture2D(tOld, vec2(h1.x, h0.y)).rgb * e.x + texture2D(tOld, vec2(h0.x, h1.y)).rgb * e.y + texture2D(tOld, h1).rgb * mid + texture2D(tOld, vec2(h3.x, h1.y)).rgb * e.z + texture2D(tOld, vec2(h1.x, h3.y)).rgb * e.w) / (mid + e.x + e.y + e.z + e.w);
+    float gone = length(go * uOut), slip = min(g.z * 0.25, 1.0), fast = max(min(gone * 0.25, 1.0), slip); vec3 r = v * mix(2.2, 1.1, fast) + 0.004, had = yc(old); old = clamp(had, m - r, m + r);   // nothing older may stray far from what is there now, or it drags behind whatever moves
+    float bare = max(min(gone, 1.0) * smoothstep(0.008, 0.05, distance(had, old)), slip * 0.5); float rush = max(bare, smoothstep(5.0, 14.0, gone)); c = mix(c, wide, rush); N = mix(N, 1.0, rush); hot = max(hot, max(bare, smoothstep(8.0, 20.0, gone)));   // something else was here a frame ago: this has just come out from behind it, and only this frame knows it. What rushes past is a blur anyway
+    c = mix(old, c, max(max(1.0 / (seen + 1.0), mix(0.1, 0.16, fast)) * clamp(N, 0.06, 1.0), hot)); }
+  gl_FragColor = vec4(rgb(c) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy + uT * 61.0, vec2(0.06711056, 0.00583715)))) - 0.5) / 1023.0, min(seen + 1.0, 3.0) / 3.0);
 }`;
+// The last pass: the finished picture seen through a lens (barrel distortion, the corners stay put), each point set off a little from its four neighbours, and grain.
+const SHOW = `varying vec2 vUv; uniform sampler2D tOld; uniform vec2 uOut; uniform float uDistort, uGrain, uT;
+void main() { vec2 c = vUv - 0.5, uv = 0.5 + c * (1.0 + uDistort * dot(c, c)) / (1.0 + uDistort * 0.5), d = 1.0 / uOut; vec3 e = texture2D(tOld, uv).rgb, n = texture2D(tOld, uv + vec2(0.0, d.y)).rgb, s = texture2D(tOld, uv - vec2(0.0, d.y)).rgb, l = texture2D(tOld, uv - vec2(d.x, 0.0)).rgb, r = texture2D(tOld, uv + vec2(d.x, 0.0)).rgb;
+  vec3 lo = min(min(n, s), min(l, r)), hi = max(max(n, s), max(l, r)), a = min(lo, e) / (4.0 * hi + 1e-4), b = (1.0 - max(hi, e)) / (4.0 * lo - 4.0 - 1e-4), g = max(-a, b); float k = max(-0.1875, min(max(g.r, max(g.g, g.b)), 0.0)) * 0.7;   // never past black or white (AMD FidelityFX Super Resolution 1, RCAS, MIT licence)
+  gl_FragColor = vec4((e + k * (n + s + l + r)) / (1.0 + 4.0 * k) + (fract(sin(dot(gl_FragCoord.xy + uT * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain, 1.0); }`;
 
 /** air: the shared air uniforms, airGlsl: their shader text, lensFrag and lensU: the last pass, pit: the cockpit's camera and the hooks round its draw. */
 export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, lensU, pit }) {
   const HALF = { type: THREE.HalfFloatType, depthBuffer: false }, rt = (o = HALF) => new THREE.WebGLRenderTarget(4, 4, o), quad = new FullScreenQuad(), size = new THREE.Vector2(), sizeOut = new THREE.Vector2();
   const D = { tDepth: { value: null }, uProj: { value: new THREE.Vector4() }, uNF: V2(), uSize: { value: size }, uD: { value: 2 }, uPit: { value: 0 } };
   const pass = (frag, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: frag, depthTest: false, depthWrite: false, toneMapped: false });
-  let world, samples = 4; const lit = rt(), now = new THREE.WebGLRenderTarget(4, 4, { ...HALF, count: 2 }), old = [rt(), rt()], shade = [rt({ depthBuffer: false }), rt({ depthBuffer: false })], down = [0, 1, 2, 3, 4].map(() => rt()), up = [0, 1, 2, 3].map(() => rt()), beam = rt(), flat = rt({ depthBuffer: false }), puff = rt(); scene.add(blanket); blanket.material.uniforms.tPuff.value = puff.texture;
-  for (const t of [...now.textures, ...shade.map(t => t.texture)]) t.minFilter = t.magFilter = THREE.NearestFilter;
-  const cloudU = { ...AIR, ...D, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() }, uFrame: { value: 0 }, uSteps: { value: 24 }, uOff: { value: new THREE.Vector2() }, uMist: { value: null }, uMistK: { value: 0 } }, back = { value: new THREE.Matrix4() }, keep = { value: 0 };
-  const M = { cloud: pass(CLOUD(airGlsl), cloudU), gather: pass(GATHER, { ...D, tNow: { value: now.textures[0] }, tDist: { value: now.textures[1] }, tOld: { value: null }, uBack: back, uKeep: keep, uOff: cloudU.uOff }), shade: pass(SHADE, D), soften: pass(SOFTEN, { ...D, tNow: { value: shade[0].texture } }),
-    lay: pass(LAY, { ...D, tDiffuse: { value: null }, tCloud: { value: null }, tShade: { value: shade[1].texture }, tDist: { value: now.textures[1] } }), down: pass(DOWN, { tDiffuse: { value: null }, uPx: V2(), uFirst: { value: 0 } }), up: pass(UP, { tDiffuse: { value: null }, tSharp: { value: null }, uPx: V2(), uMix: { value: 1 } }),
-    copy: pass(`varying vec2 vUv; uniform sampler2D tDiffuse; void main() { gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb, 1.0); }`, { tDiffuse: { value: null } }), shaft: pass(SHAFT, { tDiffuse: { value: lit.texture }, uSunUv: lensU.uSunUv, uAspect: lensU.uAspect, uExposure: lensU.uExposure }), enlarge: pass(ENLARGE, { tDiffuse: { value: flat.texture }, uIn: { value: size }, uOut: { value: sizeOut }, uGrain: { value: 0 }, uT: lensU.uT }) };
-  Object.assign(lensU, D, { tDiffuse: { value: lit.texture }, tBloom: { value: null }, tBeam: { value: beam.texture }, uBack: back, uMov: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4(0, 0, 0, -1)) }, uMovD: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4()) }, uMovG: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4(0, 1, 0, 1e9)) } });
-  M.lens = pass(lensFrag.replace('//DEPTH', DEPTH + `uniform sampler2D tBloom, tBeam; uniform mat4 uBack; uniform vec4 uMov[${MOVERS}], uMovD[${MOVERS}], uMovG[${MOVERS}];`), lensU);
+  let world, samples = 4; const lit = rt(), now = new THREE.WebGLRenderTarget(4, 4, { ...HALF, count: 2 }), old = [rt(), rt()], shade = [rt({ depthBuffer: false }), rt({ depthBuffer: false })], down = [0, 1, 2, 3, 4].map(() => rt()), up = [0, 1, 2, 3].map(() => rt()), beam = rt(), flat = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, count: 2 }), whole = [0, 1].map(() => rt({ depthBuffer: false, type: 'UNSIGNED_INT_2_10_10_10_REV', internalFormat: 'RGB10_A2' })), puff = rt(); scene.add(blanket); blanket.material.uniforms.tPuff.value = puff.texture;
+  Object.assign(flat.textures[1], { type: THREE.HalfFloatType, format: THREE.RGBAFormat }); for (const t of [...now.textures, ...flat.textures, ...shade.map(t => t.texture)]) t.minFilter = t.magFilter = t === flat.textures[1] ? THREE.LinearFilter : THREE.NearestFilter;
+  const cloudU = { ...AIR, ...D, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() }, uFrame: { value: 0 }, uSteps: { value: 24 }, uOff: { value: new THREE.Vector2() }, uMist: { value: null }, uMistK: { value: 0 } }, back = { value: new THREE.Matrix4() }, keep = { value: 0 }, jit = { value: new THREE.Vector2() };   // jit: how far to one side this frame is drawn, in shares of the picture
+  const still = { value: new THREE.Vector4() }; cloudU.uProj = still; const M = { cloud: pass(CLOUD(airGlsl), cloudU), gather: pass(GATHER, { ...D, uProj: still, tNow: { value: now.textures[0] }, tDist: { value: now.textures[1] }, tOld: { value: null }, uBack: back, uKeep: keep, uOff: cloudU.uOff }), shade: pass(SHADE, D), soften: pass(SOFTEN, { ...D, tNow: { value: shade[0].texture } }),
+    lay: pass(LAY, { ...D, uJit: jit, tDiffuse: { value: null }, tCloud: { value: null }, tShade: { value: shade[1].texture }, tDist: { value: now.textures[1] } }), down: pass(DOWN, { tDiffuse: { value: null }, uPx: V2(), uFirst: { value: 0 } }), up: pass(UP, { tDiffuse: { value: null }, tSharp: { value: null }, uPx: V2(), uMix: { value: 1 } }),
+    copy: pass(`varying vec2 vUv; uniform sampler2D tDiffuse; void main() { gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb, 0.0); }`, { tDiffuse: { value: null } }), shaft: pass(SHAFT, { tDiffuse: { value: lit.texture }, uSunUv: lensU.uSunUv, uAspect: lensU.uAspect, uExposure: lensU.uExposure }),
+    join: pass(JOIN, { tNow: { value: flat.textures[0] }, tGo: { value: flat.textures[1] }, tOld: { value: null }, uIn: { value: size }, uOut: { value: sizeOut }, uJit: jit, uCut: { value: 1 }, uT: lensU.uT }), show: pass(SHOW, { tOld: { value: null }, uOut: { value: sizeOut }, uDistort: lensU.uDistort, uGrain: lensU.uGrain, uT: lensU.uT }) };
+  Object.assign(lensU, D, { tDiffuse: { value: lit.texture }, tBloom: { value: null }, tBeam: { value: beam.texture }, tCloud: { value: null }, tDist: { value: now.textures[1] }, uBack: { value: new THREE.Matrix4() }, uJit: jit, uMov: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4(0, 0, 0, -1)) }, uMovM: { value: Array.from({ length: MOVERS }, () => new THREE.Matrix4()) }, uMovG: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4(0, 1, 0, 1e9)) } });
+  M.lens = pass(lensFrag.replace('//DEPTH', DEPTH + `uniform sampler2D tBloom, tBeam, tCloud, tDist; uniform mat4 uBack, uMovM[${MOVERS}]; uniform vec2 uJit; uniform vec4 uMov[${MOVERS}], uMovG[${MOVERS}];`), lensU);
+
   const draw = (m, to) => { quad.material = m; renderer.setRenderTarget(to); quad.render(renderer); };
-  const was = new THREE.Color(), wasVP = new THREE.Matrix4(), wasPos = new THREE.Vector3(), wasDir = new THREE.Vector3(), dir = new THREE.Vector3(), v = new THREE.Vector3(), tag = new Map(), near = []; let flip = 0, frame = 0, fresh = true, shafts = false, plain = false;
+  const was = new THREE.Color(), wasVP = new THREE.Matrix4(), wasPos = new THREE.Vector3(), wasDir = new THREE.Vector3(), dir = new THREE.Vector3(), v = new THREE.Vector3(), tag = new Map(), near = []; const roomVP = new THREE.Matrix4(), roomPos = new THREE.Vector3(), roomDir = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), W = new THREE.Matrix4(); let frames = 0, turn = 0, cut = true, indoors = false, flip = 0, frame = 0, fresh = true, shafts = false, plain = false;
   function movers(list, dt) {   // where each nearby aircraft was a frame ago: it is blurred by its own motion across the picture, and one that flies along with the camera stays sharp
     near.length = 0; for (const m of list) { const r = m.r; m.d = m.pos.distanceTo(camera.position) - r; if (m.d < 4000) near.push(m); } near.sort((a, b) => a.d - b.d);
-    for (let i = 0; i < MOVERS; i++) { const m = near[i], a = lensU.uMov.value[i]; if (!m) { a.w = -1; continue; } const b = lensU.uMovD.value[i], was = tag.get(m.key); v.copy(m.pos).applyMatrix4(camera.matrixWorldInverse); a.set(v.x, v.y, v.z, m.r);
-      if (was && was.distanceToSquared(m.pos) < 1e4) b.set(was.x - m.pos.x, was.y - m.pos.y, was.z - m.pos.z, 0); else b.set(0, 0, 0, 0); b.applyMatrix4(wasVP);
+    for (let i = 0; i < MOVERS; i++) { const m = near[i], a = lensU.uMov.value[i]; if (!m) { a.w = -1; continue; } const was = tag.get(m.key), M = lensU.uMovM.value[i]; v.copy(m.pos).applyMatrix4(camera.matrixWorldInverse); a.set(v.x, v.y, v.z, m.r);
+      if (was && was.pos.distanceToSquared(m.pos) < 1e4) M.compose(was.pos, was.quat, one).multiply(W.compose(m.pos, m.quat, one).invert()).multiply(camera.matrixWorld).premultiply(wasVP); else M.copy(lensU.uBack.value);
       v.set(0, 1, 0).transformDirection(camera.matrixWorldInverse); lensU.uMovG.value[i].set(v.x, v.y, v.z, camera.position.y - m.ground - 0.12); }   // the ground under it stays with the world
-    if (tag.size > 64) tag.clear(); for (const m of list) (tag.get(m.key) || tag.set(m.key, new THREE.Vector3()).get(m.key)).copy(m.pos);
+    if (tag.size > 64) tag.clear(); for (const m of list) { let t = tag.get(m.key); if (!t) tag.set(m.key, t = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() }); t.pos.copy(m.pos); t.quat.copy(m.quat); }
   }
+  const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
   const square = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   return {
     /** Hands over every pass's program at once, each for the kind of picture it is drawn into. */
-    warm() { const flatCam = new THREE.OrthographicCamera(), was = renderer.getRenderTarget(); for (const [k, to] of [...Object.keys(M).map(k => [k, lit]), ['lens', null], ['enlarge', null]]) { square.material = M[k]; renderer.setRenderTarget(to); renderer.compile(square, flatCam); } renderer.setRenderTarget(was); },
+    warm() { const flatCam = new THREE.OrthographicCamera(), was = renderer.getRenderTarget(); for (const k in M) { const to = { lens: flat, join: whole[0], show: null }[k]; square.material = M[k]; renderer.setRenderTarget(to === undefined ? lit : to); renderer.compile(square, flatCam); } renderer.setRenderTarget(was); },
     cloudU, get samples() { return samples; },
     setSize(w, h, outW, outH, q, lite) {   // w, h: pixels the world is drawn at; outW, outH: pixels on the screen
       const s = [2, 2, 4, 4][q], d = lite ? 5 : [4, 4, 4, 3][q]; plain = lite;   // measured on Intel graphics: clouds at a half size cost more than everything else together, at a quarter they look the same
       if (!world || s !== samples) { world?.dispose(); samples = s; world = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }); M.lay.uniforms.tDiffuse.value = world.texture; D.tDepth.value = world.depthTexture; }
-      size.set(w, h); sizeOut.set(outW, outH); D.uD.value = d; cloudU.uSteps.value = lite ? 12 : [16, 18, 20, 32][q]; world.setSize(w, h); lit.setSize(w, h); puff.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); flat.setSize(w, h); const lw = Math.ceil(w / d), lh = Math.ceil(h / d); for (const t of [now, ...shade]) t.setSize(lw, lh); for (const t of old) t.setSize(lw * 2, lh * 2);
+      if (sizeOut.x !== outW || sizeOut.y !== outH) { for (const t of whole) t.setSize(outW, outH); cut = true; } size.set(w, h); sizeOut.set(outW, outH); D.uD.value = d; cloudU.uSteps.value = lite ? 12 : [16, 18, 20, 32][q]; world.setSize(w, h); lit.setSize(w, h); puff.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); flat.setSize(w, h); const lw = Math.ceil(w / d), lh = Math.ceil(h / d); for (const t of [now, ...shade]) t.setSize(lw, lh); for (const t of old) t.setSize(lw * 2, lh * 2);
       down.forEach((t, i) => t.setSize(Math.max(2, w >> i + 1), Math.max(2, h >> i + 1))); up.forEach((t, i) => t.setSize(down[i].width, down[i].height)); beam.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); fresh = true;
     },
     render(dt, list, room) {   // room: a scene of its own that stands over the finished world (home.js), which then shows only through its windows
-      const inside = room?.on, blind = inside && !room.sees();
+      const inside = !!room?.on, blind = inside && !room.sees();
+      const steps = Math.min(64, Math.ceil(8 * (sizeOut.x / size.x) ** 2)), J = jit.value; turn = turn % steps + 1; J.set((halton(turn, 2) - 0.5) / size.x, (halton(turn, 3) - 0.5) / size.y); const aside = (c, k) => { const e = c.projectionMatrix.elements; e[8] -= 2 * J.x * k; e[9] -= 2 * J.y * k; };
+      { const e = camera.projectionMatrix.elements; still.value.set(1 / e[0], 1 / e[5], e[8], e[9]); } aside(camera, 1); if (inside) aside(room.camera, 1); if (inside !== indoors) { indoors = inside; cut = true; }
       const e = camera.projectionMatrix.elements; D.uProj.value.set(1 / e[0], 1 / e[5], e[8], e[9]); D.uNF.value.set(camera.near, camera.far); D.uPit.value = pit.on ? 1 : 0;
-      if (blind) { fresh = true; lensU.uShutter.value = 0; } else {
-      renderer.setRenderTarget(world); renderer.clear(); renderer.render(scene, camera); if (pit.on) { renderer.autoClear = false; pit.before(); renderer.render(scene, pit.camera); pit.after(); renderer.autoClear = true; }
-      camera.getWorldDirection(dir); if (camera.position.distanceTo(wasPos) > 60 || dir.dot(wasDir) < 0.93) fresh = true;       // a cut to another camera: nothing of the last frame can be used
-      if (fresh) wasVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); back.value.multiplyMatrices(wasVP, camera.matrixWorld);
+      if (blind) { fresh = true; for (const a of lensU.uMov.value) a.w = -1; lensU.uShutter.value = 0; } else {
+      AIR.uFine.value = Math.min(1, size.x / sizeOut.x); renderer.setRenderTarget(world); renderer.clear(); renderer.render(scene, camera); if (pit.on) { renderer.autoClear = false; pit.before(); aside(pit.camera, 1); renderer.render(scene, pit.camera); pit.after(); renderer.autoClear = true; } AIR.uFine.value = 1;
+      camera.getWorldDirection(dir); if (camera.position.distanceTo(wasPos) > 60 || dir.dot(wasDir) < 0.93) fresh = cut = true;       // a cut to another camera: nothing of the last frame can be used
+      if (cut) { aside(camera, -1); wasVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); aside(camera, 1); } lensU.uBack.value.copy(back.value.multiplyMatrices(wasVP, camera.matrixWorld));
       lensU.uShutter.value = fresh || dt <= 0 ? 0 : Math.min(1, 0.011 / dt); movers(list, dt);                                   // the shutter is open for a ninetieth of a second, whatever the frame rate
       cloudU.uCamWorld.value.copy(camera.matrixWorld); cloudU.uCamPos.value.copy(camera.position); cloudU.uFrame.value = frame = (frame + 1) % 512; cloudU.uOff.value.set([0, 1, 1, 0][frame & 3], [0, 1, 0, 1][frame & 3]); keep.value = fresh ? 0 : 1;
       draw(M.cloud, now); flip ^= 1; M.gather.uniforms.tOld.value = old[flip ^ 1].texture; draw(M.gather, old[flip]); if (!plain) { draw(M.shade, shade[0]); draw(M.soften, shade[1]); } else if (fresh) { renderer.getClearColor(was); const a = renderer.getClearAlpha(); renderer.setClearColor(0xffffff, 1); renderer.setRenderTarget(shade[1]); renderer.clear(); renderer.setClearColor(was, a); }   // Performance: no contact shade
-      M.lay.uniforms.tCloud.value = old[flip].texture; draw(M.lay, lit);
+      M.lay.uniforms.tCloud.value = lensU.tCloud.value = old[flip].texture; draw(M.lay, lit);
       LATE.lDepth.value = world.depthTexture; LATE.lCloud.value = old[flip].texture; LATE.lDist.value = now.textures[1]; LATE.lD.value = D.uD.value; LATE.lNF.value.set(camera.near, camera.far, pit.on ? 1 : 0, 1);
       const mask = camera.layers.mask; renderer.autoClear = renderer.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = false;
       if (blanket.visible = PUFFS.some(o => o.visible)) { renderer.getClearColor(was); const a = renderer.getClearAlpha(); renderer.setClearColor(0, 0); camera.layers.set(3); renderer.setRenderTarget(puff); renderer.clear(); renderer.render(scene, camera); renderer.setClearColor(was, a); }
-      camera.layers.set(2); renderer.setRenderTarget(lit); renderer.render(scene, camera); blanket.visible = false;
+      for (const m of MARKS) m.blendSrcAlpha = THREE.OneFactor; camera.layers.set(2); renderer.setRenderTarget(lit); renderer.render(scene, camera); blanket.visible = false; for (const m of MARKS) m.blendSrcAlpha = THREE.ZeroFactor;
       camera.layers.mask = mask; renderer.autoClear = renderer.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = true; LATE.lNF.value.w = 0;
       }
-      if (inside) { room.scene.background = blind ? null : lit.texture; renderer.setRenderTarget(world); renderer.clear(); renderer.render(room.scene, room.camera); M.copy.uniforms.tDiffuse.value = world.texture; draw(M.copy, lit); lensU.uShutter.value = 0; }
+      if (inside) { room.scene.background = blind ? null : lit.texture; renderer.setRenderTarget(world); renderer.clear(); renderer.render(room.scene, room.camera); M.copy.uniforms.tDiffuse.value = world.texture; draw(M.copy, lit); lensU.uShutter.value = 0; for (const a of lensU.uMov.value) a.w = -1;
+        const c = room.camera, r = c.projectionMatrix.elements; D.uProj.value.set(1 / r[0], 1 / r[5], r[8], r[9]); D.uNF.value.set(c.near, c.far); D.uPit.value = 0; c.getWorldDirection(v); if (c.position.distanceTo(roomPos) > 0.4 || v.dot(roomDir) < 0.93) cut = true; roomPos.copy(c.position); roomDir.copy(v);
+        aside(c, -1); if (cut) roomVP.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); lensU.uBack.value.multiplyMatrices(roomVP, c.matrixWorld); roomVP.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); }
       down.forEach((t, i) => { const u = M.down.uniforms, src = i ? down[i - 1] : lit; u.tDiffuse.value = src.texture; u.uPx.value.set(0.5 / src.width, 0.5 / src.height); u.uFirst.value = i ? 0 : 1; draw(M.down, t); });
       let low = down[4]; for (let i = 3; i >= 0; i--) { const u = M.up.uniforms; u.tDiffuse.value = low.texture; u.tSharp.value = down[i].texture; u.uPx.value.set(1 / low.width, 1 / low.height); u.uMix.value = 0.9; draw(M.up, up[i]); low = up[i]; } lensU.tBloom.value = low.texture;
       if (lensU.uSunVis.value > 0.001 && !plain) { draw(M.shaft, beam); shafts = true; } else if (shafts) { renderer.setRenderTarget(beam); renderer.clear(); shafts = false; }
-      const grow = sizeOut.x > size.x, g = lensU.uGrain.value; if (grow) { M.enlarge.uniforms.uGrain.value = g; lensU.uGrain.value = 0; draw(M.lens, flat); lensU.uGrain.value = g; draw(M.enlarge, null); } else draw(M.lens, null);
+      draw(M.lens, flat); const last = whole[frames & 1], next = whole[++frames & 1]; M.join.uniforms.tOld.value = last.texture; M.join.uniforms.uCut.value = cut ? 1 : 0; draw(M.join, next); M.show.uniforms.tOld.value = next.texture; draw(M.show, null); cut = false;
+      aside(camera, -1);
       wasVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); wasPos.copy(camera.position); wasDir.copy(dir); fresh = false;
     }
   };

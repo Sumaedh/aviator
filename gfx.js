@@ -12,7 +12,7 @@ import { createWeather } from './weather.js';
 // Uniforms every material shares: where the sun is and what the air looks like.
 export const AIR = {
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uHaze: { value: new THREE.Color(0.6, 0.7, 0.8) }, uGlow: { value: new THREE.Color(1, 0.7, 0.4) },
-  uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uNoise: { value: null }, uVol: { value: null }, uCover: { value: 0.4 },
+  uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uFine: { value: 1 }, uNoise: { value: null }, uVol: { value: null }, uCover: { value: 0.4 },
   uShade: { value: null }, uShadeBox: { value: new THREE.Vector4() },
   uFar: { value: null }, uFarM: { value: new THREE.Matrix4() }, uFarAt: { value: new THREE.Vector4(1e9, 1e9, 1, 1) }, uFarNear: { value: new THREE.Vector3() }, uFarLift: { value: new THREE.Vector3(1, 1, 1) },   // the far shadows (shade.js): the picture, world to picture, its middle (x, z) with reach and a margin in depth; the middle of the sun's own shadow map; a texel and a half in metres, each way
   uReflect: { value: null }, uReflectM: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uMirrorY: { value: 0 },   // the mirror picture of land, ships and aircraft, and the height of the water it was made for: the sea, or a wet runway
@@ -191,9 +191,15 @@ uniform samplerCube uNear; uniform vec4 uNearAt; float near_(vec3 v) { return uN
  return mix(sharp_, wide_, dull_) * envMapIntensity;
 #endif\n$&`); if (C.envmap_physical_pars_fragment.split('sky9(').length !== 4) throw new Error('three.js has changed its sky light'); }
 THREE.ShaderChunk.roughnessmap_fragment += '\n#ifdef USE_FOG\n roughnessFactor *= 1.0 - 0.55 * uWet;\n#endif';
+// The world is drawn below the screen's size, a hair to one side each frame, and put together at full size (post.js): pictures on surfaces are therefore read as finely as the screen shows them, not as the small picture would. uFine is the one size over the other, 1 in the mirror and wherever else nothing is put together.
+const FINE = `uniform float uFine;
+#undef texture2D
+#define texture2D(s, p) texture(s, p, log2(uFine))
+#define textureGrad(s, p, x, y) textureGrad(s, p, (x) * uFine, (y) * uFine)
+`;
 /** Call on every material: hands it the shared air uniforms, then runs any extra shader edits. */
 export function air(material, extra, key) {
-  material.onBeforeCompile = sh => { Object.assign(sh.uniforms, AIR); extra?.(sh); };
+  material.onBeforeCompile = sh => { Object.assign(sh.uniforms, AIR); extra?.(sh); sh.fragmentShader = FINE + sh.fragmentShader; };
   if (extra) material.customProgramCacheKey = () => key;
   return material;
 }
@@ -215,11 +221,16 @@ const GROUND = { temperate: [0.1, 0.13, 0.1], autumn: [0.18, 0.12, 0.06], winter
 const PLACE = { autumn: { sun: 0.7, haze: 2.4, tint: [1.08, 1, 0.88], cover: 0.05, warm: 0.22 }, winter: { sun: 0.42, haze: 1.6, tint: [0.94, 0.99, 1.06], cover: 0.02, cap: [0.8, 0.84, 0.9, 0.95] }, spring: { sun: 0.95, haze: 0.8, tint: [0.97, 1, 1.02], cover: 0.03 },
   desert: { sun: 1.3, haze: 2.6, tint: [1.2, 1, 0.76], cover: -0.2, warm: 0.12, cap: [0.42, 0.3, 0.17, 0.45] }, tropic: { sun: 1.4, haze: 1.5, tint: [0.96, 1.02, 1.03], cover: 0.06 } };
 const LENS_FRAG = `
-uniform sampler2D tDiffuse; uniform float uT, uDistort, uCA, uGrain, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uBolt, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; varying vec2 vUv;
+layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uBolt, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; varying vec2 vUv;
 //DEPTH
 #include <tonemapping_pars_fragment>
-vec2 bend(vec2 uv, float k) { vec2 c = uv - 0.5; return 0.5 + c * (1.0 + k * dot(c, c)) / (1.0 + k * 0.5); } // barrel distortion, corners stay put
 vec3 film(vec3 c) { c = clamp(AgXToneMapping(c * 1.35), 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+float raw(ivec2 p) { return texelFetch(tDepth, clamp(p, ivec2(0), ivec2(uSize) - 1), 0).x; }
+vec2 gone(vec2 uv, ivec2 p) {   // how far what is seen at p has moved across the picture since the last frame, whichever way the frame was set aside
+  float d = raw(p), z = uPit > 0.0 && d < 0.0202 ? 4.0 / (80.0 - d * 50.0 * 79.95) : min(zAt(p), 1e6); vec3 v = ray(uv); if (z > 400.0) { float far = texelFetch(tDist, min(p / int(uD), textureSize(tDist, 0) - 1), 0).r; if (far < z * length(v) && texture2D(tCloud, uv).a < 0.7) z = far / length(v); } v *= z;   // a cloud moves as far as it is away, not as what lies behind it
+  vec4 was = uBack * vec4(v, 1.0);   // d < 0.0202: the cockpit, squeezed into the front of the range by pit.before()
+  for (int i = 0; i < ${MOVERS}; i++) if (distance(v, uMov[i].xyz) < uMov[i].w && dot(uMovG[i].xyz, v) + uMovG[i].w > 0.0) { was = uMovM[i] * vec4(v, 1.0); break; }
+  return was.w > 1e-3 ? uv - uJit - (was.xy / was.w * 0.5 + 0.5) : vec2(0.0); }
 void main() {
   vec2 c = vUv - 0.5; float r2 = dot(c, c);
   if (uHeat > 0.0) { // hot air behind your own engine bends what is seen through it: the picture shimmers along the line from the nozzle (A) to the end of the wake (B)
@@ -230,14 +241,12 @@ void main() {
   if (uDrops > 0.0 && zAt(ivec2(vUv * uSize)) > 1.0) { vec2 c0 = c;   // rain on the canopy: beads that hold a small upside-down picture, and runs torn back by the wind
     for (int k = 0; k < 2; k++) { vec2 g = vUv * vec2(uAspect, 1.0) * (k == 0 ? 11.0 : 23.0); if (k == 0) g.y -= uT * 0.9; vec2 id = floor(g), f = fract(g) - 0.5; vec3 h = fract(sin(vec3(dot(id, vec2(12.99, 78.23)), dot(id, vec2(39.35, 11.13)), dot(id, vec2(73.16, 52.24)))) * 43758.5453);
       vec2 d = (f - (h.xy - 0.5) * 0.6) * vec2(1.0, k == 0 ? 0.45 : 1.0); float r = 0.07 + 0.13 * h.z, a = smoothstep(r, r * 0.55, length(d)) * step(0.62, h.x) * (k == 0 ? 1.0 : smoothstep(0.0, 0.2, fract(uT * 0.35 + h.y)) * smoothstep(1.0, 0.7, fract(uT * 0.35 + h.y))); c -= d * a * uDrops * (k == 0 ? 0.35 : 0.2); }
-    if (zAt(ivec2(bend(0.5 + c, uDistort) * uSize)) < 1.0) c = c0; }   // never a picture of the cockpit's own frame
-  vec2 uv = bend(0.5 + c, uDistort); float z = zAt(ivec2(uv * uSize)); vec3 col = texture2D(tDiffuse, uv).rgb;
-  col.r += texture2D(tDiffuse, bend(0.5 + c, uDistort * (1.0 + uCA))).r - col.r; col.b += texture2D(tDiffuse, bend(0.5 + c, uDistort * (1.0 - uCA))).b - col.b;
-  if (uBlur * uShutter > 0.0 && !(uPit > 0.0 && z < 1.0)) { // motion blur: how far this point has moved across the picture since the last frame, and the light it left on the way while the shutter was open
-    vec3 v = ray(uv) * min(z, 1e6); vec4 was = uBack * vec4(v, 1.0);
-    for (int i = 0; i < ${MOVERS}; i++) if (distance(v, uMov[i].xyz) < uMov[i].w && dot(uMovG[i].xyz, v) + uMovG[i].w > 0.0) { was += uMovD[i]; break; }
-    vec2 go = (uv - (was.xy / max(was.w, 1e-3) * 0.5 + 0.5)) * uShutter * uBlur * step(1e-3, was.w); float far = length(go * vec2(uAspect, 1.0)); go *= min(1.0, 0.045 / max(far, 1e-5));
-    if (far * uSize.y > 1.0) { float j = ign(gl_FragCoord.xy), W = 1.0;
+    if (zAt(ivec2((0.5 + c) * uSize)) < 1.0) c = c0; }   // never a picture of the cockpit's own frame
+  vec2 uv = 0.5 + c; ivec2 P = ivec2(gl_FragCoord.xy), B = P; float z = zAt(ivec2(uv * uSize)), nearest = raw(P); vec4 all_ = texture2D(tDiffuse, uv); vec3 col = all_.rgb; vec2 move = gone(vUv, P);
+  for (int i = 0; i < 8; i++) { ivec2 o = ivec2(i & 1, i >> 1 & 1) * 2 - 1, q = P + (i < 4 ? o : o.x == o.y ? o * ivec2(2, 1) : o * ivec2(1, 2)); float d = raw(q); if (d < nearest) { nearest = d; B = q; } } vec2 with = B == P ? move : gone(vUv + vec2(B - P) / uSize, B); oGo = vec4(with, length((with - move) * uSize), 0.0);   // along an outline the nearer thing's movement counts, or its smoothed edge is left behind; third: how fast what lies behind it slips past
+  if (uBlur * uShutter > 0.0 && !(uPit > 0.0 && z < 1.0)) { // motion blur: the light a point left on its way while the shutter was open
+    vec2 go = move * uShutter * uBlur; float far = length(go * vec2(uAspect, 1.0)); go *= min(1.0, 0.045 / max(far, 1e-5));
+    if (far * uSize.y > 1.0) { float j = fract(ign(gl_FragCoord.xy) + uT * 37.0), W = 1.0;
       for (int i = 0; i < 7; i++) { vec2 p = uv + go * ((float(i) + j) / 7.0 - 0.5); float zp = zAt(ivec2(p * uSize)), w = zp < z * 0.8 ? 0.0 : 1.0; col += texture2D(tDiffuse, p).rgb * w; W += w; }   // something nearer than this point does not smear over it
       col /= W; } }
   col = film(col + texture2D(tBloom, uv).rgb * 0.05);
@@ -261,8 +270,7 @@ void main() {
   float tunnel = smoothstep(0.75 - uG * 0.7, 0.95 - uG * 0.5, sqrt(r2) * 1.6) * step(0.001, uG);
   col = mix(col, vec3(dot(col, vec3(0.33))) * 0.75, uG * 0.6) * (1.0 - tunnel * 0.7);
   col = mix(col, vec3(0.5, 0.02, 0.0), uRed * 0.6) + vec3(1.0, 0.35, 0.1) * uFlash * (0.25 + r2);
-  col += (fract(sin(dot(gl_FragCoord.xy + uT * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain;
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, min(all_.a, 1.0));
 }`;
 // Glass and mist seen from both sides are drawn once, not back and front one after the other: that took two programs each, and three.js worked out which ones again every frame.
 Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { get: () => true, set() {} });
@@ -311,7 +319,7 @@ export function createStage(canvas) {
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
     sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.updateProjectionMatrix(); sh.normalBias = lift; } };
-  const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uCA: { value: 0.035 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
+  const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
