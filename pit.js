@@ -14,8 +14,9 @@ const LOOK = {   // eye: [height, z] of the pilot's eye in each aircraft; seat: 
 for (const k of ['swift', 'marlin']) Object.assign(LOOK[k], { pull: 0.15, roll: 0.4, idle: 0.35, push: 0.75, grip: [0.07, 0.33, -0.01], lever: [0.07, 0.155, 0.09], feet: [0.12, -0.9, -0.62] });
 for (const k of ['peregrine', 'condor']) Object.assign(LOOK[k], { jet: true, pull: 0.15, roll: 0.2, idle: 0.2, push: 0.55, grip: [0, 0.441, 0.025], lever: [0, 0.318, -0.005], feet: [0.13, -0.93, -0.7] });
 const files = new Map(); let base = 'assets/';
-const load = name => files.get(name) || files.set(name, new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${base}${name}.glb`).then(f => { const k = {}; f.scene.updateMatrixWorld(true); f.scene.traverse(o => k[o.name] = o); return ready[name] = k; })).get(name);
-const ready = {}; export const loadCrew = b => { base = b; return load('crew'); };
+let coming = 0; export const busy = () => coming > 0;   // are any of these files still on their way?
+const load = name => files.get(name) || files.set(name, (coming++, new GLTFLoader()).setMeshoptDecoder(MeshoptDecoder).loadAsync(`${base}${name}.glb`).then(f => { const k = {}; f.scene.updateMatrixWorld(true); f.scene.traverse(o => k[o.name] = o); return ready[name] = k; }).finally(() => coming--)).get(name);
+const ready = {}; export const loadCrew = b => { base = b; return load('crew'); }, loadPit = key => load(LOOK[key].file);
 
 // The dark of the cockpit is in the vertices (how much sky each point sees): it dims the light of the sky, never the sun's, which has a shadow map of its own. After dark small red lamps light the panel.
 const inside = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', 'float open_ = mix(0.3, 1.0, pow(vColor.r, 0.5));').replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= open_; reflectedLight.indirectSpecular *= open_ * open_; reflectedLight.directSpecular *= smoothstep(0.3, 0.55, open_); reflectedLight.indirectDiffuse += diffuseColor.rgb * (1.0 - smoothstep(0.2, 0.7, vColor.r)) * uLamps * vec3(0.24, 0.09, 0.035);'); };

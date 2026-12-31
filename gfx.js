@@ -130,7 +130,7 @@ vec3 applyAir(vec3 col, vec3 wp) {
 // Land, sea and grass lie all round the camera, and two thirds of that is behind it. They are kept in order of bearing, the whole round twice over, so that what the camera faces is one unbroken run of them.
 export const SECTORS = 64; const TURN = Math.PI * 2, ray = new THREE.Vector3(), slice = { from: 0, n: SECTORS };
 export const sector = (x, z) => Math.floor((Math.atan2(x, -z) / TURN + 1) * SECTORS) % SECTORS;
-const bearing = (camera, a, b) => { ray.set(a, b, 0.5).applyMatrix4(camera.projectionMatrixInverse).transformDirection(camera.matrixWorld); return Math.atan2(ray.x, -ray.z); };
+const bearing = (camera, a, b) => { const P = camera.projectionMatrix.elements; ray.set((a + P[8]) / P[0], (b + P[9]) / P[5], -1).transformDirection(camera.matrixWorld); return Math.atan2(ray.x, -ray.z); };   // from the sideways part only: the mirror's near plane lies askew
 /** The sectors a camera sees. slack: radians to spare, for what is not quite centred on it or reaches over a sector's edge. */
 export function ahead(camera, slack) { const P = camera.projectionMatrix.elements, m = camera.matrixWorld.elements; slice.from = 0; slice.n = SECTORS;
   if (Math.max(Math.abs(P[0] * m[1] + P[8] * m[9]), Math.abs(P[5] * m[5] + P[9] * m[9])) < Math.abs(m[9]) * 1.1) return slice;   // straight up or straight down is in the picture: it sees all the way round
@@ -264,9 +264,19 @@ void main() {
   col += (fract(sin(dot(gl_FragCoord.xy + uT * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain;
   gl_FragColor = vec4(col, 1.0);
 }`;
+// Glass and mist seen from both sides are drawn once, not back and front one after the other: that took two programs each, and three.js worked out which ones again every frame.
+Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { get: () => true, set() {} });
 export function createStage(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); renderer.debug.checkShaderErrors = /[?&]test/.test(location.search);   // asking after errors waits for the driver, once for every program
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Shaders are translated by the graphics driver, a third of a second each on Intel graphics under Windows. three.js waits for each one where it is first used: on a first visit the page stood still for half a minute.
+  // Handed over together the driver does them side by side in the background. So while `stage.eager` is on, whatever needs a program that is not done yet is left out of the picture until it is.
+  const WAIT = {}, programs = renderer.info.programs, direct = renderer.renderBufferDirect; let open = false;
+  programs.push = function (p) { const get = p.getUniforms; p.getUniforms = () => { if (open && !p.isReady()) throw WAIT; p.getUniforms = get; return get.call(p); }; return Array.prototype.push.call(this, p); };   // the first thing three.js asks of a program it is about to use, before it has changed anything
+  renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => { try { direct(camera, scene, geometry, material, object, group); } catch (e) { if (e !== WAIT) throw e; } };
+  /** Hands over every program the given things will need, seen or not, without waiting for any. */
+  function warm(root, eye = camera, all = scene) { const seen = new Set(), list = []; root.traverse(o => { const m = o.material; if (m) for (const x of Array.isArray(m) ? m : [m]) { const k = [x.id, o.isInstancedMesh, !!o.instanceColor, o.isBatchedMesh, o.isSkinnedMesh, o.geometry?.attributes.color?.itemSize].join(); if (!seen.has(k)) { seen.add(k); list.push(o); } } });
+    const was = renderer.getRenderTarget(); renderer.setRenderTarget(mirror); renderer.compile({ traverse: f => list.forEach(f), traverseVisible() {} }, eye, all); renderer.setRenderTarget(was); }
   const ms = new THREE.Vector2(), scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xffffff, 1e-5); // only switches the shared air on
   const camera = new THREE.PerspectiveCamera(60, 1, 2, 160000);
 
@@ -352,18 +362,19 @@ export function createStage(canvas) {
   const lens = lensU;
   // Planar reflection for the sea: the scene drawn once more from the camera's mirror image below the water, at a third of the size, cut off at the waterline.
   const FIELDS = [[HOME.x + 180, HOME.z, 520, HOME.halfLen + 500, HOME.elev], [ENEMY_BASE.x + 180, ENEMY_BASE.z, 520, ENEMY_BASE.halfLen + 500, ENEMY_BASE.elev], [CARRIER.x, CARRIER.z, 200, 400, CARRIER.deck]], blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;
-  const mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), vcam = new THREE.PerspectiveCamera(), cut = [new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.4)], mv = new THREE.Vector3(), mu = new THREE.Vector3(); let seaMesh;
+  const mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), vcam = new THREE.PerspectiveCamera(), cut = new THREE.Plane(), cv = new THREE.Vector4(), mv = new THREE.Vector3(), mu = new THREE.Vector3(); let seaMesh;
   AIR.uReflect.value = mirror.texture;
   function reflect() {
     const P = camera.position, wet = AIR.uWet.value > 0 && FIELDS.find(f => Math.abs(P.x - f[0]) < f[2] && Math.abs(P.z - f[1]) < f[3] && P.y > f[4] + 0.3 && P.y < f[4] + 130), Y = wet ? wet[4] : 0;   // in the rain near a runway or deck, the mirror is that wet surface
-    const on = !lite && (wet || (quality >= 1 && P.y > 3 && P.y < 1500)); AIR.uReflectOn.value = 0; if (!on) return; cut[0].constant = -Y - (wet ? 0.06 : 0.4); AIR.uMirrorY.value = Y;
+    const on = !lite && (wet || (quality >= 1 && P.y > 3 && P.y < 1500)); AIR.uReflectOn.value = 0; if (!on) return; AIR.uMirrorY.value = Y;
     seaMesh ??= scene.getObjectByName('sea'); { const k = [0.18, 0.22, 0.33, 0.4][quality] * Math.max(scale, 0.7); mirror.setSize(Math.max(4, ms.x * k | 0), Math.max(4, ms.y * k | 0)); }
     vcam.copy(camera); vcam.layers.enable(2); vcam.layers.enable(3); if (camera.view?.enabled) { vcam.projectionMatrix.elements[8] *= -1; vcam.projectionMatrixInverse.copy(vcam.projectionMatrix).invert(); } vcam.position.y = 2 * Y - vcam.position.y;   // the mirror's picture is the other way round, so the menu's sideways shift of the view is too
     camera.getWorldDirection(mv).add(camera.position); mv.y = 2 * Y - mv.y; mu.set(0, 1, 0).applyQuaternion(camera.quaternion); mu.y *= -1; vcam.up.copy(mu); vcam.lookAt(mv); vcam.updateMatrixWorld();
     AIR.uReflectM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(vcam.projectionMatrix).multiply(vcam.matrixWorldInverse);
-    const alpha = renderer.getClearAlpha(), drops = weather.fall.visible; const lawn = scene.getObjectByName('grass'); if (lawn) lawn.visible = false; if (seaMesh) seaMesh.visible = false; sky.visible = weather.fall.visible = false; AIR.uReflect.value = blank; renderer.clippingPlanes = cut; renderer.shadowMap.autoUpdate = false; renderer.setClearAlpha(0);
+    { const e = vcam.projectionMatrix.elements; cut.normal.set(0, 1, 0); cut.constant = -Y - (wet ? 0.06 : 0.4); cut.applyMatrix4(vcam.matrixWorldInverse); const n = cut.normal; cv.set(n.x, n.y, n.z, cut.constant); cv.multiplyScalar(2 / (cv.x * (Math.sign(n.x) + e[8]) / e[0] + cv.y * (Math.sign(n.y) + e[9]) / e[5] - cv.z + cv.w * (1 + e[10]) / e[14])); e[2] = cv.x; e[6] = cv.y; e[10] = cv.z + 1; e[14] = cv.w; vcam.projectionMatrixInverse.copy(vcam.projectionMatrix).invert(); }   // the near plane is laid along the water (Lengyel), so nothing under it is drawn. A clipping plane would do the same with a second set of every program
+    const alpha = renderer.getClearAlpha(), drops = weather.fall.visible; const lawn = scene.getObjectByName('grass'); if (lawn) lawn.visible = false; if (seaMesh) seaMesh.visible = false; sky.visible = weather.fall.visible = false; AIR.uReflect.value = blank; renderer.shadowMap.autoUpdate = false; renderer.setClearAlpha(0);
     weather.px(vcam, mirror.height); renderer.setRenderTarget(mirror); renderer.clear(); renderer.render(scene, vcam); renderer.setRenderTarget(null);
-    renderer.setClearAlpha(alpha); renderer.shadowMap.autoUpdate = true; renderer.clippingPlanes = []; sky.visible = true; weather.fall.visible = drops; AIR.uReflect.value = mirror.texture; AIR.uReflectOn.value = 1; if (seaMesh) seaMesh.visible = true; if (lawn) lawn.visible = true; weather.px(camera, drawnH);
+    renderer.setClearAlpha(alpha); renderer.shadowMap.autoUpdate = true; sky.visible = true; weather.fall.visible = drops; AIR.uReflect.value = mirror.texture; AIR.uReflectOn.value = 1; if (seaMesh) seaMesh.visible = true; if (lawn) lawn.visible = true; weather.px(camera, drawnH);
   }
   // What stands round the player's aircraft while it is on or near the ground, for its paint and glass to mirror: a cube of small pictures taken from where it stands, without it. One side is drawn at a time, every
   // fourth frame while it rolls and every eighth while it stands; the blurred copies three.js makes of a picture do for the duller paint.
@@ -383,7 +394,7 @@ export function createStage(canvas) {
     lens.uDrops.value += ((falling === 'rain' && pit.on && camera.position.y < 1900 ? 1 : 0) - lens.uDrops.value) * (dt ? Math.min(1, dt * 2) : 1); weather.update(dt, camera, falling, drawnH);
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
-    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; timed(() => { if (!room?.on || room.sees()) { reflect(); around(); } post.render(dt, movers, room); }); pace(dt);
+    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; open = stage.eager; const off = []; if (stage.whole) { stage.whole = false; scene.traverse(o => { if (o.frustumCulled && o.material) { o.frustumCulled = false; off.push(o); } }); } timed(() => { if (!room?.on || room.sees()) { reflect(); around(); } post.render(dt, movers, room); }); open = false; for (const o of off) o.frustumCulled = true; pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
   // Where the browser can time the graphics chip, a slow processor is not mistaken for slow graphics.
@@ -400,7 +411,7 @@ export function createStage(canvas) {
     want = Math.min(1, Math.max(0.3, want)); if (Math.abs(want - was) < 0.01) return;
     quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); wait = 0; avg = 1 / 58; gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
-  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
+  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
   setTime('golden');
   return stage;
 }

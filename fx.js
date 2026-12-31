@@ -75,7 +75,7 @@ export function createFx(scene, camera, stage) {
     const ray = (w, h, a) => { const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)'); x.save(); x.translate(128, 128); x.scale(w, h); x.fillStyle = g; x.beginPath(); x.arc(0, 0, 1, 0, 6.283); x.fill(); x.restore(); };
     ray(22, 22, 1); ray(60, 60, 0.35); ray(128, 5, 0.9); ray(5, 70, 0.6); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   const glints = Array.from({ length: 16 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; s.renderOrder = 4; scene.add(late(s, 1)); return s; });
-  const glow = new THREE.PointLight(0xfff0d0, 0, 160, 1.6); glow.name = 'glow'; glow.layers.enableAll(); scene.add(glow);                                // your own flares light your aircraft from below
+  const glow = new THREE.PointLight(0xfff0d0, 0, 160, 1.6); glow.name = 'glow'; /* your own flares light your aircraft from below */ const flame = new THREE.PointLight(0xffa066, 0, 40, 2); for (const l of [glow, flame]) { l.layers.enableAll(); scene.add(l); }   // flame: the afterburner on the tail of your own aircraft, lent to whichever jet you fly (parts.lamp says where and how bright). Both are always there: with another number of lights every lit material is translated again
   const bits = []; const blast = { t: 0, k: 0, pos: new THREE.Vector3() };                                          // burning pieces thrown out of a burst, each drawing its own thread of smoke; the light of the latest burst nearby
   const fires = []; // long-burning wrecks: { pos, until, size }
 
@@ -145,6 +145,7 @@ export function createFx(scene, camera, stage) {
       if (dt > 0) { fire.emit(x, y, z, f.vel.x * 0.5 + R(10), f.vel.y * 0.5 + R(10), f.vel.z * 0.5 + R(10), 0.4, 0.3 + Math.random() * 0.45, 7, 4.6, 1.8, 0, 1.5, 12);
         const b = 0.55 + 0.9 * on; smoke.emit(x + R(0.6), y + R(0.6), z + R(0.6), f.vel.x * 0.12 + R(1.5), f.vel.y * 0.12 + 1 + R(1.5), f.vel.z * 0.12 + R(1.5), 1.6, 2.2 + Math.random() * 1.6, b, b * 0.97, b * 0.9, 3.2, 0.8, -0.4, 0.42); trails.add(f, f.pos, 1.7, 7, 5); } }
     for (; gi < glints.length; gi++) glints[gi].visible = false; glow.intensity = lit * 900; if (gun && !lit) { glow.position.copy(gun); glow.intensity = 50 + Math.random() * 110; } else if (blast.t > 0 && !lit) { blast.t -= dt; glow.position.copy(blast.pos); glow.intensity = blast.k * 40 * Math.max(0, blast.t); }   // the muzzle flash lights the nose
+    { const own = crafts.find(c => c.group.userData.lamp)?.group, L = own?.userData.lamp; flame.intensity = own?.visible ? L.power : 0; if (flame.intensity) L.getWorldPosition(flame.position); }
     tracks.update(dt, crafts);
     // Aircraft: battle damage smoke, fire on the way down, vapour off the wingtips, contrails.
     for (const { ac, group } of crafts) {

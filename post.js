@@ -181,7 +181,10 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
       v.set(0, 1, 0).transformDirection(camera.matrixWorldInverse); lensU.uMovG.value[i].set(v.x, v.y, v.z, camera.position.y - m.ground - 0.12); }   // the ground under it stays with the world
     if (tag.size > 64) tag.clear(); for (const m of list) (tag.get(m.key) || tag.set(m.key, new THREE.Vector3()).get(m.key)).copy(m.pos);
   }
+  const square = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   return {
+    /** Hands over every pass's program at once, each for the kind of picture it is drawn into. */
+    warm() { const flatCam = new THREE.OrthographicCamera(), was = renderer.getRenderTarget(); for (const [k, to] of [...Object.keys(M).map(k => [k, lit]), ['lens', null], ['enlarge', null]]) { square.material = M[k]; renderer.setRenderTarget(to); renderer.compile(square, flatCam); } renderer.setRenderTarget(was); },
     cloudU, get samples() { return samples; },
     setSize(w, h, outW, outH, q, lite) {   // w, h: pixels the world is drawn at; outW, outH: pixels on the screen
       const s = [2, 2, 4, 4][q], d = lite ? 5 : [4, 4, 4, 3][q]; plain = lite;   // measured on Intel graphics: clouds at a half size cost more than everything else together, at a quarter they look the same
