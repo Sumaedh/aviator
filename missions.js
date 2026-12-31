@@ -4,6 +4,8 @@
 import { SPECS } from './sim.js';
 import { ACES, christen } from './aces.js';
 import { Run } from './endless.js';
+import { WAY, NOTCH, DOOR } from './fjord.js';
+import { Vector3 } from 'three';
 import { HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, surface, tilt } from './terrain.js';
 
 const FLEET = { jet: { light: 'peregrine', heavy: 'condor', bomber: 'jetBomber', speed: 230 }, prop: { light: 'swift', heavy: 'marlin', bomber: 'propBomber', speed: 115 } };
@@ -113,6 +115,18 @@ export const EVENTS = [
 // Every name in it is invented.
 const lv = id => EVENTS.flatMap(e => e.levels).find(l => l.id === id);
 const ch = (id, from, title, place, when, intro, radio, outro, [land, time = lv(from).time] = when.split(' ')) => ({ ...lv(from), id, title, par: null, time, story: { place, land, intro, radio, outro } });   // no par: a chapter is told, not raced
+// Chapter 9 has a set-up of its own: eight of the ten go for the airfield, you and Rook go up the fjord behind it (fjord.js) for the tunnel where their bombs are kept. Missile sites stand back from the rim: they see what flies above it.
+const SITES = [[-1300, -43320], [-3420, -40920], [6290, -38370], [4420, -41560], [990, -40870], [2440, -35950]], HALF = 11;   // HALF: the point of the way from which a pilot who is lost further on starts again
+const TEN = { start: 'air', at: [-11800, 90, -43200, PI / 2], from: HALF, throttle: 0.62, brief: 'Follow the fjord and stay below the ridges: whatever flies above them is seen and shot at. The bombs are for the doors at the foot of the last wall.',
+  setup(m, o) { const [x, z] = DOOR; m.wingmen(1); m.valley(o.from || 0);
+    for (const [sx, sz] of SITES) m.ground('sam', sx, sz, null, { ridge: 2.5, set: true }); m.ground('aaa', x + 170, z - 420, null, { ridge: 1.5, range: 2000, spread: 0.032 });
+    const door = m.ground('tunnel', x, z, 'door', { heading: 0, set: true }); if (m.bombs < 2) door.hp = door.maxHp = 170;                                                                            // one bomb is all some aircraft carry
+    const field = [['fuel', E.x + 350, E.z - 600], ['hangar', E.x + 360, E.z - 280], ['fuel', E.x + 394, E.z - 622], ['hangar', E.x + 360, E.z + 20]].map(([k, gx, gz]) => m.ground(k, gx, gz, null, { quiet: true }));
+    m.then('way', 'Follow the fjord. Stay below the ridges', { list: WAY, leg: o.from || 0, label: 'WAY' }).then('destroyGround', 'Break the tunnel doors with your bombs', 'door').then('way', 'Pull up! Out over the wall', { list: NOTCH, leg: 0, label: 'OUT', up: 130, over: p => p.z > NOTCH[2][1] });
+    m.cue(s => door.alive && door.hp < door.maxHp, 'crack');
+    m.cue(s => door.alive && !s.player.stores.bomb && !s.battle.missiles.some(k => k.kind === 'bomb'), 'dry', 4, s => { const w = s.battle.aircraft[1]; if (door.alive) s.battle.hurtGround(door, 999, w); });   // he has seen it, and he has two of his own
+    [[1.1, -9, 6, 14], [2.3, 13, 9, 4], [3.8, -2, 12, 24]].forEach(([wait, a, b, c]) => m.cue(() => !door.alive, null, wait, s => s.battle.events.push({ type: 'explosion', pos: new Vector3(x + a, door.pos.y + b, z + c), size: 42, ground: true })));   // what is stored in there goes up a piece at a time
+    m.cue(s => !door.alive, 'gone', 5, s => field.forEach((g, i) => m.cue(() => true, null, i * 1.7, () => s.battle.hurtGround(g, 999, null)))); } };
 export const STORY = [
   ch('n1', 'd1', 'First Light', 'Kestrel Field, Calder Islands. 06:40', 'spring golden', ['You came in on the night ferry with a kit bag and a logbook. Seven Squadron has four aircraft that fly, and one of them is yours.', 'Wing Commander Hale wants to see you take it off the ground before breakfast.'],
     [[1.5, 'Tower', 'Kestrel Tower. The runway is yours. Full power.'], ['o0', 'Tower', 'Wheels up. Two gates over the bay, then tea.'], ['o1', 'Rook to Pike', 'Well, he can steer. That’s a shilling you owe me, Pike.']], 'Hale signs your logbook without looking up. "You will do. Briefing at noon." On the way out you came low over the house on Skerry Point. The lamp was dark, and somebody was standing by the wall.'),
@@ -130,8 +144,10 @@ export const STORY = [
     [[2, 'Rook', 'Stay below the ridge. It cannot shoot what it cannot see.'], [20, 'Rook', 'They’ve got me bracketed. Good. That’s them not looking at you.'], [42, 'Rook', 'I’m hit. No. No, leave me, finish it! Finish it!', 'hurt'], ['o0', 'Lighthouse', 'Their screens have gone dark. Come home.'], ['o0', 'Rook to Lighthouse', 'I can’t, love. There’s nothing left in her. I’m putting down on the road.', 'hurt'], ['o0', 'Pike to all', 'Rook? Rook! Somebody answer him! Rook!']], 'Rook covers you in and takes the flak meant for you. He puts down on the coast road with two hundred holes in his wings. You land beside him on one good wheel and will not get out until they have carried him off. Pike goes into the sea north of the strait. Nobody sees a parachute. Sabre does not say that she told you so. It would have been easier if she had.'),
   ch('n8', 'i5', 'Storm Front', 'The northern approaches. 15:40', 'winter', ['You go to Hale to ask for your name back. "I never took it down," he says. North, into the weather. They are coming under the storm because they think nobody will fly in it.', 'Lighthouse cannot see them, and neither can you. Yet.'],
     [[2, 'Lighthouse', 'Nothing on the scope. They are in there somewhere.'], [16, 'Rook', 'Your hand’s on the throttle, then. Good. Leave it there.'], [42, 'Rook', 'Lightning is not flak. I keep telling myself.'], [64, 'Lighthouse', 'I’ve lost you off the scope. Say something. Say anything.'], ['o0', 'Rook', 'Look down. Low, to the north. Somebody’s lit a lamp.']], 'You land with ice on the leading edges. On the way in there was a light, low down in the north, turning: a flash, six seconds, and again. Tully has mended the lamp. Hale is waiting on the apron in the sleet, and he is nearly smiling.'),
-  ch('n9', 's6', 'Ten Names', 'Ostrand forward airfield. 17:50', 'winter dusk', ['Every raid has come from one airfield. Hale draws a circle round it on the map, then chalks ten names on the board: the ten best of the course, and nobody else. Sabre is the first.', '"No more defending," he says. "These ten go and close it." The last name he writes is yours.'],
-    [[2, 'Lighthouse', 'Aircraft in the open. Make every pass count.'], [11, 'Sabre to all', 'On my count, and nobody gets clever. Three. Two. One. Go!'], [42, 'Sabre to all', 'There’s one behind me. I can’t shake him. Somebody!'], [47, 'Rook to Sabre', 'He’s not behind you now. You’re welcome.'], ['o0', 'Sabre to all', 'It’s burning. All of it. Count off. I want to hear ten.']], 'Ten names went out and ten came back, the last of them by the light on Skerry Point. Their bombers do not come the next day, or the day after.'),
+  Object.assign(ch('n9', 's6', 'Ten Names', 'The fjord behind the Ostrand airfield. 17:50', 'winter dusk', ['Every raid has come from one airfield, and every bomb they drop is kept in the mountain behind it, in a tunnel, behind steel doors. Hale chalks ten names on the board: the ten best of the course, and nobody else. Sabre is the first.', '"Eight of you go for the field and make all the noise you can," he says. "Two go up the fjord, too low for their radar, and put their bombs through those doors." He looks at Rook. Then he writes the last name, and it is yours.'],
+    [[1.5, 'Sabre to all', 'On my count, and nobody gets clever. Three. Two. One. Go!'], [9, 'Lighthouse', 'Stay under the ridges, both of you. The moment you’re above them, they can see you.'], ['w4', 'Rook', 'I’m right behind you. I can’t see a thing but you, so don’t hit anything.'], ['seen', 'Lighthouse', 'They’ve seen you! Get down! Get down!'], ['w13', 'Rook', 'There’s the saddle! Over the top, hard right, and it’s straight ahead!'], ['w16', 'Rook', 'There they are. The doors. Steady. Steady.'],
+      ['crack', 'Rook', 'You’ve cracked it! Put the other one through the hole!'], ['dry', 'Rook', 'You’re dry! My turn. Keep going, keep climbing!'], ['gone', 'Rook', 'It’s gone! It’s gone! Now pull! Pull up!'], ['his', 'Rook to Sabre', 'He’s not behind you now. You’re welcome.'], ['mine', 'Sabre', 'I owe you one, Kestrel. Don’t make me say it twice.'],
+      ['o3', 'Sabre to all', 'It’s burning. All of it. Count off. I want to hear ten.'], ['o3', 'Rook to Sabre', 'Two.'], ['o3', 'Kestrels to Sabre', 'Three. Four. Five. Six. Seven. Eight.'], ['o3', 'Pike to Sabre', 'Nine! Nine’s here! I’m here!'], ['o3', '{you} to Sabre', 'Ten…']], 'Ten names went out and ten came back, the last of them by the light on Skerry Point. The mountain burned for two days. Their bombers do not come the next day, or the day after.'), TEN),
   ch('n10', 'a7', 'The Magpie', 'Over Calder Bay. 20:10', 'spring', ['One of theirs has eleven kills and flies alone at dusk. Their radio calls him the Magpie.', 'This evening he asked the tower, on your own frequency, for you by name.'],
     [[2, 'Magpie', 'I have read about you. Let us find out how much is true.'], [22, 'Magpie', 'You turn like a man with somebody to go home to.'], [46, 'Rook', 'He turns better than you. Do not fight his fight.'], [66, 'Magpie', 'Yes. That was good. Again.'], ['o0', 'Lighthouse', 'That was his frequency. There’s nobody on it now.']], 'He does not get out. You go round once more, in case, and then you go home.'),
   ch('n11', 'd3', 'Homecoming', 'Kestrel Field. 17:10', 'spring', ['The cease-fire came over the radio at ten past five.', 'There is one thing left to do, and it is the thing you learned first.'],
@@ -199,6 +215,9 @@ const TURNS = {
     go(m, [a]) { m.near(a, 5000, 2.6, 700); m.then('destroyAir', 'Shoot down Nightjar', 'turn'); } },
   i7: { at: s => left(s, 'raid') < 4, wait: 2, says: [LH, 'It’s Heron and the Magpie, both of them. But look behind you: every Kestrel we have is off the ground!'], cast: [['light', { ace: 'Magpie' }], ['light', { ace: 'Heron' }], ['light', { friend: 'Moose' }], ['heavy', { friend: 'Dutch' }]], par: [90, 65],
     go(m, [a, b, c, d]) { m.near(a, 8500, 0.2, 400); m.near(b, 9000, -0.2, 1800); m.near(c, 1400, 2.8, 200); m.near(d, 1500, -2.8, 200); m.then('destroyAir', 'Shoot down Magpie and Heron', 'turn'); } },
+  n9: { at: s => s.objectives[2].done || s.objectives[2].arg.leg > 1, wait: 0.2, says: ['Sabre to all', 'There’s one behind me. I can’t shake him. Somebody!'], cast: [['light', { friend: 'Sabre' }], ['light', V], ['heavy', V]],
+    go(m, [sabre, foe, other], s) { const w = s.battle.aircraft[1]; w.ai.trail = null; m.near(sabre, 4300, 0.35, 250, 1.2); m.behind(foe, sabre, 650); m.near(other, 6500, -0.5, 700); sabre.spared = true; sabre.hp *= 0.7; if (s.player.spec.stores.aam) s.player.weapon = 'aam'; s.player.target = foe;
+      m.then('destroyAir', 'Get the fighter off Sabre’s tail', 'turn').keep = sabre; m.cue(() => !foe.alive && foe.downedBy === s.player, 'mine'); m.cue(() => !foe.alive && foe.downedBy !== s.player, 'his'); } },
   furball: { at: s => left(s, 'foe') < 2, wait: 4, says: [LH, 'One more coming, and this one has a name.'], cast: [['light', { ace: true }]],
     go(m, [a]) { m.near(a, 8000, 0.3, 600); m.then('destroyAir', `Shoot down ${a.name}`, 'turn'); } }
 };
@@ -207,13 +226,13 @@ const SOLO = ['instant', 'duel', 'survival', 'endless', 'arena'];   // the odds 
 export function startMission(def, battle, playerKey, options = {}) {
   battle.reset();
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
-  const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, offered: false, par: null, turn: null, api: null };
+  const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, offered: false, par: null, turn: null, api: null, cues: [], from: 0 };
   const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey], at = start === 'air' && !options.spawn && def.at, turn = at ? at[3] : 0;
   if (start === 'runway') player.park(HOME.x, HOME.elev, HOME.z + 640, 0);   // abeam the shelters and the tower, with 1,900 m of runway ahead
   else if (start === 'carrier') { player.park(C.x + C.cat[0], C.deck, C.z + C.cat[1], C.cat[2]); player.cat = true; }
   else if (start === 'approach') { const z = HOME.z + HOME.halfLen + 7000; player.place(HOME.x, Math.max(HOME.elev + 420, terrainHeight(HOME.x, z) + 300), z, 0, sp.vStall * 1.7); player.input.throttle = 0.5; }
   else if (options.spawn) { const p = options.spawn; player.place(p.x, p.y, p.z, p.heading, F.speed); player.input.throttle = 0.85; }
-  else { const [x, y, z, h] = at || [HOME.x, 1500, HOME.z - 5000, 0]; player.place(x, y, z, h, F.speed); player.input.throttle = 0.85; }
+  else { const [x, y, z, h] = at || [HOME.x, 1500, HOME.z - 5000, 0]; player.place(x, y, z, h, F.speed); player.input.throttle = era === 'jet' && def.throttle || 0.85; }
   let names = 0, wing = false;
   const api = {
     enemy(kind, x, y, z, heading, o = {}) { if (at) { const r = x - HOME.x, f = HOME.z - 5000 - z; x = at[0] + r * Math.cos(turn) + f * Math.sin(turn); z = at[2] + r * Math.sin(turn) - f * Math.cos(turn); y = Math.max(y, terrainHeight(x, z) + 700); heading += turn; }
@@ -228,6 +247,13 @@ export function startMission(def, battle, playerKey, options = {}) {
     near(ac, d, side, up, way = 0) { const p = player.pos, h = player.heading + side, x = p.x + Math.sin(h) * d, z = p.z - Math.cos(h) * d; ac.place(x, Math.min(6500, Math.max(p.y + up, terrainHeight(x, z) + 350, 350)), z, h + PI + way, F.speed); ac.ai.patrol = { x: p.x, y: 1500, z: p.z }; },
     behind(ac, of, d) { const h = of.heading, x = of.pos.x - Math.sin(h) * d, z = of.pos.z + Math.cos(h) * d; ac.place(x, Math.max(of.pos.y + 80, terrainHeight(x, z) + 300), z, h, F.speed); ac.ai.prey = of; ac.target = of; },
     raider(ac, x, z, to, agl) { const h = Math.atan2(to.x - x, z - to.z), y = Math.max(0, terrainHeight(x, z), terrainHeight(x + Math.sin(h) * 2500, z - Math.cos(h) * 2500)) + agl; ac.place(x, y, z, h, F.speed * (ac.spec.bomber ? 0.8 : 1)); ac.ai.mode = 'cruise'; ac.ai.pace = ac.spec.power ? 0.5 : 0.35; ac.ai.waypoint = { x: to.x, y: Math.max(260, agl), z: to.z }; },
+    /** A way that is followed at low level: the first wingman comes along behind, and the bombs are in hand. From a point further on, everyone starts there. */
+    valley(from) { const w = battle.aircraft[1]; if (from) { const [x, z, y] = WAY[from], [x2, z2] = WAY[from + 1], h = Math.atan2(x2 - x, z - z2); player.place(x, Math.max(y, 0) + 130, z, h, F.speed); w.place(x - Math.sin(h) * F.speed * 2.5, Math.max(y, 0) + 140, z + Math.cos(h) * F.speed * 2.5, h, F.speed); }
+      else w.place(player.pos.x - Math.sin(player.heading) * F.speed * 2.5, player.pos.y + 8, player.pos.z + Math.cos(player.heading) * F.speed * 2.5, player.heading, F.speed);
+      w.ai.lag = 10; w.ai.at = 47; w.ai.crumb = 0; w.ai.trail = Array.from({ length: 48 }, (_, i) => new Vector3().copy(player.pos).addScaledVector(player.vel, (i - 47) * 0.25)); player.weapon = 'bomb'; s.from = from; },
+    get bombs() { return player.spec.stores.bomb; },
+    /** Something that happens on the way: once `when` is true and `wait` seconds have passed, the radio lines under `key` are said and `go` is done. */
+    cue(when, key, wait = 0, go) { s.cues.push({ when, key, wait, go }); },
     failIf(fn, why) { s.fails.push({ fn, why }); }
   };
   def.setup(api, options); if (!wing && !options.spawn && !SOLO.includes(def.id)) { api.wingmen(1); if (def.id === 'n4') { const w = battle.aircraft.at(-1); w.pos.z += 14000; w.pos.y += 300; } }   // nobody flies alone: a level that names no wingmen still gets one (in chapter 4 he is a minute behind)
@@ -246,6 +272,7 @@ const CHECK = {
   gates: s => s.gate >= s.gates.length,
   destroyAir: (s, o) => !s.battle.aircraft.some(a => a.tag === o.arg && a.alive),
   leave: (s, o) => Math.hypot(s.player.pos.x - o.arg.x, s.player.pos.z - o.arg.z) > o.arg.far || !s.battle.aircraft.some(a => a.tag === o.arg.tag && a.alive),
+  way: (s, o) => { const w = o.arg, L = w.list, p = s.player.pos; for (let i = L.length - 1; i >= w.leg; i--) if (Math.hypot(p.x - L[i][0], p.z - L[i][1]) < 620) { if (L === WAY) { if (i >= s.def.from) s.from = s.def.from; for (let k = w.leg; k <= i; k++) s.battle.events.push({ type: 'cue', key: 'w' + k }); } w.leg = i + 1; break; } return w.leg >= L.length || !!w.over?.(p); },
   destroyGround: (s, o) => !s.battle.ground.some(g => g.tag === o.arg && g.alive),
   land: (s, o) => { const p = s.player; if (!p.onGround || p.vel.length() > 6 || p.airTime > 5) return false; const k = surface(p.pos.x, p.pos.z).kind; return o.arg === 'any' ? k === 'runway' || k === 'deck' : o.arg === 'deck' ? k === 'deck' : k === 'runway' && Math.abs(p.pos.z - HOME.z) < HOME.halfLen + 800; }
 };
@@ -257,6 +284,7 @@ export function updateMission(s, dt) {
   if (p.touchdown && !s.landing && p.onGround && s.time > 5) s.landing = p.touchdown;
   if (!p.onGround) s.landing = null;
   s.run?.step(dt);
+  for (let i = s.cues.length; i--;) { const q = s.cues[i]; if (!q.on && q.when(s)) { q.on = true; if (q.key) s.battle.events.push({ type: 'cue', key: q.key }); } if (q.on && (q.wait -= dt) <= 0) { s.cues.splice(i, 1); q.go?.(s); } }
   const o = s.objectives[s.current];
   if (o?.keep?.spared && (o.grace -= dt) < 0) o.keep.spared = false;   // shot about, but not shot down before there was time to help
   if (o && o.lost?.()) { o.missed = true; s.current++; s.battle.events.push({ type: 'missed', text: o.text }); }
@@ -271,6 +299,7 @@ export function updateMission(s, dt) {
 export function marker(s) { // where the HUD should point next
   const o = s.objectives[s.current]; if (!o) return null;
   if (o.type === 'gates' && s.gates[s.gate]) return { ...s.gates[s.gate], label: `GATE ${s.gate + 1}/${s.gates.length}` };
+  if (o.type === 'way') { const [x, z] = o.arg.list[Math.min(o.arg.leg, o.arg.list.length - 1)]; return { x, y: Math.max(0, terrainHeight(x, z)) + (o.arg.up || 90), z, label: o.arg.label }; }
   if (o.type === 'land') return o.arg === 'deck' ? { x: C.x + C.strip(100), y: C.deck, z: C.z + 100, label: 'CARRIER' } : { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' };
   if (o.type === 'leave') return { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' };
   return null;

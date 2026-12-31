@@ -1,0 +1,5 @@
+// The fjord that is cut into the mountains of the enemy island (tools/fjord.py shapes the land by this, chapter 9 is flown along it).
+// The middle of the way, from the open sea to the bowl behind the airfield: x, z, height of the floor (below nothing is water), half its width.
+export const WAY = [[-8600, -43200, -60, 900], [-7570, -43110, -55, 700], [-6540, -43130, -50, 470], [-5580, -43520, -45, 320], [-4560, -43620, -45, 220], [-3610, -43230, -45, 200], [-2970, -42420, -45, 190], [-2190, -41760, -45, 190], [-1420, -41100, -45, 190], [-1260, -40090, -45, 240], [-1350, -39060, -35, 280], [-880, -38170, 85, 230], [80, -37800, 155, 180], [1070, -38030, 220, 170], [1860, -38700, 300, 160], [2660, -39360, 405, 180], [3660, -39370, 615, 250], [4360, -38640, 505, 300], [4350, -37630, 440, 330]];
+export const NOTCH = [[4350, -37150, 940, 110], [4350, -36450, 930, 120], [4350, -35800, 560, 220]];          // the gap in the last wall: out over the airfield
+export const DOOR = [4350, -37500];                                                                                // what the bombs are for: the tunnel at the foot of that wall

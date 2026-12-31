@@ -7,7 +7,7 @@ import { surface, terrainHeight, tilt } from './terrain.js';
 const MAXB = 3000;
 export const GROUND = { // hp, hit radius (or half width, height and half depth of what stands there), and what it does
   truck: { hp: 25, r: 7 }, aaa: { hp: 45, r: 8, range: 2700 }, sam: { hp: 50, r: 9, range: 9000 }, bunker: { hp: 110, r: 13, box: [11, 7, 11] },
-  fuel: { hp: 40, r: 11, box: [12, 17, 12] }, radar: { hp: 40, r: 9, box: [10, 20, 10] }, hangar: { hp: 140, r: 20, box: [46, 19, 32] }, ship: { hp: 520, r: 42, box: [12, 18, 78] }
+  fuel: { hp: 40, r: 11, box: [12, 17, 12] }, radar: { hp: 40, r: 9, box: [10, 20, 10] }, hangar: { hp: 140, r: 20, box: [46, 19, 32] }, tunnel: { hp: 300, r: 15, box: [15, 15, 9], armour: true }, ship: { hp: 520, r: 42, box: [12, 18, 78] }
 };
 const PLAIN = {};   // nobody in particular
 export const SKILL = { rookie: { pull: 0.6, aim: 0.035, react: 1.4, burst: 0.5 }, veteran: { pull: 0.82, aim: 0.02, react: 0.7, burst: 0.8 }, ace: { pull: 1, aim: 0.011, react: 0.3, burst: 1.2 } };
@@ -19,6 +19,8 @@ const WEAPON = {
 const a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3(), e = new Vector3(), f = new Vector3(), qi = new Quaternion();
 // How far a point is from a ground target: from its walls where it has any, otherwise from the middle of it.
 const gap = (g, x, y, z) => g.box ? Math.hypot(Math.max(0, Math.abs(x - g.pos.x) - g.box[0]), Math.max(0, y - g.base - g.box[1]), Math.max(0, Math.abs(z - g.pos.z) - g.box[2])) : Math.max(0, Math.hypot(x - g.pos.x, y - g.pos.y, z - g.pos.z) - g.r);
+/** Whether land stands between a gun or missile site and an aircraft. */
+const hidden = (g, p) => { const n = Math.ceil(Math.hypot(p.x - g.x, p.z - g.z) / 100); for (let i = 1; i < n; i++) { const t = i / n; if (terrainHeight(g.x + (p.x - g.x) * t, g.z + (p.z - g.z) * t) > g.y + 8 + (p.y - g.y - 8) * t) return true; } return false; };
 const rnd = (s = 1) => (Math.random() * 2 - 1) * s, ZERO = new Vector3();
 
 // Where to point so that rounds fired now meet the target: bullets keep the shooter's velocity and drop with gravity.
@@ -63,7 +65,7 @@ export class Battle {
   reserve(key, team, o) { const ac = this.addAircraft(key, team, o); this.aircraft.pop(); ac.idx = -1; ac.waiting = true; ac.pos.set(0, -9000, 0); this.bench.push(ac); return ac; }
   join(ac) { ac.waiting = false; ac.idx = this.aircraft.push(ac) - 1; }
   addGround(kind, team, x, z, opts = {}) {
-    if (kind !== 'ship' && !opts.parent) { const size = kind === 'truck' || kind === 'aaa' ? 5 : 12, free = (px, pz) => terrainHeight(px, pz) > 3.5 && !this.ground.some(g => (g.pos.x - px) ** 2 + (g.pos.z - pz) ** 2 < size * size * 5); let least = free(x, z) ? tilt(x, z, size) : 1e9, bx = x, bz = z; for (let r = 15; r <= 150 && least > size * 0.16; r += 15) for (let a = 0; a < 6.28; a += 0.52) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, t = tilt(px, pz, size) + r / 60; if (t < least && free(px, pz)) { least = t; bx = px; bz = pz; } } x = bx; z = bz; }   // nobody builds on a slope: the most level spot close by
+    if (kind !== 'ship' && !opts.parent && !opts.set) { const size = kind === 'truck' || kind === 'aaa' ? 5 : 12, free = (px, pz) => terrainHeight(px, pz) > 3.5 && !this.ground.some(g => (g.pos.x - px) ** 2 + (g.pos.z - pz) ** 2 < size * size * 5); let least = free(x, z) ? tilt(x, z, size) : 1e9, bx = x, bz = z; for (let r = 15; r <= 150 && least > size * 0.16; r += 15) for (let a = 0; a < 6.28; a += 0.52) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, t = tilt(px, pz, size) + r / 60; if (t < least && free(px, pz)) { least = t; bx = px; bz = pz; } } x = bx; z = bz; }   // nobody builds on a slope: the most level spot close by
     const g = { kind, team, ...GROUND[kind], pos: new Vector3(x, 0, z), alive: true, t: Math.random() * 3, burst: 0, heading: 0, ...opts };
     g.maxHp = g.hp; g.base = Math.max(0, terrainHeight(x, z)); g.pos.y = g.base + (g.parent ? 12 : g.box ? g.box[1] * 0.4 : 2);
     this.ground.push(g); return g;
@@ -90,7 +92,7 @@ export class Battle {
     else if (a.addScaledVector(b, t).lengthSq() > R * R) continue;
     for (const x of [p, q]) if (!x.remote) { x.hp = 0; x.alive = false; x.crashWhy = 'mid-air collision'; this.killed(x, null, x.crashWhy); } } }
   killed(ac, by, how) {
-    this.kills[1 - ac.team]++;
+    this.kills[1 - ac.team]++; ac.downedBy = by;
     if (by) by.kills++;
     this.events.push({ type: 'kill', victim: ac, by, how });
     this.events.push({ type: 'explosion', pos: ac.pos.clone(), size: 14 * Math.sqrt(ac.spec.scale || 1) });
@@ -232,8 +234,9 @@ export class Battle {
     for (const ac of this.aircraft) if (ac.alive && ac.team !== m.team && ac.pos.distanceTo(m.pos) < W.splash * 0.6) this.hurt(ac, W.dmg * 0.5, m.owner, m.kind);
   }
   hurtGround(g, n, by) {
-    if (!g.alive) return; g.hp -= n; if (by && by.player) this.events.push({ type: 'mark' });
-    if (g.hp <= 0) { g.alive = false; this.kills[1 - g.team]++; if (by && by.spec) by.groundKills = (by.groundKills || 0) + 1; this.events.push({ type: 'groundkill', g, by }); this.events.push({ type: 'explosion', pos: g.pos.clone(), size: g.kind === 'fuel' ? 45 : g.kind === 'ship' ? 60 : 18, burn: true, ground: g.kind !== 'ship' });
+    if (!g.alive || (g.armour && n < 120)) return; g.hp -= n;   // steel doors a hand thick: a bomb close by or nothing
+    if (by && by.player) this.events.push({ type: 'mark' });
+    if (g.hp <= 0) { g.alive = false; this.kills[1 - g.team]++; if (by && by.spec) by.groundKills = (by.groundKills || 0) + 1; this.events.push({ type: 'groundkill', g, by }); this.events.push({ type: 'explosion', pos: g.pos.clone(), size: g.kind === 'fuel' ? 45 : g.kind === 'ship' ? 60 : g.kind === 'tunnel' ? 90 : 18, burn: true, ground: g.kind !== 'ship' });
       for (const o of this.ground) if (o.parent === g) o.alive = false; }
   }
 
@@ -248,12 +251,14 @@ export class Battle {
       if (g.kind !== 'aaa' && g.kind !== 'sam') continue;
       g.t -= dt;
       let best = null, bd = g.range;
-      for (const ac of this.aircraft) { if (!ac.alive || ac.team === g.team || ac.agl < (g.kind === 'sam' ? 160 : 15)) continue; const dist = ac.pos.distanceTo(g.pos); if (dist < bd) { bd = dist; best = ac; } }
+      if (g.ridge && (g.peek = (g.peek || 0) - dt) > 0) { best = g.aim?.alive ? g.aim : null; if (best) bd = best.pos.distanceTo(g.pos); }   // (looking is a walk over the land: four times a second is enough)
+      else for (const ac of this.aircraft) { if (!ac.alive || ac.team === g.team || ac.agl < (g.kind === 'sam' && !g.ridge ? 160 : 15)) continue; const dist = ac.pos.distanceTo(g.pos); if (dist < bd && !(g.ridge && hidden(g.pos, ac.pos))) { bd = dist; best = ac; } }
+      if (g.ridge) { if (g.peek <= 0) g.peek = 0.25; const was = g.seen || 0; g.seen = best ? was + dt : Math.max(0, was - dt); if (best?.player && was < 0.4 && g.seen >= 0.4) this.events.push({ type: 'seen', g }); }   // `ridge`: it sees whatever no hill hides from it, and needs a moment to make sure
       g.aim = best;
-      if (!best) continue;
+      if (!best || (g.ridge && g.seen < g.ridge)) continue;
       if (g.kind === 'aaa') { // bursts of flak with imperfect lead
         if (g.t <= 0) { g.burst = g.burst > 0 ? 0 : 2.2; g.t = g.burst ? 2.2 : 2.6; }
-        if (g.burst && (g.acc = (g.acc || 0) + 9 * dt) >= 1) { g.acc -= 1; leadDirection(g.pos, ZERO, best.pos, best.vel, 900, b); this.shoot({ team: g.team }, a.copy(g.pos).setY(g.pos.y + 3), b, { speed: 900, dmg: 6, spread: 0.022, life: 3.2 }, -1); this.events.push({ type: 'flak', pos: g.pos }); }
+        if (g.burst && (g.acc = (g.acc || 0) + 9 * dt) >= 1) { g.acc -= 1; leadDirection(g.pos, ZERO, best.pos, best.vel, 900, b); this.shoot({ team: g.team }, a.copy(g.pos).setY(g.pos.y + 3), b, { speed: 900, dmg: 6, spread: g.spread || 0.022, life: 3.2 }, -1); this.events.push({ type: 'flak', pos: g.pos }); }
       } else if (g.t <= 0 && bd > 1400 && this.era === 'jet') {
         g.t = 15;
         const m = { kind: 'sam', team: g.team, owner: g, pos: g.pos.clone().setY(g.pos.y + 4), vel: b.copy(best.pos).sub(g.pos).normalize().multiplyScalar(60).setY(90).clone(), target: best, life: WEAPON.sam.life, burn: WEAPON.sam.burn, alive: true, age: 0 };
@@ -283,12 +288,21 @@ export class Battle {
     ai.think -= dt; ai.avoid -= dt; ai.breakT -= dt; ai.aamT -= dt; ai.burstT -= dt;
     if (ai.think <= 0) { ai.think = 0.6 + Math.random() * 0.4; if (ai.mode === 'fighter') this.chooseTarget(ac); }
 
+    // Down a valley: through the same air as the leader, a few seconds behind him (trail: where he was, every quarter of a second).
+    if (ai.trail && ai.leader?.alive) { const L = ai.leader, T = ai.trail, n = T.length; while (ai.crumb < this.time) { ai.crumb += 0.25; const p = T[ai.at = (ai.at + 1) % n]; p.copy(L.pos); }
+      d.copy(T[(ai.at + n - ai.lag + 5) % n]).sub(ac.pos); a.copy(T[(ai.at + n - ai.lag) % n]).lerp(T[(ai.at + n - ai.lag + 1) % n], 1 - (ai.crumb - this.time) * 4).sub(ac.pos); const late = a.dot(fwdv); d.y += 6; steer(ac, d.normalize(), 1);
+      ac.pos.addScaledVector(a, dt * Math.min(2, 150 / (1 + a.length()))); if (ac.agl < 40) ac.pos.y += (40 - ac.agl) * dt * 4;                                             // the rest is a gentle hand: the leader's own air has no rock in it
+      inp.throttle = clamp(0.62 + (L.vel.length() + clamp(late * 0.3, -40, 60) - speed) * 0.03, 0.05, 1); inp.brake = late < -80 ? 1 : 0; if (ac.threat > 0.5 && Math.random() < dt) tr.flare = true; return; }
     // 1. Do not hit the ground: look a few seconds ahead along the flight path.
     let floor = -1e9;
     for (const tt of [0, 1.5, 3.5, 6, 8.5]) floor = Math.max(floor, Math.max(0, terrainHeight(ac.pos.x + ac.vel.x * tt, ac.pos.z + ac.vel.z * tt)) - Math.min(0, ac.vel.y * tt));
-    const margin = 170 + speed * 0.5;
+    const margin = 170 + speed * 0.5; b.set(0, 1, 0).applyQuaternion(ac.quat).multiplyScalar(ac.g * 4.9); b.y -= 4.9; // in a turn the path bends: look along the bend as well
+    for (let tt = 1.5; tt < 5; tt += 1.5) floor = Math.max(floor, Math.max(0, terrainHeight(ac.pos.x + ac.vel.x * tt + b.x * tt * tt, ac.pos.z + ac.vel.z * tt + b.z * tt * tt)) - Math.min(0, ac.vel.y * tt + b.y * tt * tt));
     if (ac.pos.y - floor < margin) ai.avoid = 1.2;
-    if (ai.avoid > 0) { d.set(fwdv.x, 0, fwdv.z).normalize().multiplyScalar(0.75); d.y = 0.7; steer(ac, d.normalize(), 1); return; }
+    if (ai.avoid > 0) {                                                                                          // up, and to the side where the land is lowest
+      const up = clamp((ac.ias / s.vStall - 1.15) * (s.power ? 0.6 : 0.9), 0.04, 0.7), h = Math.atan2(fwdv.x, fwdv.z); let low = 1e9;
+      for (const k of [0, -0.6, 0.6, -1.2, 1.2, -2.2, 2.2]) { let top = -1e9; for (const r of [500, 1100, 1900]) top = Math.max(top, terrainHeight(ac.pos.x + Math.sin(h + k) * r, ac.pos.z + Math.cos(h + k) * r) - ac.pos.y - r * up * 0.8); top = Math.max(top, -200) + Math.abs(k) * 150; if (top < low) { low = top; d.set(Math.sin(h + k), 0, Math.cos(h + k)); } }
+      d.multiplyScalar(0.75); d.y = up; steer(ac, d.normalize(), 1); return; }
     for (const o of this.aircraft) if (o !== ac && o.alive) { const foe = o.team !== ac.team;                  // about to meet a friend, or to ram a foe: get out of the way
       a.copy(o.pos).sub(ac.pos); if (a.lengthSq() > 160000) continue; b.copy(o.vel).sub(ac.vel); const v2 = b.lengthSq(), t = -a.dot(b) / Math.max(v2, 1); if (v2 < 225 || t <= 0 || t > (foe ? 1.1 : 2.2) || a.addScaledVector(b, t).lengthSq() > (foe ? 900 : 2000)) continue;
       if (a.lengthSq() < 1) a.set(0, -1, 0); d.copy(fwdv).addScaledVector(a.normalize(), -0.9); steer(ac, d.normalize(), 1); return; }
@@ -375,7 +389,7 @@ export class Battle {
   cycleTarget(ac, next) {
     const fwdv = ac.forward(f), list = [];
     for (const o of this.aircraft) if (o.alive && o.team !== ac.team) list.push(o);
-    for (const g of this.ground) if (g.alive && g.team !== ac.team && !g.parent) list.push(g);
+    for (const g of this.ground) if (g.alive && g.team !== ac.team && !g.parent && !g.quiet) list.push(g);
     const key = o => { c.copy(o.pos).sub(ac.pos); const dist = c.length(); return Math.acos(clamp(c.dot(fwdv) / dist, -1, 1)) + dist / 20000; };
     list.sort((x, y) => key(x) - key(y));
     if (!list.length) return ac.target = null;
