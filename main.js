@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { createStage, loadRelief, air } from './gfx.js';
 import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed, capped } from './world.js';
-import { watch as radar } from './mfd.js';
+import { watch as radar, chart } from './mfd.js';
 import { buildAircraft, buildParked, enter, holdfast, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
 import { portrait, loadPilot, look, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
@@ -43,7 +43,7 @@ function applySettings() { if (params.has('quality')) { const q = +params.get('q
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], parked = [], gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
-if (new URLSearchParams(location.search).get('relief') !== '0') loadRelief().catch(e => console.warn('relief not loaded, flying over the plain formula:', e));
+(new URLSearchParams(location.search).get('relief') !== '0' ? loadRelief().catch(e => console.warn('relief not loaded, flying over the plain formula:', e)) : Promise.resolve()).then(chart);   // the jets' map is drawn from the land as it is then
 loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }).catch(e => console.warn('the people did not load:', e)); loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); pictures.then(() => { window.__stock = true; }); }).catch(e => console.warn('the town did not load:', e)); loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }).catch(e => console.warn('the trees did not load:', e)); loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
