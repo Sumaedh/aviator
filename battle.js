@@ -9,6 +9,7 @@ export const GROUND = { // hp, hit radius (or half width, height and half depth 
   truck: { hp: 25, r: 7 }, aaa: { hp: 45, r: 8, range: 2700 }, sam: { hp: 50, r: 9, range: 9000 }, bunker: { hp: 110, r: 13, box: [11, 7, 11] },
   fuel: { hp: 40, r: 11, box: [12, 17, 12] }, radar: { hp: 40, r: 9, box: [10, 20, 10] }, hangar: { hp: 140, r: 20, box: [46, 19, 32] }, ship: { hp: 520, r: 42, box: [12, 18, 78] }
 };
+const PLAIN = {};   // nobody in particular
 export const SKILL = { rookie: { pull: 0.6, aim: 0.035, react: 1.4, burst: 0.5 }, veteran: { pull: 0.82, aim: 0.02, react: 0.7, burst: 0.8 }, ace: { pull: 1, aim: 0.011, react: 0.3, burst: 1.2 } };
 const WEAPON = {
   aam: { accel: 290, burn: 2.6, life: 15, gLimit: 32, dmg: 150, fuse: 11 }, sam: { accel: 210, burn: 4.5, life: 20, gLimit: 22, dmg: 125, fuse: 13 },
@@ -39,7 +40,7 @@ function strikes(ac, x, y, z, vx, vy, vz, dt, grow) {
 
 export class Battle {
   constructor() { this.air = { x: 0, z: 0, gust: 0 }; this.env = { surface, wind: (pos, out, agl) => this.wind(pos, out, agl) }; this.b = { p: new Float32Array(MAXB * 3), v: new Float32Array(MAXB * 3), life: new Float32Array(MAXB), dmg: new Float32Array(MAXB), team: new Uint8Array(MAXB), owner: new Int16Array(MAXB), born: new Float32Array(MAXB), glow: new Uint8Array(MAXB) }; this.reset(); }
-  reset() { this.air.x = this.air.z = this.air.gust = 0; this.aircraft = []; this.ground = []; this.missiles = []; this.flares = []; this.events = []; this.nb = 0; this.time = 0; this.era = 'jet'; this.kills = [0, 0]; }
+  reset() { this.air.x = this.air.z = this.air.gust = 0; this.aircraft = []; this.bench = []; this.ground = []; this.missiles = []; this.flares = []; this.events = []; this.nb = 0; this.time = 0; this.era = 'jet'; this.kills = [0, 0]; }
 
   // The air itself moves: a steady wind that slackens toward the ground, and rough air that is worst low down among the hills.
   // Four sizes of gust (from 2 km down to 85 m across) drift past, so a jet feels a quick chop and a propeller fighter a slow heave. main.js sets `air` for the weather.
@@ -52,12 +53,15 @@ export class Battle {
   }
   addAircraft(key, team, { skill = 'veteran', mode = 'fighter', name = '', player = false } = {}) {
     const ac = new Aircraft(SPECS[key], team);
-    Object.assign(ac, { key, name, player, ai: { mode: player ? 'player' : mode, skill: SKILL[skill], target: null, think: Math.random(), avoid: 0, breakT: 0, breakDir: new Vector3(), lockT: 0, aamT: 3 + Math.random() * 6, flareT: 0, burstT: 0, waypoint: null, leader: null, slot: 0, patrol: null },
+    Object.assign(ac, { key, name, player, ai: { mode: player ? 'player' : mode, skill: SKILL[skill], target: null, think: Math.random(), avoid: 0, breakT: 0, breakDir: new Vector3(), lockT: 0, aamT: 3 + Math.random() * 6, flareT: 0, burstT: 0, run: 0, waypoint: null, leader: null, slot: 0, patrol: null },
       trigger: { gun: false, fire: false, flare: false }, weapon: SPECS[key].stores.aam ? 'aam' : 'rocket', gunAcc: 0, port: 0, fireT: 0, flareT: 0, target: null, lock: 0, threat: 0, kills: 0, smokeT: 0 });
     if (ac.spec.turrets) { ac.turrets = ac.spec.turrets.map((T, i) => ({ yaw: 0, up: 0, t: -i * 0.4, acc: 0, side: 1, T })); ac.engines = new Float32Array(ac.spec.engines.length); }   // engines: how much each has been hurt
     ac.idx = this.aircraft.push(ac) - 1;
     return ac;
   }
+  /** Somebody who comes later: built (and drawn, out of sight) from the start, but in nobody's way until join(). */
+  reserve(key, team, o) { const ac = this.addAircraft(key, team, o); this.aircraft.pop(); ac.idx = -1; ac.waiting = true; ac.pos.set(0, -9000, 0); this.bench.push(ac); return ac; }
+  join(ac) { ac.waiting = false; ac.idx = this.aircraft.push(ac) - 1; }
   addGround(kind, team, x, z, opts = {}) {
     if (kind !== 'ship' && !opts.parent) { const size = kind === 'truck' || kind === 'aaa' ? 5 : 12, free = (px, pz) => terrainHeight(px, pz) > 3.5 && !this.ground.some(g => (g.pos.x - px) ** 2 + (g.pos.z - pz) ** 2 < size * size * 5); let least = free(x, z) ? tilt(x, z, size) : 1e9, bx = x, bz = z; for (let r = 15; r <= 150 && least > size * 0.16; r += 15) for (let a = 0; a < 6.28; a += 0.52) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, t = tilt(px, pz, size) + r / 60; if (t < least && free(px, pz)) { least = t; bx = px; bz = pz; } } x = bx; z = bz; }   // nobody builds on a slope: the most level spot close by
     const g = { kind, team, ...GROUND[kind], pos: new Vector3(x, 0, z), alive: true, t: Math.random() * 3, burst: 0, heading: 0, ...opts };
@@ -93,6 +97,7 @@ export class Battle {
   }
   // Online, each player's own machine decides what their weapons hit: a remote player's shots only draw sparks here, and hits on a remote player are sent to them.
   hurt(ac, n, by, how) { if (by && by.player && ac.alive) this.events.push({ type: 'mark' });   // the player's own rounds and missiles tell
+    if (ac.ace && by?.player && ac.alive && !ac.told) { ac.told = true; this.events.push({ type: 'taunt', ac, what: 'hurt' }); } if (ac.player && by?.ace && !by.gloat) { by.gloat = true; this.events.push({ type: 'taunt', ac: by, what: 'hit' }); }
     if (ac.spared) n = Math.min(n, Math.max(0, ac.hp - ac.spec.hp * 0.25)); if (this.net) { if (by && by.remote) return; if (ac.remote) { if (by && by.player) this.net.hit(ac, n, how); return; } }
     const was = ac.alive; if (ac.damage(n) && was) this.killed(ac, by, how); else if (ac.player) this.events.push({ type: 'hit', pos: ac.pos }); }
 
@@ -258,8 +263,9 @@ export class Battle {
   }
 
   // ------------------------------------------------------------------ AI pilots
+  // The aces (aces.js) each have a way of flying: `high` dives, shoots and climbs away; `close` holds fire until close and never lets go; `low` stays just above the ground; `flee` slips off once when hurt and comes back; `far` shoots from far off.
   pilot(ac, dt) {
-    const ai = ac.ai, sk = ai.skill, s = ac.spec, tr = ac.trigger;
+    const ai = ac.ai, sk = ai.skill, s = ac.spec, tr = ac.trigger, way = ai.way || PLAIN;
     ac.threat = 0;
     for (const m of this.missiles) if (m.target === ac) ac.threat = Math.max(ac.threat, 1 - m.pos.distanceTo(ac.pos) / 6000);
     if (ai.mode === 'player' || ai.mode === 'remote') return;
@@ -288,12 +294,15 @@ export class Battle {
       if (near && Math.random() < dt / (0.25 + sk.react * 0.2)) tr.flare = true;
       if (near) { c.copy(near.pos).sub(ac.pos).normalize(); d.crossVectors(c, e.set(0, 1, 0)).normalize(); if (d.dot(fwdv) < 0) d.negate(); d.y = ac.agl > 900 ? -0.2 : 0.15; steer(ac, d.normalize(), 1); return; }
     }
+    // Slipping away, or climbing out after a pass: straight, fast, for a few seconds.
+    if (way.flee && !ai.fled && ac.hp < s.hp * 0.6) { ai.fled = true; ai.run = 13; tr.flare = true; this.events.push({ type: 'taunt', ac, what: 'flee' }); }
+    if ((ai.run -= dt) > 0) { const from = ac.target?.alive ? ac.target.pos : ac.pos; d.set(ac.pos.x - from.x, 0, ac.pos.z - from.z).normalize(); if (way.high) d.set(fwdv.x, 0, fwdv.z).normalize(); else d.addScaledVector(fwdv, 0.3); d.y = way.high ? clamp((ac.ias / s.vStall - 1.6) * 0.5, 0.05, 0.6) : ac.agl > 900 ? -0.12 : 0.05; steer(ac, d.normalize(), 0.8); if (ac.threat === 0 && way.flee && Math.random() < dt * 0.4) tr.flare = true; return; }
     // 4. Someone is on my tail: break into them, reversing now and then.
     if (ai.mode === 'fighter') {
       let chaser = null, cd = 1300;
       for (const o of this.aircraft) { if (!o.alive || o.team === ac.team || o.spec.bomber) continue; c.copy(ac.pos).sub(o.pos); const dist = c.length(); if (dist < cd && c.dot(o.forward(e)) / dist > 0.88 && c.dot(fwdv) > 0) { cd = dist; chaser = o; } }
       if (chaser) {
-        if (ai.breakT <= 0) { ai.breakT = 2.5 + Math.random() * 2.5; c.copy(chaser.pos).sub(ac.pos); ai.breakDir.crossVectors(fwdv, e.set(0, 1, 0)).normalize(); if (ai.breakDir.dot(c) < 0 !== Math.random() < 0.25) ai.breakDir.negate(); ai.breakDir.y = ac.agl > 1400 ? -0.35 : 0.25; }
+        if (ai.breakT <= 0) { ai.breakT = 2.5 + Math.random() * 2.5; c.copy(chaser.pos).sub(ac.pos); ai.breakDir.crossVectors(fwdv, e.set(0, 1, 0)).normalize(); if (ai.breakDir.dot(c) < 0 !== Math.random() < 0.25) ai.breakDir.negate(); ai.breakDir.y = way.low ? (ac.agl > 260 ? -0.3 : 0.02) : ac.agl > 1400 ? -0.35 : 0.25; }
         d.copy(ai.breakDir).addScaledVector(fwdv, 0.15); steer(ac, d.normalize(), Math.min(1, pull + 0.12)); if (ac.threat === 0 && Math.random() < dt * 0.1) tr.flare = true; return;
       }
     }
@@ -301,26 +310,28 @@ export class Battle {
     if (ai.mode === 'cruise') {
       const wp = ai.waypoint;
       if (wp) { d.set(wp.x - ac.pos.x, 0, wp.z - ac.pos.z); ai.wpDist = d.length(); d.normalize(); d.y = clamp((wp.y - ac.pos.y) / 1500, -0.2, 0.2); steer(ac, d.normalize(), 0.6); }
-      inp.throttle = 0.8 - 0.1 * (ac.dead || 0);
+      inp.throttle = (ai.pace || 0.8) - 0.1 * (ac.dead || 0);
       return;
     }
     // 6. Attack.
     const t = ac.target;
     if (t && t.alive) {
-      c.copy(t.pos).sub(ac.pos); const range = c.length(), gunRange = s.power ? 480 : 850;
+      c.copy(t.pos).sub(ac.pos); const range = c.length(), gunRange = (s.power ? 480 : 850) * (way.close ? 0.5 : way.far ? 1.45 : 1);
       const closure = -(e.copy(t.vel).sub(ac.vel).dot(c) / range);
       if (range < gunRange * 2.2) leadDirection(ac.pos, ac.vel, t.pos, t.vel, s.gun.speed, d);
       else d.copy(c).addScaledVector(t.vel, Math.min(range / Math.max(speed, 80), 4) * 0.6).normalize();
-      if (range < 110 + closure * 1.2) { d.copy(c).normalize().negate(); d.y += 0.8; d.normalize(); } // too close: break off high
+      if (range < 110 + closure * 1.2) { d.copy(c).normalize().negate(); d.y += 0.8; d.normalize(); if (way.high && ai.run < -6) ai.run = 7; } // too close: break off high
       else if (range < 3200 && closure > (range - 280) * 0.1 + 15) { inp.throttle = 0.12; inp.brake = closure > (range - 280) * 0.1 + 45 ? 1 : 0; } // closing too fast to shoot: match speed instead of flying past
       if (ac.ias < s.vStall * 1.5) pull *= 0.65;
-      else if (inp.throttle === 1 && range < 2500 && ac.ias > s.vStall * Math.sqrt(s.gMax) * 1.1) { inp.throttle = 0.35; inp.brake = ac.ias > s.vStall * Math.sqrt(s.gMax) * 1.35 ? 1 : 0; } // too fast to turn tightly: come back to corner speed
+      else if (inp.throttle === 1 && range < 2500 && fwdv.dot(c) < range * 0.94 && ac.ias > s.vStall * Math.sqrt(s.gMax) * 1.1) { inp.throttle = 0.35; inp.brake = ac.ias > s.vStall * Math.sqrt(s.gMax) * 1.35 ? 1 : 0; } // too fast to turn tightly: come back to corner speed (not when he is straight ahead: whoever slowed down there never caught anyone)
+      if (way.low && range > 700 && ac.agl > 220) { d.y -= Math.min(0.35, (ac.agl - 220) / 1500); d.normalize(); }
+      if (way.high && range > 1800 && ac.pos.y < t.pos.y + 900) { d.y += 0.3; d.normalize(); }
       if (ac.pos.y > 6000) { d.y -= (ac.pos.y - 6000) / 3000; d.normalize(); } // keep the fight down where the air is thick
       const cap = clamp((ac.ias / s.vStall - 1.25) * (s.power ? 0.45 : 0.9), 0.06, 1); if (d.y > cap) { d.y = cap; d.normalize(); } // do not hang on the propeller climbing after a high target
       const off = steer(ac, d, pull);
-      if (off < sk.aim * 1.6 + 7 / range && range < gunRange) ai.burstT = sk.burst;
+      if (off < sk.aim * 1.6 + 7 / range && range < gunRange) ai.burstT = sk.burst * (way.close ? 1.6 : 1);
       tr.gun = ai.burstT > 0 && range < gunRange * 1.3;
-      if (ac.weapon === 'aam') { if (ac.lock >= 1 && range > 900 && ai.aamT <= 0 && !this.missiles.some(m => m.target === t && m.team === ac.team)) { tr.fire = true; ai.aamT = 12 + sk.react * 8; } }
+      if (ac.weapon === 'aam') { if (ac.lock >= 1 && range > (way.far ? 2200 : 900) && ai.aamT <= 0 && !this.missiles.some(m => m.target === t && m.team === ac.team)) { tr.fire = true; ai.aamT = (12 + sk.react * 8) * (way.far ? 0.6 : 1); } }
       return;
     }
     // 7. Nothing to shoot: fly formation on the leader, or circle the patrol point.
@@ -338,6 +349,7 @@ export class Battle {
     }
   }
   chooseTarget(ac) {
+    if (ac.ai.prey?.alive) { ac.target = ac.ai.prey; return; }
     let best = null, score = 1e12;
     for (const o of this.aircraft) {
       if (!o.alive || o.team === ac.team) continue;
