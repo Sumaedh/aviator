@@ -1,7 +1,7 @@
 // The carrier. The ship itself is a model from the stock ('carrier'); drawn here is what an aircraft touches or looks for: the flight deck with its paint, the arrestor wires, the blast deflector behind the catapult and the landing light.
 // Everything is laid out in metres round the ship's middle: +x starboard, -z the bow, y = 0 the sea. The deck's edges and the lie of the landing strip are in terrain.js (CARRIER), where the physics reads them too.
 import * as THREE from 'three';
-import { air } from './gfx.js';
+import { air, pools } from './gfx.js';
 import { CARRIER as C, edge } from './terrain.js';
 import { facing, beat } from './crowd.js';
 
@@ -49,7 +49,7 @@ const DECK = `vec2 dk_ = vFogWorld.xz - vec2(${C.x}.0, ${C.z}.0); float pxd_ = m
 
 export function buildCarrier({ box, cyl, M, MATS, fuse, rnd }) { const g = new THREE.Group(), out = new THREE.Group(), grey = M(0x8f9599, { metalness: 0.25, roughness: 0.6 });
   const flat = new THREE.ShapeGeometry(new THREE.Shape(OUTLINE.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, D, 0), p = flat.attributes.position, uv = flat.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) - X0) / WIDE, 1 - (p.getZ(i) - Z0) / LONG);
-  const deck = new THREE.Mesh(flat, air(new THREE.MeshStandardMaterial({ map: paint(rnd), roughness: 0.86, metalness: 0.05, side: THREE.DoubleSide }), sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', DECK).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.68, max(rub_, slick_)); if (steel_ > 0.0) { roughnessFactor = mix(roughnessFactor, 0.42, steel_); }'); }, 'deck')); deck.receiveShadow = deck.castShadow = true;
+  const deck = new THREE.Mesh(flat, air(pools(new THREE.MeshStandardMaterial({ map: paint(rnd), roughness: 0.86, metalness: 0.05, side: THREE.DoubleSide })), sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', DECK).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.68, max(rub_, slick_)); if (steel_ > 0.0) { roughnessFactor = mix(roughnessFactor, 0.42, steel_); }'); }, 'deck')); deck.receiveShadow = deck.castShadow = true;
   // a plain hull until the model has arrived
   const side = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(OUTLINE.flatMap((a, i) => { const b = OUTLINE[(i + 1) % OUTLINE.length], k = 0.5; return [a[0], D, a[1], b[0] * k, -4, b[1], b[0], D, b[1], a[0], D, a[1], a[0] * k, -4, a[1], b[0] * k, -4, b[1]]; }), 3)); side.computeVertexNormals(); const hull = new THREE.Mesh(side, M(0x8a9298, { side: THREE.DoubleSide }));
   // arrestor wires, held a hand's breadth off the deck
