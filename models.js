@@ -415,7 +415,7 @@ export function buildAircraft(key, team, scale = 1, scheme = 'standard', pit = f
   for (const [x, y, z, r] of D.nozzles) { // jet pipes: dark petals, a hot core, and an afterburner plume
     for (const [a, b2, len, m, dz] of [[0.8, 1.02, 1.1, M.hot, 0.45], [0.76, 0.9, 1.0, M.dark, 0.42]]) { const pipe = mesh(new THREE.CylinderGeometry(r * a, r * b2, len, 24, 1, true), m, m === M.hot); pipe.rotation.x = Math.PI / 2; pipe.position.set(x, y, z + dz); g.add(pipe); parts.pipes.push(pipe); }
     const glow = new THREE.Mesh(new THREE.CircleGeometry(1, 28), bore()); glow.scale.setScalar(r * 0.74); glow.position.set(x, y, z + 0.05); g.add(glow); parts.glows.push(glow);
-    const f = late(new THREE.Mesh(BOX, plume(pit ? 18 : 9)), 0.05, 0.7); f.position.set(x, y, z); f.userData = { z: z + 0.75, len: r * 13, wide: r * 3.6 }; f.frustumCulled = false; g.add(f); parts.burners.push(f);   // the player's own flame is walked in finer steps than anyone else's
+    const f = late(new THREE.Mesh(BOX, plume(pit ? 18 : 9)), 0.05, 0.7); f.position.set(x, y, z); Object.assign(f.userData, { z: z + 0.75, len: r * 13, wide: r * 3.6 }); f.frustumCulled = false; g.add(f); parts.burners.push(f);   // the player's own flame is walked in finer steps than anyone else's
   }
   if (D.prop) { // propeller: blades that blur into a disc at speed
     const hub = new THREE.Group(); hub.position.z = D.prop.z;
@@ -498,7 +498,7 @@ export function animateAircraft(g, ac, dt, far = false, near = false) { // far: 
     vA.set(1, 0, 0).applyQuaternion(ac.quat); vB.set(0, 1, 0).applyQuaternion(ac.quat); p.adi.rotation = Math.atan2(-vA.y, vB.y); p.adi.offset.y = Math.asin(Math.max(-1, Math.min(1, vA.set(0, 0, -1).applyQuaternion(ac.quat).y))) * 0.57; } // the attitude display follows the real horizon
   if (p.crew) { const whole = !!p.kit && (p.inPit || near); if (p.kit) p.cabin.visible = whole; p.crew.visible = !whole && !far; }
   if (p.kit && p.cabin.visible) fly(p.kit, ac);
-  if (p.hub) { const rpm = ac.alive ? 6 + ac.thr * 34 : 0; p.blades.rotation.z -= rpm * dt * 6.28; if (p.boss) p.boss.rotation.z = p.blades.rotation.z; p.blades.visible = rpm < 14; p.disc.visible = rpm >= 14; p.disc.rotation.z += dt * 2.3; p.disc.material.color.copy(AIR.uHaze.value).multiplyScalar(0.6); }
+  if (p.hub) { const rpm = ac.alive ? 6 + ac.thr * 34 : 0; p.blades.rotation.z -= rpm * dt * 6.28; if (p.boss) p.boss.rotation.z = p.blades.rotation.z; p.blades.visible = !ac.alive; p.disc.visible = ac.alive; p.disc.material.opacity = 1 + Math.max(0, 14 - rpm) * 0.15; p.disc.rotation.z += dt * 2.3; p.disc.material.color.copy(AIR.uHaze.value).multiplyScalar(0.6); }
   const blink = performance.now() % 1300; p.lights[0].visible = p.lights[1].visible = ac.alive; p.lights[2].visible = ac.alive && blink < 90;
   for (const k in p.stores) { const list = p.stores[k], n = list.length, left = ac.stores[k], pods = k === 'rocket' && ac.spec.jet; if (pods) p.pods = Math.max(p.pods || 0, left);                     // an empty pod stays on the wing
     for (let i = 0; i < n; i++) { list[i].visible = i < (pods ? p.pods : left); if (list[i].userData.tips) list[i].userData.tips.setDrawRange(0, PER_TUBE * Math.max(0, Math.ceil((left - i) / n))); } }
