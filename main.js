@@ -61,7 +61,7 @@ part(23, 'the town', loadStock(stage.renderer).then(({ pictures }) => { world.fu
 part(1, 'the trees', loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }));
 part(3, 'the ground', loadGround('assets/ground.webp', PHONE ? 512 : 1024));
 part(8, 'the aircraft', loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return loadBombers(); }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; }));
-part(2, 'the cockpit', loadPit(save.aircraft));
+part(2, 'the cockpit', loadPit(save.aircraft)); part(1, 'the sounds', audio.tape);
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, slow = 0.3, killCam = null, radioT = 0, score = null;
 const rumble = (ms, s) => { const pad = getPad(); if (pad) pad.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: s, weakMagnitude: s })?.catch?.(() => {}); else if (touchOn) navigator.vibrate?.(ms); };   // felt in the hands, where there is something to feel it with
@@ -326,7 +326,9 @@ function control(dt) { // the player's hands on the aircraft, once per rules ste
   const hands = save.model === 'pilot', easy = p.assist && !stick && !hands && (!!(pitchK || rollK) || (!mouseAim && !onScreen()));   // Assisted, on keys or a gamepad: you point, the aircraft banks, pulls and levels itself. A flight stick always flies the controls directly
   const sch = scheme(), up = save.invert ? -1 : 1, dz = v => Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92;
   const sx = easy ? clamp(rollK, -1, 1) : sch === 'touch' ? thumb.x : sch === 'pointer' ? dz(cur.x) : 0, sy = easy ? clamp(-pitchK * up, -1, 1) : sch === 'touch' ? thumb.y : sch === 'pointer' ? dz(cur.y) : 0;
-  if (mouseAim && !pitchK && !rollK) { aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); aimAt(p, aimDir, dt); wingGuard(p); }
+  if (p.assist && !stick && !hands && battle.late(p)) { aim.pitch = Math.max(aim.pitch, 0); aimAt(p, battle.haul(p, aimDir), dt); }   // the ground is next and nobody has pulled: the aircraft does
+  else if (mouseAim && !pitchK && !rollK) { aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); aimAt(p, aimDir, dt); wingGuard(p); }
+  else if ((easy || (!hands && onScreen() && !pitchK && !rollK)) && p.assist && battle.sight(p, sx, -sy * up, dt, aimDir)) { aimAt(p, aimDir, dt); aim.yaw = Math.atan2(aimDir.x, -aimDir.z); aim.pitch = Math.asin(clamp(aimDir.y, -1, 1)); wingGuard(p); }   // close behind somebody: the nose is held on him
   else if (easy || (!hands && onScreen() && !pitchK && !rollK)) { // thumb stick or free pointer: the aircraft is flown toward where the stick points
     p.forward(aimDir); const cap = p.assist ? Math.asin(clamp((p.ias / p.spec.vStall - 1.25) * (p.spec.power ? 0.45 : 0.9), 0.06, 0.93)) : 1.2;                     // Assisted: no steeper a climb than the speed can pay for
     const low = p.assist && !p.onGround ? clamp(p.agl / 160, 0.2, 1) : 1;                                                                                             // Assisted: no steep dives while close to the ground
@@ -396,6 +398,8 @@ function events() {
     else if (e.type === 'seen') { hud.say('They can see you: get lower', '#ff9a4a', 3); cue('seen', true); }
     else if (e.type === 'wave') audio.good();
     else if (e.type === 'missed') { hud.say('✗ ' + e.text, '#ff9a4a', 5); audio.bad(); }
+    else if (e.type === 'empty') hud.say(`Guns empty: reloading, ${e.secs} s`, '#ff9a4a', 4);
+    else if (e.type === 'loaded') hud.say('Guns ready', '#7dff9c', 3);
     else if (e.type === 'warn') hud.say('MISSILE LAUNCH', '#ff5a4a', 3);
     else if (e.type === 'cue') cue(e.key, true);
     else if (e.type === 'gate') audio.gate(e.last);
