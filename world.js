@@ -127,24 +127,26 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
         vec4 B = BASES[abs(vWp.x - BASES[0].x) + abs(vWp.z - BASES[0].y) < abs(vWp.x - BASES[1].x) + abs(vWp.z - BASES[1].y) ? 0 : 1]; vec2 q = vWp.xz - B.xy; float L = B.z;                                         // the nearer airfield
-        bool town = h > 2.5 && tq.x > -6.0 && tq.x < ${TOWN.nx * TOWN.px + 6}.0 && tq.y > -6.0 && tq.y < ${TOWN.nz * TOWN.pz + 6}.0, strip = abs(q.x) < 30.0 && abs(q.y) < L, field = !strip && q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0;
-        float px = 1.0, ay = abs(q.y); vec3 plan = vec3(0.0); vec2 gs = vec2(9.0); vec3 photo = vec3(1.0); bool way = abs(tq.y) < 4.2 && tq.x < 0.0 && tq.x > -${TOWN.x - HOME.x - 640}.0;   // way: the road from town to the gate
-        if (town || strip || field || way) { px = max(abs(dpx.x) + abs(dpy.x), abs(dpx.z) + abs(dpy.z));
-          if (town) gs = abs(fract(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0) + 0.5) - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0);
+        bool land_ = h > 2.5 && tq.x > -640.0 && tq.x < 1000.0 && tq.y > -420.0 && tq.y < 1840.0; vec3 st = land_ ? streets(tq) : vec3(99.0, 99.0, 0.0); vec2 ln = land_ ? lane(tq) : vec2(1e3, 0.0);
+        bool town = st.z > 0.5 || min(st.x, st.y) < 6.6, strip = abs(q.x) < 30.0 && abs(q.y) < L, field = !strip && q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0;
+        float px = 1.0, ay = abs(q.y); vec3 plan = vec3(0.0); vec2 gs = st.xy; vec3 photo = vec3(1.0); bool way = ln.x < 4.2, garden = !town && !field && ln.x < 48.0;   // way: the road from town to the gate, and the lanes; garden: the plots of the cottages along them
+        if (town || strip || field || way || garden) { px = max(abs(dpx.x) + abs(dpy.x), abs(dpx.z) + abs(dpy.z));
           if (field) { const vec2 size = vec2(${PLAN.w}.0, ${PLAN.d}.0); vec2 at = (q - vec2(${PLAN.x}.0, ${PLAN.z}.0)) / size; if (min(at.x, at.y) > 0.0 && max(at.x, at.y) < 1.0) plan = textureGrad(uField, at, dpx.xz / size, dpy.xz / size).rgb; }   // field.js: concrete, tarmac, dirt
           float S = strip ? 2.0 : 3.0;                                                                                                     // one read for all of it: every further call of gnd() is copied into the shader whole, and a slow chip pays for its length everywhere
           photo = gnd(vWp.xz * S, dpx.xz * S, dpy.xz * S, plan.r > 0.5 ? 8.0 : plan.g > 0.5 ? 9.0 : strip || (town && min(gs.x, gs.y) < 4.2) ? 5.0 : way ? 9.0 : 0.0, kN, kF); }
+        if (garden) { float g = 1.0 - smoothstep(22.0, 42.0, ln.x + (nMid - 0.5) * 30.0); trees *= 1.0 - g; col = mix(col, mown(col, photo), g * 0.85); }
         if (town) {
           vec2 bl = floor(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0)), mid = tq - (bl + 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0); float road = min(gs.x, gs.y), grain = 0.75 + 0.5 * nFine, kind = bl.x == 4.0 && bl.y == 9.0 ? 4.0 : (bl.x == 6.0 && bl.y == 10.0) || (bl.x == 8.0 && bl.y == 4.0) || (bl.x == 3.0 && bl.y == 15.0) ? 3.0 : bl.x < 2.0 ? 2.0 : dot((bl - vec2(5.0, 9.5)) / vec2(3.4, 4.6), (bl - vec2(5.0, 9.5)) / vec2(3.4, 4.6)) < 1.0 ? 0.0 : 1.0;   // the same list as district() in terrain.js
           float fine = 1.0 - smoothstep(0.15, 0.6, px), slab = 1.0 - 0.3 * fine * (1.0 - smoothstep(0.03, 0.03 + px, min(abs(fract(vWp.x / 0.9 + 0.5) - 0.5), abs(fract(vWp.z / 0.9 + 0.5) - 0.5)) * 0.9));
           vec3 lawn = mown(col, photo), stone = vec3(0.26, 0.25, 0.235) * grain * slab, yard = kind < 0.5 ? stone * 0.85 : kind == 2.0 ? vec3(0.2, 0.195, 0.185) * grain : lawn;
           if (kind == 1.0 && abs(mid.x) > 14.0) { float lot = fract(mid.y / 14.6) - 0.5, hedge = 1.0 - smoothstep(0.02, 0.05, abs(abs(lot) - 0.5)); yard = mix(mix(yard, stone, 1.0 - smoothstep(0.05, 0.06, abs(lot + 0.02))), vec3(0.03, 0.05, 0.018) * grain, hedge * 0.8); }   // paths to the doors, hedges between the plots
           if (kind > 2.5) yard = mix(yard, vec3(0.34, 0.29, 0.21) * grain, 1.0 - smoothstep(1.2, 1.6, min(abs(length(mid) - 14.0), min(abs(mid.x - mid.y), abs(mid.x + mid.y)) * 0.707)));                                                                             // gravel walks
+          if (st.z < 0.5) yard = col;
           vec3 tarmac = vec3(0.088, 0.087, 0.086) * grain * photo; float along = gs.x < gs.y ? vWp.z : vWp.x, cross_ = max(gs.x, gs.y), line = 0.0;
           line = (1.0 - smoothstep(0.07, 0.07 + px, road)) * step(fract(along / 6.0), 0.5) * step(9.0, cross_); line = max(line, step(5.2, cross_) * step(cross_, 8.0) * step(road, 3.6) * step(fract(road / 1.1 + 0.25), 0.5));   // the middle of the road, and crossings at every corner
           tarmac = mix(tarmac, vec3(0.5), line * 0.75 * (1.0 - smoothstep(0.4, 1.6, px)));
           paved = 1.0 - smoothstep(4.0, 4.0 + max(px, 0.05), road); col = mix(mix(yard, stone, 1.0 - smoothstep(6.3, 6.4 + px, road)), tarmac, paved); col = mix(col, vec3(0.4), (1.0 - smoothstep(0.1, 0.12 + px, abs(road - 4.1))) * 0.6 * fine); trees = 0.0; }
-        if (way) { paved = 1.0; col = mix(vec3(0.105, 0.104, 0.102) * photo * (0.8 + 0.4 * nMid), vec3(0.42), (1.0 - smoothstep(0.07, 0.07 + px, abs(tq.y))) * step(fract(q.x / 6.0), 0.5) * 0.7 * (1.0 - smoothstep(0.4, 1.6, px))); }
+        if (way) { paved = 1.0; col = mix(vec3(0.105, 0.104, 0.102) * photo * (0.8 + 0.4 * nMid), vec3(0.42), (1.0 - smoothstep(0.07, 0.07 + px, ln.x)) * step(fract(ln.y / 6.0), 0.5) * 0.7 * (1.0 - smoothstep(0.4, 1.6, px))); }
         // Airfields: asphalt runway with painted markings, concrete apron with joints.
         {
           if (strip) {
@@ -174,7 +176,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         float cold = max(uClimate.x, uFlakes), film = 0.0;                                                                              // snow on what people keep clear: pushed to the sides, blown back over in tongues, worn away where wheels run
         if (cold > 0.0 && (paved > 0.0 || town)) { float run = 0.0, heap = 0.0, step_ = 0.0, r_ = (nFine - 0.5) + (dB.x - 0.5);
           if (strip) { run = 1.0 - 0.6 * smoothstep(10.0, 26.0, abs(q.x)); heap = smoothstep(27.6, 29.0, abs(q.x) + r_ * 2.4); }
-          else if (town || way) { float road = town ? min(gs.x, gs.y) : abs(tq.y); run = 1.0 - smoothstep(0.25, 0.6, abs(abs(road - 1.95) - 0.8) + r_ * 0.25); run = mix(run, 0.45, smoothstep(0.5, 1.5, px)); heap = smoothstep(3.1, 3.7, road + r_ * 0.9);
+          else if (town || way) { float road = town ? min(gs.x, gs.y) : ln.x; run = 1.0 - smoothstep(0.25, 0.6, abs(abs(road - 1.95) - 0.8) + r_ * 0.25); run = mix(run, 0.45, smoothstep(0.5, 1.5, px)); heap = smoothstep(3.1, 3.7, road + r_ * 0.9);
             if (town && road > 4.1) { float walk = 1.0 - smoothstep(6.0, 6.5, road); run = walk * 0.35; heap = 0.0;                              // pavements: trodden, with the prints of whoever came last
               if (walk > 0.0 && px < 0.05) { float al = gs.x < gs.y ? vWp.z : vWp.x, ac = road - 5.2; for (int i = 0; i < 3; i++) { float s_ = al / 0.72 + float(i) * 0.37, n_ = floor(s_); vec2 d_ = vec2(ac - (float(i) - 1.0) * 0.52 - (patchy(vec2(al * 0.2, float(i) * 9.0)) - 0.5) * 0.7 - (mod(n_, 2.0) - 0.5) * 0.24, (fract(s_) - 0.5) * 0.72); step_ = max(step_, 1.0 - smoothstep(0.75, 1.1, length(d_ / vec2(0.06, 0.15)))); } } } }
           else { vec3 wide = textureLod(uField, (q - vec2(${PLAN.x}.0, ${PLAN.z}.0)) / vec2(${PLAN.w}.0, ${PLAN.d}.0), 2.5).rgb; run = min(plan.b * 3.5, 1.0); heap = smoothstep(0.9, 0.62, wide.r + wide.g + r_ * 0.3); }
@@ -185,7 +187,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(rough, 0.25, wet * 0.8);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = clamp(1.0 - dCam / 9000.0, 0.0, 1.0);
-        vec2 bump = dA.yz * (0.25 * cliff + 0.12 + 0.3 * trees) * (1.0 - smoothstep(2500.0, 11000.0, dCam)) + dB.yz * 0.4 * near * nearK * (cliff + trees + 0.2);
+        vec2 bump = dA.yz * ((0.12 + 0.3 * trees) * (1.0 - smoothstep(300.0, 2600.0, dCam)) + 0.2 * cliff * (1.0 - smoothstep(2500.0, 11000.0, dCam))) + dB.yz * 0.4 * near * nearK * (cliff + trees + 0.2);
         if (snow + film > 0.0 && uClimate.x + uFlakes > 0.0 && kN > 0.0) { vec2 wd = vec2(0.94, 0.34); vec3 rp = sNoiseD(vec2(dot(vWp.xz, wd) * 1.1, dot(vWp.xz, vec2(-wd.y, wd.x)) * 0.35)), lp = sNoiseD(vWp.xz * 0.31 + 5.0);                 // ripples across the wind, and soft hummocks
           bump = mix(bump, (vec2(wd.x * rp.y - wd.y * rp.z * 0.3, wd.y * rp.y + wd.x * rp.z * 0.3) * 0.16 * kC + lp.yz * 0.13) * kN * max(1.0 - paved * 0.6, 0.0) + bump * 0.3, max(snow * (1.0 - paved), film)); }
         normal = normalize(mat3(viewMatrix) * normalize(nGeo - vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.35) * (1.0 - 0.94 * paved * uWet)));`);
@@ -202,7 +204,7 @@ export function createTerrain(scene, renderer) {
     const all = relief !== AIR.uReliefOn.value; relief = AIR.uReliefOn.value;
     levels.forEach(l => { const snap = l.cell * 4, x = Math.round(p.x / snap) * snap, z = Math.round(p.z / snap) * snap, c = l.centre.value; if (!all && c.x === x && c.y === z) return; c.set(x, z);
       if (exact) { const was = renderer.getRenderTarget(), u = quad.material.uniforms; u.uCell.value = l.cell; u.uCentre.value = c; renderer.setRenderTarget(l.grid); quad.render(renderer); renderer.setRenderTarget(was); } });
-    levels.forEach((l, i) => { if (i) { const f = levels[i - 1]; l.hole.set(f.centre.value.x, f.centre.value.y, N / 2 * f.cell - f.cell * 0.15, 0); } });
+    levels.forEach((l, i) => { if (i) { const f = levels[i - 1]; l.hole.set(f.centre.value.x, f.centre.value.y, N / 2 * f.cell - f.cell * 2.5, 0); } });   // they overlap a little: with only their edges touching, a dotted line of daylight showed between the two
   } };
 }
 

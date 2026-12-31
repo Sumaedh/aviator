@@ -2,7 +2,7 @@
 // The middle of town is flats and offices wall to wall, then houses with gardens, and works and tank yards on the airfield side.
 import * as THREE from 'three';
 import { air } from './gfx.js';
-import { HOME, ENEMY_BASE, TOWN, LAMP, district, terrainHeight } from './terrain.js';
+import { HOME, ENEMY_BASE, TOWN, LAMP, LANES, built, lampAt, lane as road, district, terrainHeight, sfbm } from './terrain.js';
 import { SIZE } from './stock.js';
 import { STANDS, HANGARS, SHELTERS, PATH, ground } from './field.js';
 import { facing, beat, round } from './crowd.js';
@@ -11,13 +11,16 @@ const rnd = i => { const v = Math.sin(i * 127.1 + 3.3) * 43758.5453; return v - 
 const HALF = [TOWN.px / 2 - 6.4, TOWN.pz / 2 - 6.4];   // from the middle of a block to the back of its pavement
 
 // Ground plans of everything built, block by block, so that no tree is planted in a kitchen.
-const plans = new Map();
-export const inTown = (x, z, m = 0) => x > TOWN.x - m && x < TOWN.x + TOWN.nx * TOWN.px + m && z > TOWN.z - m && z < TOWN.z + TOWN.nz * TOWN.pz + m;
+const plans = new Map(), outside = [];   // outside: the cottages along the lanes, and the farms
+const block = (x, z) => built(Math.floor((x - TOWN.x) / TOWN.px), Math.floor((z - TOWN.z) / TOWN.pz));
+/** Within m metres (less than a block) of houses, or beside a lane. */
+export const inTown = (x, z, m = 0) => block(x, z) || block(x - m, z) || block(x + m, z) || block(x, z - m) || block(x, z + m) || (Math.abs(x - TOWN.x - 200) < 900 && road(x, z) < m * 0.75);
 const free = (p, x, z, m) => !p.some(b => Math.abs(x - b[0]) < b[2] + m && Math.abs(z - b[1]) < b[3] + m);
 // Where the town's trees stand, and how big: along the kerbs, in the gardens and yards, and thick in the parks.
 export function planting() { const out = []; for (const [key, p] of plans) { const [k, r] = key.split(',').map(Number), X = TOWN.x + (k + 0.5) * TOWN.px, Z = TOWN.z + (r + 0.5) * TOWN.pz; let n = k * 311 + r * 97;
     if (p.type < 2) for (const s of [-1, 1]) for (let i = 0; i < 5; i++) if (rnd(++n) < (p.type ? 0.5 : 0.6)) out.push([X + s * (TOWN.px / 2 - 5.2), Z + (i - 2) * 11.6 + 3, 0.42 + 0.2 * rnd(n + 0.5), 1]);
     for (let i = 0; i < [5, 16, 3, 34, 16][p.type]; i++) { const x = X + (rnd(++n) - 0.5) * 2 * (HALF[0] - 2), z = Z + (rnd(++n) - 0.5) * 2 * (HALF[1] - 2), s = 0.45 + 0.6 * rnd(++n) ** 2; if (free(p, x, z, 1.5 + 3 * s)) out.push([x, z, s]); } }
+  for (const [i, h] of outside.entries()) for (let k = 0; k < 9; k++) { const n = 9000 + i * 11 + k, a = rnd(n) * 6.283, d = h[2] + h[3] + 1 + 15 * rnd(n + 0.3), x = h[0] + Math.sin(a) * d, z = h[1] + Math.cos(a) * d, s = 0.5 + 0.7 * rnd(n + 0.6) ** 2; if (road(x, z) > 7 && free(outside, x, z, 1.5 + 3 * s) && terrainHeight(x, z) > 4) out.push([x, z, s]); }
   for (const B of [HOME, ENEMY_BASE]) for (let i = 0; i < 300; i++) { const home = i < 150, x = home ? 282 + 312 * rnd(i) : 440 + 152 * rnd(i), z = home ? 250 + 440 * rnd(i + 0.4) : -700 + 940 * rnd(i + 0.4), s = 0.4 + 0.5 * rnd(i + 0.7); if (free(lots, x, z, 1.5 + 4 * s) && ![[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => ground(x + a, z + b))) out.push([B.x + x, B.z + z, s]); }   // the airbases' own: between the buildings and along the fence, never on the field
   return out; }
 
@@ -46,7 +49,7 @@ function townsfolk(F) { const y = (x, z) => terrainHeight(x, z) + 0.03, dry = (x
   const aside = (x, z) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const [a, b] of posts.get((Math.floor(x / 20) + i) + ',' + (Math.floor(z / 20) + j)) || []) { const d = x - a, w = 0.55 * (1 - ((z - b) / 1.1) ** 2); if (w > Math.abs(d)) x = a + (d < 0 ? -w : w); } return [x, z]; };
   const lane = (k, r, span, out, back) => { const key = [k, r, span, out, back].join(); if (!rounds.has(key)) { const X = TOWN.x + (k + 0.5) * TOWN.px, w = out ? 26.4 : 25.1, d = out ? 31.3 : 30.2, z0 = TOWN.z + (r + 0.5) * TOWN.pz - d, z1 = TOWN.z + (r + span - 0.5) * TOWN.pz + d, c = [[X - w, z0], [X + w, z0], [X + w, z1], [X - w, z1]]; if (back) c.reverse(); const wet = c.some(([a, b], i) => { const [e, f] = c[(i + 1) % 4]; for (let t = 0; t < 1; t += 0.1) if (!dry(a + (e - a) * t, b + (f - b) * t)) return true; }); rounds.set(key, wet ? null : round(c, y, aside)); } return rounds.get(key); };
   for (const [key, p] of plans) { const [k, r] = key.split(',').map(Number), X = TOWN.x + (k + 0.5) * TOWN.px, Z = TOWN.z + (r + 0.5) * TOWN.pz; if (!dry(X, Z)) continue; const alone = (x, z, way, what, who = WEAR) => dry(x, z) && F.add(who, x, y(x, z), z, way, { ...o, do: what });
-    for (let i = 0; i < [6, 2, 1, 3, 3][p.type]; i++) { const span = Math.min(TOWN.nz - r, 1 + Math.floor(R() * 3)), road = lane(k, r, span, R() < 0.5, R() < 0.5) || lane(k, r, 1, 0, 0); if (!road) break; const at = R() * road.len, pace = 1.05 + 0.5 * R(), two = R() < 0.28; F.add(WEAR, X, 0, Z, 0, { ...o, road, at, pace, side: two ? -0.32 : 0 }); if (two) F.add(WEAR, X, 0, Z, 0, { ...o, road, at: at - 0.2, pace, side: 0.36 }); }
+    for (let i = 0; i < [6, 2, 1, 3, 3][p.type]; i++) { let span = 1 + Math.floor(R() * 3); while (!built(k, r + span - 1)) span--; const road = lane(k, r, span, R() < 0.5, R() < 0.5) || lane(k, r, 1, 0, 0); if (!road) break; const at = R() * road.len, pace = 1.05 + 0.5 * R(), two = R() < 0.28; F.add(WEAR, X, 0, Z, 0, { ...o, road, at, pace, side: two ? -0.32 : 0 }); if (two) F.add(WEAR, X, 0, Z, 0, { ...o, road, at: at - 0.2, pace, side: 0.36 }); }
     if (p.type === 0) for (const s of [-1, 1]) { if (R() < 0.75) { const z = Z + (R() - 0.5) * 44, x = X + s * 25.75; if (dry(x, z)) group(F, WEAR, x, z, y, 2 + (R() < 0.35), R() * 6, o); } alone(X + s * 24.95, Z + (R() - 0.5) * 50, -s * Math.PI / 2, ['text', 'phone', 'wait', 'text', 'photo'][Math.floor(R() * 5)]); }
     else if (p.type === 1) { const s = R() < 0.5 ? -1 : 1, z = Z + (Math.floor(R() * 4) - 1.5) * 14.6 + 0.3, x = X + s * 25; if (R() < 0.6 && dry(x, z)) group(F, WEAR, x, z, y, 2, R() * 6, o); else alone(x - s * 0.8, z, -s * Math.PI / 2, 'wait'); }
     else if (p.type === 2) for (let i = 0; i < 12 && i >= 0; i++) { const x = X + (R() - 0.5) * 44, z = Z + (R() - 0.5) * 54; if (!free(p, x, z, 2.2) || !dry(x, z)) continue; if (R() < 0.6) group(F, HANDS, x, z, y, 2 + (R() < 0.4), R() * 6, o); else alone(x, z, R() * 6, R() < 0.5 ? 'note' : 'work', HANDS[Math.floor(R() * 2)]); if (i > 6 || R() < 0.5) break; }
@@ -54,9 +57,9 @@ function townsfolk(F) { const y = (x, z) => terrainHeight(x, z) + 0.03, dry = (x
       for (const [a, b, m] of p.type === 3 ? [[6, 3, 3], [-7, 5, 2], [19, -8, 2], [-3, -20, 3]] : [[0, 22.5, 4], [4.4, 24, 2], [-4.6, 23.4, 3]]) { group(F, p.type === 3 ? WEAR : SMART, X + a, Z + b, y, m, R() * 6, o); p.push([X + a, Z + b, 1.5, 1.5]); } } } }
 
 /** Lays out the town on the stock and returns what moves it: tick(clock). */
-export function buildTown(S, F) { const L = TOWN.nz * TOWN.pz, cell = (k, r) => 'town' + Math.min(2, k >> 2) + Math.min(4, r >> 2),   // four blocks by four are one mesh
+export function buildTown(S, F) { const cell = (k, r) => 'town' + Math.min(2, k >> 2) + Math.min(4, r >> 2),   // four blocks by four are one mesh
     floor = (x, z, w, d) => Math.max(terrainHeight(x - w, z - d), terrainHeight(x + w, z - d), terrainHeight(x - w, z + d), terrainHeight(x + w, z + d)) + 0.12;
-  for (let r = 0; r < TOWN.nz; r++) for (let k = 0; k < TOWN.nx; k++) { const X = TOWN.x + (k + 0.5) * TOWN.px, Z = TOWN.z + (r + 0.5) * TOWN.pz, plan = [], strip = cell(k, r); let n = (k * 41 + r * 7) * 13; plan.type = district(k, r); plans.set(k + ',' + r, plan);
+  for (let r = 0; r < TOWN.nz; r++) for (let k = 0; k < TOWN.nx; k++) { const X = TOWN.x + (k + 0.5) * TOWN.px, Z = TOWN.z + (r + 0.5) * TOWN.pz, plan = [], strip = cell(k, r); let n = (k * 41 + r * 7) * 13; if (!built(k, r)) continue; plan.type = district(k, r); plans.set(k + ',' + r, plan);
     const put = (name, x, z, turn, o = {}) => { const [w, , d] = SIZE[name], q = turn & 1, s = o.s || 1, hw = (q ? d : w * (o.sx || 1)) * s / 2, hd = (q ? w * (o.sx || 1) : d) * s / 2, y = floor(X + x, Z + z, hw, hd); if (y < 3 || terrainHeight(X + x, Z + z) < 2.5) return; plan.push([X + x, Z + z, hw, hd]); S.place(name, X + x, y, Z + z, turn * Math.PI / 2, { strip, ...o }); };
     // Fill one side of the block (s: 1 east, -1 west) from a list: end to end when `gap` is 0, stretched a little to fit; else spaced out.
     const row = (s, list, gap, back, tint) => { let best = null; for (let t = 0; t < 40; t++) { const got = []; let w = 0; for (let i = 0; i < 9; i++) { const a = pick(list, rnd(++n)); if (got.at(-1) === a || w + SIZE[a][0] + gap * got.length > HALF[1] * 2 * (gap ? 1 : 1.04)) continue; got.push(a); w += SIZE[a][0]; } const rest = HALF[1] * 2 - w; if (!best || Math.abs(rest) < Math.abs(best.rest)) best = { got, rest, w }; if (gap || Math.abs(rest) < 2.4) break; }
@@ -69,16 +72,26 @@ export function buildTown(S, F) { const L = TOWN.nz * TOWN.pz, cell = (k, r) => 
     const kerb = (name, x, z, turn, o) => { post(X + x, Z + z); const y = terrainHeight(X + x, Z + z); if (y > 2.6) S.place(name, X + x, y + 0.1, Z + z, turn * Math.PI / 2, o); };   // street furniture, drawn only close by
     for (const s of [-1, 1]) { if (rnd(++n) < 0.6) kerb('hydrant', s * (HALF[0] + 1.6), 9 + 14 * rnd(n), s > 0 ? 1 : 3); if (plan.type === 0) { kerb('basket', s * (HALF[0] + 1.3), -HALF[1] + 6, 0); kerb('basket', s * (HALF[0] + 1.3), HALF[1] - 16, 0); } if (plan.type === 1) for (const z of [-17, 3, 21]) if (rnd(++n) < 0.6) kerb('bin', s * (HALF[0] + 0.6), z, 0); }
     if (plan.type === 0 || plan.type === 2) for (const z of [-20, 6]) if (free(plan, X, Z + z, 1.2)) kerb('dumpster', 0, z, 1); }
-  for (let c = 0; c <= TOWN.nx; c++) for (let r = 0; r <= TOWN.nz * 2; r++) { const x = TOWN.x + c * TOWN.px, z = TOWN.z + r * TOWN.pz / 2, y = terrainHeight(x + LAMP, z); if (y < 2.5) continue; const strip = cell(c, r >> 1); S.place('lamp', x + LAMP - 0.35, y, z, -Math.PI / 2, { strip }); post(x + LAMP - 0.35, z);
-    if (r & 1 || c === 0 || c === TOWN.nx || r === 0 || r === TOWN.nz * 2) continue; const busy = [[c - 1, r / 2 - 1], [c, r / 2 - 1], [c - 1, r / 2], [c, r / 2]].filter(([a, b]) => district(a, b) === 0).length > 1;   // lights where the middle of town meets, stop signs elsewhere
+  for (let c = 0; c <= TOWN.nx; c++) for (let r = 0; r <= TOWN.nz * 2; r++) { const x = TOWN.x + c * TOWN.px, z = TOWN.z + r * TOWN.pz / 2, y = terrainHeight(x + LAMP, z); if (y < 2.5 || !lampAt(c, r)) continue; const strip = cell(c, r >> 1); S.place('lamp', x + LAMP - 0.35, y, z, -Math.PI / 2, { strip }); post(x + LAMP - 0.35, z);
+    const round = [[c - 1, r / 2 - 1], [c, r / 2 - 1], [c - 1, r / 2], [c, r / 2]]; if (r & 1 || !round.every(([a, b]) => built(a, b))) continue; const busy = round.filter(([a, b]) => district(a, b) === 0).length > 1;   // lights where the middle of town meets, stop signs elsewhere
     for (const s of [-1, 1]) if (busy) S.place('signal_arm', x + s * 3.2, y, z + s * 6.2, s > 0 ? 0 : Math.PI); else S.place('stop', x + s * 5.4, y, z + s * 6.2, s > 0 ? 0 : Math.PI); }
+
+  // Outside: cottages along the lanes, each in its garden with its front to the road; farms in the fields, a house with its barns round a yard.
+  const stand = (name, x, z, turn, strip, c) => { const [w, , d] = SIZE[name], q = turn & 1, hw = (q ? d : w) / 2, hd = (q ? w : d) / 2, hs = [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].map(([a, b]) => terrainHeight(x + a, z + b)); if (Math.min(...hs) < 4 || Math.max(...hs) - Math.min(...hs) > 1.8 || block(x, z) || !free(outside, x, z, Math.max(hw, hd) + 1)) return false;
+    outside.push([x, z, hw, hd]); S.place(name, x, Math.max(...hs) + 0.1, z, turn * Math.PI / 2, { strip, c }); return true; };
+  LANES.forEach(([x0, z0, x1, z1], i) => { const wide = x1 > x0, len = wide ? x1 - x0 : z1 - z0; let n = 7000 + i * 90; for (const s of [-1, 1]) for (let at = (i ? 22 : 170) + 14 * rnd(++n); at < len - 22; at += 27 + 24 * rnd(++n)) { const name = pick(HOUSES, rnd(++n)), off = s * (11 + 5 * rnd(++n) + SIZE[name][2] / 2);
+    stand(name, TOWN.x + x0 + (wide ? at : off), TOWN.z + z0 + (wide ? off : at), wide ? (s < 0 ? 0 : 2) : s < 0 ? 1 : 3, 'lane' + i, pick(SIDING, rnd(++n))); } });
+  for (let i = 0, n = 0; i < 1500 && n < 22; i++) { const x = HOME.x - 2600 + 5200 * rnd(i + 0.13), z = HOME.z - 2300 + 6400 * rnd(i + 0.57), h = terrainHeight(x, z); if (h < 11 || h > 130 || sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5 > 0.5 || (x > -420 && x < 720) || inTown(x, z, 60) || road(x, z) < 90 || outside.some(o => Math.hypot(o[0] - x, o[1] - z) < 330) || [[45, 0], [-20, 0], [0, 30], [0, -30]].some(([a, b]) => Math.abs(terrainHeight(x + a, z + b) - h) > 2.4)) continue;
+    const t = Math.floor(rnd(i + 0.3) * 4), at = (a, b) => [[a, b], [b, -a], [-a, -b], [-b, a]][t], put = (name, a, b, q, c) => { const [u, v] = at(a, b); return stand(name, x + u, z + v, (q + t) & 3, 'farm' + (x > HOME.x) + Math.floor(z / 1500), c); }; if (!put('house_farm', 0, 0, 0, pick(SIDING, rnd(i)))) continue; n++;
+    put('Rural_WoodenBuilding_4', 26, -10, 3, 0x7a3a2c); put(n & 1 ? 'Rural_QuonsetHut_1' : 'Rural_WoodenBuilding_5', 25, 14, 3, 0xb9b3a2); put('Industrial_SiloTank_1', 37, -15, 0); if (n & 1) put('Industrial_SiloTank_1', 41, -15, 0); put(n & 1 ? 'car_conquer_pickup' : 'car_lightbody_flatbed', 12, 6, 1, pick(PAINT, rnd(i + 0.9))); }
 
   townsfolk(F);
 
   // Traffic: a few hundred cars at the kerbs, a few dozen under way.
-  for (let k = 0; k <= TOWN.nx; k++) for (let r = 0; r < TOWN.nz; r++) for (let i = 0; i < 8; i++) for (const s of [-1, 1]) { const n = k * 997 + r * 61 + i * 7 + s; if (rnd(n) > 0.42) continue; const x = TOWN.x + k * TOWN.px + s * 3.15, z = TOWN.z + r * TOWN.pz + 11 + i * 6.6, y = terrainHeight(x, z); if (y > 2.8) S.place(pick(CARS, rnd(n + 3)), x, y, z, (s > 0 ? 0 : Math.PI) + (rnd(n + 1) - 0.5) * 0.05, { c: pick(PAINT, rnd(n + 2)), strip: cell(k, r) }); }
-  const under = Array.from({ length: 56 }, (_, i) => { const k = i % (TOWN.nx + 1), s = i % 2 ? 1 : -1; return { x: TOWN.x + k * TOWN.px - s * 1.2, s, v: 9 + (k * 7 + (s > 0 ? 3 : 0)) % 5, at: (i / 56 * 2.7 % 1) * L, car: S.mover(pick(CARS, rnd(i + 0.7)), pick(PAINT, rnd(i + 0.3))) }; });
-  return clock => { for (const u of under) { const z = TOWN.z + (((u.at + u.s * u.v * clock) % L) + L) % L, y = terrainHeight(u.x, z); Object.assign(u.car, { x: u.x, y: y > 2.6 ? (y + terrainHeight(u.x, z + 2)) / 2 : -900, z, ry: u.s > 0 ? 0 : Math.PI }); } }; }
+  for (let k = 0; k <= TOWN.nx; k++) for (let r = 0; r < TOWN.nz; r++) for (let i = 0; i < 8; i++) for (const s of [-1, 1]) { if (!built(k - 1, r) && !built(k, r)) break; const n = k * 997 + r * 61 + i * 7 + s; if (rnd(n) > 0.42) continue; const x = TOWN.x + k * TOWN.px + s * 3.15, z = TOWN.z + r * TOWN.pz + 11 + i * 6.6, y = terrainHeight(x, z); if (y > 2.8) S.place(pick(CARS, rnd(n + 3)), x, y, z, (s > 0 ? 0 : Math.PI) + (rnd(n + 1) - 0.5) * 0.05, { c: pick(PAINT, rnd(n + 2)), strip: cell(k, r) }); }
+  // under way: up and down the longest stretch of their street
+  const under = Array.from({ length: 56 }, (_, i) => { const k = i % (TOWN.nx + 1), s = i % 2 ? 1 : -1; let a = 0, b = 0; for (let r = 0, from = 0; r <= TOWN.nz; r++) if (!built(k - 1, r) && !built(k, r)) { if (r - from > b - a) [a, b] = [from, r]; from = r + 1; } const z0 = TOWN.z + a * TOWN.pz, L = (b - a) * TOWN.pz; return { x: TOWN.x + k * TOWN.px - s * 1.2, s, z0, L, v: 9 + (k * 7 + (s > 0 ? 3 : 0)) % 5, at: (i / 56 * 2.7 % 1) * L, car: S.mover(pick(CARS, rnd(i + 0.7)), pick(PAINT, rnd(i + 0.3))) }; });
+  return clock => { for (const u of under) { const z = u.z0 + (((u.at + u.s * u.v * clock) % u.L) + u.L) % u.L, y = terrainHeight(u.x, z); Object.assign(u.car, { x: u.x, y: y > 2.6 ? (y + terrainHeight(u.x, z + 2)) / 2 : -900, z, ry: u.s > 0 ? 0 : Math.PI }); } }; }
 
 /** What stands on an airbase, in metres from the middle of its runway; turns: which way a front looks, in quarter turns (0 south, 1 east, 2 north, 3 west, to the runway). The ground under it is field.js. */
 const lots = [];   // what is built on, so that no tree comes up through a roof

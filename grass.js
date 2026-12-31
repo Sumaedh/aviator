@@ -2,7 +2,7 @@
 // on the same triangles the ground is drawn with, none on tarmac, sand, rock or in the town, short on the airfield, and leaning with gusts that run across the field.
 import * as THREE from 'three';
 import { air } from './gfx.js';
-import { HOME, ENEMY_BASE, TOWN, DOTS_GLSL } from './terrain.js';
+import { HOME, ENEMY_BASE, TOWN, TOWN_GLSL, DOTS_GLSL } from './terrain.js';
 import { SITE } from './skerry.js';
 import { FIELD, PLAN } from './field.js';
 
@@ -16,7 +16,7 @@ export function createGrass(scene, level, half, shared) {
   loadLeaf();
   const meshes = RINGS.map((step, k) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(B, 4)); g.setIndex(I); g.instanceCount = N * N;
     const m = new THREE.Mesh(g, air(new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide }), sh => { Object.assign(sh.uniforms, shared, { uLeaf: LEAF, uGrid: { value: level.grid.texture }, uCentre: level.centre, uField: FIELD });
-      sh.vertexShader = `attribute vec4 aB; uniform highp sampler2D uGrid; uniform sampler2D uField; uniform vec2 uCentre; uniform vec4 uClimate; uniform float uTropic, uTime; varying vec3 vBlade; varying vec4 vTip; flat varying float vMown;\n${DOTS_GLSL}\n` + sh.vertexShader
+      sh.vertexShader = `attribute vec4 aB; uniform highp sampler2D uGrid; uniform sampler2D uField; uniform vec2 uCentre; uniform vec4 uClimate; uniform float uTropic, uTime; varying vec3 vBlade; varying vec4 vTip; flat varying float vMown;\n${DOTS_GLSL}\n${TOWN_GLSL}\n` + sh.vertexShader
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
         .replace('#include <begin_vertex>', `
         const float S = ${step.toFixed(2)}, R = ${(step * N / 2).toFixed(1)}; vec2 id = vec2(float(gl_InstanceID % ${N}), float(gl_InstanceID / ${N})) - ${N / 2}.0 + floor(cameraPosition.xz / S), w = mod(id, 511.0);
@@ -25,7 +25,7 @@ export function createGrass(scene, level, half, shared) {
         bool low = f.x + f.y < 1.0; vec3 hc = texelFetch(uGrid, g0 + (low ? ivec2(0) : ivec2(1)), 0).xyz; float y = low ? hc.x + (h10.x - hc.x) * f.x + (h01.x - hc.x) * f.y : hc.x + (h01.x - hc.x) * (1.0 - f.x) + (h10.x - hc.x) * (1.0 - f.y);   // the very triangle the ground is drawn with
         float d = distance(p, cameraPosition.xz), moist = sNoise(p / 430.0 + 31.7) * 0.6 + 0.2, patchy = sNoise(p / 7.0), tall = (0.3 + 0.45 * patchy) * mix(1.0, 1.5, uTropic) * (1.0 - 0.5 * uClimate.x);
         tall *= smoothstep(7.0, 14.0, y) * (1.0 - smoothstep(700.0, 1100.0, y)) * step(length(hc.yz), 7.0) * step(uClimate.y * 0.86 + uClimate.x * 0.88, own.z);
-        vec2 t = p - vec2(${TOWN.x}.0, ${TOWN.z}.0); if ((t.x > -5.0 && t.x < ${TOWN.nx * TOWN.px + 5}.0 && t.y > -5.0 && t.y < ${TOWN.nz * TOWN.pz + 5}.0) || (abs(t.y) < 4.6 && t.x < 0.0 && t.x > -800.0)) tall = 0.0;
+        vec2 t = p - vec2(${TOWN.x}.0, ${TOWN.z}.0); if (t.x > -640.0 && t.x < 1000.0 && t.y > -420.0 && t.y < 1840.0) { vec3 st = streets(t); float l = lane(t).x; if (st.z > 0.5 || min(st.x, st.y) < 6.5 || l < 4.6) tall = 0.0; else if (l < 27.0 + 8.0 * patchy) tall = min(tall, (0.14 + 0.07 * patchy) * step(uClimate.x, 0.5)); }   // the cottages' gardens are mown
         if (distance(p, vec2(${SITE.x}.0, ${SITE.z}.0)) < 45.0) tall = 0.0;
         for (int i = 0; i < 2; i++) { vec2 q = abs(p - (i == 0 ? vec2(${HOME.x}.0, ${HOME.z}.0) : vec2(${ENEMY_BASE.x}.0, ${ENEMY_BASE.z}.0))); float L = i == 0 ? ${HOME.halfLen}.0 : ${ENEMY_BASE.halfLen}.0; if (q.x > 645.0 || q.y > L + 160.0) continue; float e = p.x - (i == 0 ? ${HOME.x}.0 : ${ENEMY_BASE.x}.0);
           if (e > -255.0) tall = min(tall, (0.13 + 0.08 * patchy) * step(uClimate.x, 0.5));                                                                       // mown
