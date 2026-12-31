@@ -17,6 +17,7 @@
 | `pit_prop.glb` | The propeller fighters' cockpit | "The Spitfire Cockpit experience" by Alexios Apokaukos, sketchfab.com/3d-models/the-spitfire-cockpit-experience-fff15c46761b43049520cca82b5b4334. Changed with `tools/pitprop.mjs`: only what the pilot can see, needles and controls as moving parts, resized, compressed | CC BY 4.0 |
 | `pit_jet.glb` | The jets' cockpit | An original design, modelled and lit in Blender with `tools/pitjet.py`; its screens are drawn by `mfd.js` | Made for this game |
 | `gear.glb` | The jets' landing gear | Cut from the "F-16 Fighting Falcon" named above with `tools/gear.mjs` | CC BY 4.0 |
+| `weapons.glb` | Missiles, bombs, rockets, rocket pods, racks and rails | The missile's body and fins from "AIM-120C AMRAAM" by Jeyhun1985, sketchfab.com/3d-models/aim-120c-amraam-838fa923340a4d108e05c99bf0146ff6. Changed with `tools/weapons.py`: a new nose, new paint and markings, no real designations. Everything else in the file was made for this game | CC BY 4.0 |
 | `stock.glb`, `stock/*.webp`, `trees.glb`, `trees/*.webp` | Buildings, vehicles, airbase, people on the ramp, trees | The 70 Sketchfab models listed at the end of this file, packed with `tools/stock.mjs` and `tools/trees.mjs`: hidden parts cut away, brand and national lettering left out, made lighter, pictures resized | CC BY 4.0 |
 
 Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is drawn or synthesised by the code.

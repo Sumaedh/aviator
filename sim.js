@@ -67,31 +67,39 @@ function design(o) {
     { n: 'wing strike', x: half, y: W.y + half * W.dih, z: W.z + 2 * sw, hard: 1 }, { n: 'wing strike', x: -half, y: W.y + half * W.dih, z: W.z + 2 * sw, hard: 1 }];
   if (s.power) s.contacts.push({ n: 'prop strike', x: 0, y: -0.42 * s.prop.d, z: -s.L / 2 + 0.6 * k, hard: 1 });
   s.tailAngle = Math.atan((s.contacts[1].y - g.main[1] - sag) / (s.contacts[1].z - mz));                                    // nose-up angle at which the tail touches the runway
+  // hang: where each kind of store hangs, outermost first: [x, y, z of its axis, what it hangs from (tip: a rail on the wing's end, '': the airframe's own rail), where that stands across the wing]. Written out for both wings, left before right; the last in the list goes first.
+  s.hang = Object.fromEntries(Object.entries(s.hang).map(([k, l]) => [k, l.flatMap(([x, y, z, from, at = x]) => (x ? [-1, 1] : [1]).map(d => [x * d, y, z, from, at * d]))]));
   s.trimA = s.power && !s.multi ? s.power * 0.7 / s.prop.omega / (0.5 * 1.225 * 120 * 120 * s.ailPower) : 0;                // aileron rigged at the factory to cancel engine torque at cruise
   return s;
 }
+/** Where a store leaves the aircraft from, with `left` of its kind still aboard after it. Pods take turns, one rocket each. */
+export const station = (s, kind, left) => s.hang[kind][left % s.hang[kind].length];
 const JET_LIGHT = { name: 'F-71 Peregrine', role: 'Light fighter', era: 'jet', model: 'peregrine', empty: 8900, fuelMax: 3100, payload: 650, S: 28, b: 9.8, L: 15, e: 0.8, cd0: 0.0195,
   wing: { a: 3.45, a0: 0.56, sharp: 13, aL0: -0.005, inc: 0, y: 0, z: 0.15, sweep: 0.5, dih: 0.03, tauAil: 0.3, ailMax: 0.37 }, strake: { area: 6, a: 1.5, a0: 0.62, sharp: 10, z: -3.2 },
   tail: { area: 6.3, span: 5.6, a: 3.0, a0: 0.6, sharp: 10, y: 0, z: 4.7, tau: 1, max: 0.44, rate: 1.05, eps: 0.42, taileron: 0.25 }, fin: { area: 5.2, a: 2.7, a0: 0.45, sharp: 13, y: 1.5, z: 4.3, tau: 0.5, max: 0.52 },
   tAb: 128e3, gMax: 9, aLimit: 0.42, pMax: 4.7, tauRoll: 0.14, wn: 5.5, gear: { nose: [-1.9, -3.26], main: [1.2, -1.85, 0.7] }, gearLimit: 5.8, sinkLimit: 5, fus: [1.6, 1.3], radius: 7, hp: 100,
-  gun: { rate: 60, speed: 1030, dmg: 7, ammo: 510, spread: 0.004, ports: [[0.9, 0.3, -3]] }, stores: { aam: 4, rocket: 14, bomb: 2 }, flares: 30 };
+  gun: { rate: 60, speed: 1030, dmg: 7, ammo: 510, spread: 0.004, ports: [[0.9, 0.3, -3]] }, stores: { aam: 4, rocket: 14, bomb: 2 }, flares: 30,
+  hang: { aam: [[4.79, 0.02, 1.15, 'tip', 4.456], [3.9, -0.325, 1.1]], bomb: [[1.95, -0.424, 0.5]], rocket: [[2.95, -0.396, 0.9]] } };
 const JET_HEAVY = { name: 'F-77 Condor', role: 'Heavy fighter', era: 'jet', model: 'condor', empty: 14300, fuelMax: 6100, payload: 900, S: 54, b: 13.2, L: 19.3, e: 0.8, cd0: 0.0205,
   wing: { a: 3.35, a0: 0.6, sharp: 12, aL0: -0.005, inc: 0, y: 0, z: 0.25, sweep: 0.7, dih: 0.02, tauAil: 0.28, ailMax: 0.37 }, strake: { area: 11, a: 1.5, a0: 0.64, sharp: 10, z: -4.2 },
   tail: { area: 11, span: 8.6, a: 3.0, a0: 0.6, sharp: 10, y: 0, z: 6.0, tau: 1, max: 0.44, rate: 1.05, eps: 0.42, taileron: 0.25 }, fin: { area: 10, a: 2.6, a0: 0.45, sharp: 13, y: 1.7, z: 5.0, tau: 0.5, max: 0.52 },
   tAb: 250e3, gMax: 8.5, aLimit: 0.44, pMax: 3.7, tauRoll: 0.18, wn: 4.6, gear: { nose: [-2.35, -4.9], main: [1.6, -2.3, 0.8] }, gearLimit: 5.8, sinkLimit: 5, fus: [1.9, 3.2], radius: 9.5, hp: 140,
-  gun: { rate: 28, speed: 880, dmg: 15, ammo: 300, spread: 0.004, ports: [[1.3, 0.5, -4]] }, stores: { aam: 6, rocket: 28, bomb: 4 }, flares: 48 };
+  gun: { rate: 28, speed: 880, dmg: 15, ammo: 300, spread: 0.004, ports: [[1.3, 0.5, -4]] }, stores: { aam: 6, rocket: 28, bomb: 4 }, flares: 48,
+  hang: { aam: [[7.095, 0.04, 2.45, ''], [5.55, -0.261, 2.25], [4.15, -0.216, 2.0]], bomb: [[3.3, -0.256, 1.6], [2.5, -0.22, 1.4]], rocket: [[5.02, -0.319, 1.9, 'twin', 4.85], [4.68, -0.319, 1.9, '']] } };
 const PROP_LIGHT = { name: 'P-9 Swift', role: 'Turn fighter', era: 'prop', model: 'swift', empty: 2350, fuelMax: 300, payload: 460, S: 22.5, b: 11.2, L: 9.4, e: 0.85, cd0: 0.0215,
   wing: { a: 4.45, a0: 0.45, sharp: 15, tip: 1.14, aL0: -0.035, inc: 0.03, y: -0.45, z: -0.17, dih: 0.09, tauAil: 0.3, ailMax: 0.31 },
   tail: { area: 3.1, span: 3.3, a: 3.6, a0: 0.42, sharp: 30, y: 0.3, z: 5.0, tau: 0.55, max: 0.44, rate: 2.2, eps: 0.38 }, fin: { area: 1.9, a: 2.8, a0: 0.4, sharp: 30, y: 0.75, z: 5.3, tau: 0.6, max: 0.5 },
   power: 1150e3, prop: { d: 3.27, omega: 131, inertia: 28 }, critAlt: 5500, eta: 0.82, gMax: 7.5, pMax: 2.3, tauRoll: 0.22, wn: 4.2, qStick: 9000,
   gear: { tail: [-0.6, 4.9], main: [1.3, -1.75, -0.75] }, gearLimit: 4.6, sinkLimit: 4, fus: [1.3, 0.95], radius: 5.5, hp: 100,
-  gun: { rate: 70, speed: 760, dmg: 3.2, ammo: 2400, spread: 0.006, ports: [[2.1, -0.33, -1.1], [-2.1, -0.33, -1.1], [2.6, -0.28, -1.1], [-2.6, -0.28, -1.1]] }, stores: { aam: 0, rocket: 6, bomb: 1 }, flares: 0 };
+  gun: { rate: 70, speed: 760, dmg: 3.2, ammo: 2400, spread: 0.006, ports: [[2.1, -0.33, -1.1], [-2.1, -0.33, -1.1], [2.6, -0.28, -1.1], [-2.6, -0.28, -1.1]] }, stores: { aam: 0, rocket: 6, bomb: 1 }, flares: 0,
+  hang: { aam: [], bomb: [[0, -1.109, -0.2]], rocket: [[4.0, -0.397, 0], [3.3, -0.495, 0], [2.6, -0.592, 0]] } };
 const PROP_HEAVY = { name: 'P-14 Marlin', role: 'Heavy fighter-bomber', era: 'prop', model: 'marlin', empty: 3900, fuelMax: 700, payload: 640, S: 27.5, b: 12.4, L: 10.4, e: 0.82, cd0: 0.0205,
   wing: { a: 4.4, a0: 0.44, sharp: 15, tip: 1.14, aL0: -0.035, inc: 0.03, y: -0.5, z: -0.2, dih: 0.08, tauAil: 0.33, ailMax: 0.31 },
   tail: { area: 4.4, span: 4.0, a: 3.6, a0: 0.42, sharp: 30, y: 0.3, z: 5.5, tau: 0.55, max: 0.44, rate: 2.2, eps: 0.38 }, fin: { area: 2.5, a: 2.8, a0: 0.4, sharp: 30, y: 0.8, z: 5.8, tau: 0.6, max: 0.5 },
   power: 1750e3, prop: { d: 3.7, omega: 126, inertia: 45 }, critAlt: 6500, eta: 0.82, gMax: 7.5, pMax: 2.8, tauRoll: 0.2, wn: 3.8, qStick: 10500,
   gear: { tail: [-0.86, 5.4], main: [1.9, -2.05, -0.8] }, gearLimit: 4.6, sinkLimit: 4, fus: [1.5, 1.35], radius: 6, hp: 135,
-  gun: { rate: 40, speed: 850, dmg: 8.5, ammo: 720, spread: 0.005, ports: [[2.35, -0.72, -1.5], [-2.35, -0.72, -1.5], [2.62, -0.67, -1.5], [-2.62, -0.67, -1.5]] }, stores: { aam: 0, rocket: 10, bomb: 2 }, flares: 0 };
+  gun: { rate: 40, speed: 850, dmg: 8.5, ammo: 720, spread: 0.005, ports: [[2.35, -0.72, -1.5], [-2.35, -0.72, -1.5], [2.62, -0.67, -1.5], [-2.62, -0.67, -1.5]] }, stores: { aam: 0, rocket: 10, bomb: 2 }, flares: 0,
+  hang: { aam: [], bomb: [[1.05, -1.168, 0.1]], rocket: [[5.2, -0.538, 0], [4.7, -0.623, 0], [4.1, -0.728, 0], [3.5, -0.854, 0], [2.9, -1.002, 0]] } };
 // Bombers reuse a fighter's layout at a larger size, with gentler handling.
 function enlarge(base, k, o) {
   const A = o.S / base.S, part = (p, extra = {}) => ({ ...p, ...(p.area ? { area: p.area * A } : {}), ...(p.span ? { span: p.span * k } : {}), y: (p.y || 0) * k, z: p.z * k, ...extra });

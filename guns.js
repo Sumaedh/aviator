@@ -59,11 +59,11 @@ export function createGuns(scene) {
       if (near) for (let k = 0; k < n; k++) { const i = C.i++ % CASES, o = i * 3, [x, y, z] = S.gun.ports[(ac.port + k) % S.gun.ports.length];
         v.set(S.power ? x : x * 0.45, y - (S.power ? 0.25 : 0.9), z + (S.power ? 1.2 : 2.4)).multiplyScalar(sc).applyQuaternion(ac.quat).add(ac.pos); w.set((Math.random() - 0.5) * 5, -7 - Math.random() * 4, (Math.random() - 0.5) * 6).applyQuaternion(ac.quat).add(ac.vel);
         C.p[o] = v.x; C.p[o + 1] = v.y; C.p[o + 2] = v.z; C.v[o] = w.x; C.v[o + 1] = w.y; C.v[o + 2] = w.z; C.a.set([Math.random() * 6, Math.random() * 6, 12 + Math.random() * 22, 9 + Math.random() * 20], i * 4); C.life[i] = 1.6; } },
-    update(dt, battle, camera, pixel) {
+    update(dt, battle, camera, ahead, pixel) {
       uPix.value = pixel; if (dt > 0) { if (seen) eyeV.copy(camera.position).sub(eye).divideScalar(dt); if (!seen || eyeV.lengthSq() > 1.2e6) eyeV.set(0, 0, 0); seen = true; eye.copy(camera.position); }
       // Each round is drawn as the smear it leaves on the eye: along its flight as seen from the camera, never reaching back behind the muzzle.
       const B = battle.b, n = Math.min(battle.nb, MAX), H = head.array, T = tail.array, U = hue.array; let ns = 0;
-      for (let i = 0; i < n; i++) { const o = i * 3, u = i * 4, age = battle.time - B.born[i], t = Math.min(0.026, Math.max(0.001, age)), x = B.p[o], y = B.p[o + 1], z = B.p[o + 2];
+      for (let i = 0; i < n; i++) { const o = i * 3, u = i * 4, age = battle.time - B.born[i], t = Math.min(0.026, Math.max(0.001, age)), x = B.p[o] + B.v[o] * ahead, y = B.p[o + 1] + B.v[o + 1] * ahead, z = B.p[o + 2] + B.v[o + 2] * ahead;
         H[o] = x; H[o + 1] = y; H[o + 2] = z; T[o] = x - (B.v[o] - eyeV.x) * t; T[o + 1] = y - (B.v[o + 1] - eyeV.y) * t; T[o + 2] = z - (B.v[o + 2] - eyeV.z) * t;
         if (B.glow[i]) { const k = Math.min(1, Math.max(0.12, (2.1 - age) / 0.8), 0.1 + age * 55); U[u] = (B.team[i] ? 0.35 : 3.2) * k; U[u + 1] = (B.team[i] ? 2.6 : 0.75) * k; U[u + 2] = (B.team[i] ? 0.5 : 0.06) * k; U[u + 3] = 1; } else { U[u] = 0.2; U[u + 1] = 0.16; U[u + 2] = 0.12; U[u + 3] = 0; }
         if (ns < SHELLS) { v.set(x, y, z); if (v.distanceToSquared(camera.position) < 90000) { w.set(B.v[o], B.v[o + 1], B.v[o + 2]).normalize(); shells.setMatrixAt(ns++, m.compose(v, q.setFromUnitVectors(NOSE, w), s.setScalar(3.2))); } } }

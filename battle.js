@@ -1,7 +1,7 @@
 // Everything that fights: aircraft with AI pilots, guns, missiles, rockets, bombs, flares and ground units.
 // No drawing here. Things worth seeing or hearing are pushed to battle.events for the front end.
 import { Vector3, Quaternion } from 'three';
-import { SPECS, Aircraft, steer, muzzle, stopped, G, clamp, airDensity } from './sim.js';
+import { SPECS, Aircraft, steer, muzzle, stopped, G, clamp, airDensity, station } from './sim.js';
 import { surface, terrainHeight, tilt } from './terrain.js';
 
 const MAXB = 3000;
@@ -129,9 +129,9 @@ export class Battle {
     } else ac.lock = 0;
     if (tr.fire && ac.fireT <= 0 && ac.stores[ac.weapon] > 0 && !ac.onGround) {
       const w = ac.weapon; ac.stores[w]--; ac.fireT = w === 'aam' ? 0.9 : w === 'rocket' ? 0.14 : 0.45;
-      const side = ac.stores[w] % 2 ? 1 : -1, m = { kind: w, team: ac.team, owner: ac, pos: a.set(side * 2.2, -0.7, 0).applyQuaternion(ac.quat).add(ac.pos).clone(), vel: ac.vel.clone(), target: w === 'aam' && ac.lock >= 1 ? t : null, life: WEAPON[w].life, burn: WEAPON[w].burn, wait: w === 'aam' ? 0.22 : 0, alive: true, age: 0, quat: ac.quat.clone() };
-      if (w === 'rocket') m.vel.addScaledVector(ac.forward(b), 25);                                         // rockets leave their tubes under power; missiles and bombs are let go and fall clear
-      m.vel.addScaledVector(a.set(0, -1, 0).applyQuaternion(ac.quat), w === 'aam' ? 6 : 4);
+      const at = station(s, w, ac.stores[w]), m = { kind: w, team: ac.team, owner: ac, pos: a.set(at[0], at[1], at[2] - (w === 'rocket' && s.jet ? 0.8 : 0)).applyQuaternion(ac.quat).add(ac.pos).clone(), vel: ac.vel.clone(), target: w === 'aam' && ac.lock >= 1 ? t : null, life: WEAPON[w].life, burn: WEAPON[w].burn, alive: true, age: 0, quat: ac.quat.clone() };
+      if (w === 'rocket') m.vel.addScaledVector(ac.forward(b), 25);                                         // rockets leave their tubes and missiles their rails under power; a bomb is pushed off its rack
+      else if (w === 'bomb') m.vel.addScaledVector(a.set(0, -1, 0).applyQuaternion(ac.quat), 4);
       this.missiles.push(m); this.events.push({ type: 'launch', kind: w, ac, pos: m.pos });
       if (m.target && m.target.player) this.events.push({ type: 'warn' });
     }
@@ -188,7 +188,7 @@ export class Battle {
   stepMissiles(dt) {
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i], W = WEAPON[m.kind], speed = m.vel.length();
-      m.life -= dt; m.age += dt; if (m.wait > 0) m.wait -= dt; else m.burn -= dt;
+      m.life -= dt; m.age += dt; m.burn -= dt;
       const dir = a.copy(m.vel).divideScalar(Math.max(speed, 1)), t = m.target;
       if (t && (t.alive !== false) && (t.life === undefined || t.life > 0)) {
         // Guided the way real ones are (proportional navigation): the missile does not chase the target, it turns at a few times the rate
@@ -199,7 +199,7 @@ export class Battle {
           c.copy(tv).sub(m.vel); const closing = Math.max(-c.dot(b), 120);
           d.crossVectors(b, c).divideScalar(dist); e.crossVectors(d, b).multiplyScalar(3.5 * closing);        // d: how the line of sight is turning. e: the sideways acceleration that answers it
           e.y += G * 0.9; e.addScaledVector(dir, -e.dot(dir));                                                 // hold itself up, and steer only across its own flight, as fins do
-          const lim = W.gLimit * G * (m.wait > 0 ? 0 : m.age < 0.5 ? 0.15 : 1) * Math.min(1, airDensity(m.pos.y) / 0.5 * (speed / 500) ** 2), acc = e.length();   // fins bite less in thin air and at low speed
+          const lim = W.gLimit * G * (m.age < 0.2 ? 0 : m.age < 0.5 ? 0.15 : 1) * Math.min(1, airDensity(m.pos.y) / 0.5 * (speed / 500) ** 2), acc = e.length();   // fins bite less in thin air and at low speed
           if (acc > lim) e.multiplyScalar(lim / Math.max(acc, 1e-6));
           const turn = Math.min(acc, lim) * dt / Math.max(speed, 100);
           m.vel.addScaledVector(e, dt).setLength(speed * (1 - turn * 0.35)); dir.copy(m.vel).normalize();     // turning costs speed
@@ -208,9 +208,9 @@ export class Battle {
           m.lastDist = dist;
         }
       } else if (t) m.target = null;
-      if (m.burn > 0 && !(m.wait > 0)) m.vel.addScaledVector(dir, W.accel * dt);
+      if (m.burn > 0) m.vel.addScaledVector(dir, W.accel * dt);
       const rho = airDensity(m.pos.y) / 1.225;
-      m.vel.multiplyScalar(1 - (m.kind === 'bomb' ? 0.00002 : 0.00007) * speed * rho * dt); m.vel.y -= G * dt * ((m.kind === 'aam' || m.kind === 'sam') && m.target && !(m.wait > 0) ? 0.1 : m.kind === 'aam' || m.kind === 'sam' ? 0.5 : 1);   // a guided missile holds itself up (above); one that has lost its target flies on, sinking
+      m.vel.multiplyScalar(1 - (m.kind === 'bomb' ? 0.00002 : 0.00007) * speed * rho * dt); m.vel.y -= G * dt * ((m.kind === 'aam' || m.kind === 'sam') && m.target ? 0.1 : m.kind === 'aam' || m.kind === 'sam' ? 0.5 : 1);   // a guided missile holds itself up (above); one that has lost its target flies on, sinking
       f.copy(m.pos); m.pos.addScaledVector(m.vel, dt); const land = Math.max(0, terrainHeight(m.pos.x, m.pos.z));
       let hit = m.life <= 0 || m.pos.y < land; if (!hit && this.solid && m.age > 0.3 && m.pos.y - land < 130) hit = this.solid.wall(f, m.pos);
       if (!hit && W.splash) { // unguided: direct hits

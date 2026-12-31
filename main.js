@@ -376,21 +376,21 @@ function events() {
   }
   battle.events.length = 0;
 }
-function sync(alpha, dt) {
+function sync(dt) {
   lineUp();
-  for (const { ac, group } of crafts) { group.visible = !(ac.crashed && !ac.alive); group.position.copy(ac.pos).addScaledVector(ac.vel, ac.alive || !ac.crashed ? alpha : 0); group.quaternion.copy(ac.quat); const d = group.position.distanceToSquared(camera.position); if (group.userData.bomber) group.userData.tick(group, ac, dt, d); else animateAircraft(group, ac, dt, d > 1e5, d < 200); }
+  for (const { ac, group } of crafts) { group.visible = !(ac.crashed && !ac.alive); group.position.copy(ac.pos); group.quaternion.copy(ac.quat); const d = group.position.distanceToSquared(camera.position); if (group.userData.bomber) group.userData.tick(group, ac, dt, d); else animateAircraft(group, ac, dt, d > 1e5, d < 200); }
   world.strike(dt); solid.update(dt); world.deflect(!!player?.cat && player.onGround);
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 35, NEWS = ['The bombers are aircraft of their own now: a big four-engined propeller bomber and a swept-wing jet bomber, with their crews at the glass', 'Their gun turrets swing round, take aim and fire in bursts, so choose the side you come from: nothing covers the propeller bomber from below', 'Every round strikes where it lands. Shoot out an engine and it stops, burns and trails smoke, and the bomber slows down', 'A bomber that comes down breaks into its own parts and burns where it fell', 'Your guns are more exact against anything that crosses in front of you'];
+const RELEASE = 36, NEWS = ['Every weapon is a real model now: missiles, bombs, rockets and rocket pods, each hung on its own rack or rail', 'Missiles run off their rails under power and rockets leave their tubes one by one, so you can see what you have left by looking at the wing', 'Bombs are thrown clear, fall level and then turn their noses down', 'Your own tracers, muzzle flames and missiles no longer shiver beside the aircraft when you turn hard'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
 const flyby = { t: 0, pos: new THREE.Vector3() };
-function updateCamera(dt, alpha) {
+function updateCamera(dt) {
   const p = player, entry = crafts.find(x => x.ac === p), len = (entry?.group.userData.len ?? 12) * (p.spec.scale || 1), speed = p.vel.length();
-  rp.copy(p.pos).addScaledVector(p.vel, p.alive ? alpha : 0); p.forward(a);
+  rp.copy(p.pos); p.forward(a);
   if (window.__spot) { const s = window.__spot; camera.position.set(s[0], s[1], s[2]); camera.up.copy(UP); camera.lookAt(s[3], s[4], s[5]); camera.fov = s[6] || 50; camera.near = 0.5; camera.updateProjectionMatrix(); return; }   // tests only: a camera anywhere
   if (act?.on) { camera.up.copy(UP); home.lead(camera, SKERRY.y ?? terrainHeight(SKERRY.x, SKERRY.z)); camera.near = 2; camera.clearViewOffset(); camera.updateProjectionMatrix(); return; }   // indoors: the world is seen from where the room's camera stands
   let fov = 58;
@@ -404,7 +404,7 @@ function updateCamera(dt, alpha) {
   else if (mode === 'menu') { lean.x += (lean.tx - lean.x) * Math.min(1, dt * 3); lean.y += (lean.ty - lean.y) * Math.min(1, dt * 3); const hero = Math.max(0, 1 - (performance.now() - heroAt) / 1300);
     const foe = duel && duel.alive && p.alive ? duel : null, shot = foe ? Math.floor(clock / 9) % 3 : 1;                 // the duel is cut every nine seconds: over your shoulder, round your aircraft, over the other pilot's shoulder
     if (shot === 1) { const ang = clock * 0.11 + 2.4 + lean.x * 0.22, far = 1.75 * (1 + 0.45 * hero * hero); b.set(Math.sin(ang) * len * far, len * (0.3 + 0.12 * Math.sin(clock * 0.07) + lean.y * 0.16), Math.cos(ang) * len * far); camera.position.copy(rp).add(b.applyQuaternion(p.quat)); camera.up.copy(UP); camera.lookAt(rp); }
-    else { dB.copy(foe.pos).addScaledVector(foe.vel, alpha); const A = shot ? dB : rp, B = shot ? rp : dB; dA.copy(A).sub(B).normalize(); if (shot !== shotWas) camOff.copy(dA); else camOff.lerp(dA, ease(dt, 2.2)).normalize();
+    else { dB.copy(foe.pos); const A = shot ? dB : rp, B = shot ? rp : dB; dA.copy(A).sub(B).normalize(); if (shot !== shotWas) camOff.copy(dA); else camOff.lerp(dA, ease(dt, 2.2)).normalize();
       b.crossVectors(UP, camOff).normalize(); camera.position.copy(A).addScaledVector(camOff, len * 2.3).addScaledVector(b, len * (0.7 + lean.x * 0.5)); camera.position.y += len * (0.5 + lean.y * 0.2); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 4);
       camera.up.copy(UP); camera.lookAt(b.copy(A).lerp(B, 0.06)); }
     shotWas = shot; fov = 42; }
@@ -561,7 +561,7 @@ function prefs(page, sub, redraw, flying) {
     if (user) { note(`Signed in as <b>${esc(user.email)}</b>${user.admin ? '. <b>Owner</b>: everything is unlocked.' : '.'}`); const row = group('Account'); press(row, 'Sign out', () => acct.out());
       press(row, resetArmed === 'acct' ? 'Press again to delete your account for good' : 'Delete account', async () => { if (resetArmed !== 'acct') { resetArmed = 'acct'; return redraw(); } try { await acct.remove(); } catch (e) { ui.status = WHY[e.code] ?? 'The account could not be deleted. Try again.'; redraw(); } }); }
     else if (acct === false) note('Sign-in is not available here, so your pilot record is kept on this device only.');
-    page.append(el('p', 'note', `${esc(BUILD)} Jet models: "F-16 Fighting Falcon" by k.botond431 and the shape of "Boeing F/A-18E/F Super Hornet" by andertan. Propeller fighters: the shapes of "WWII Soviet Plane (with interior)" by Gonzalo Sánchez and "Corsair F4U-1 Airplane" by Alec Huxley. Propeller bomber: the shape of "Avro683" by manilov.ap. All five from Sketchfab, CC BY 4.0, changed for the game. Town, cars, airbase, ships, targets and trees: 70 models by Daniel Zhabotinsky, AleixoAlonso, LOLIPOP, Dari, Muhamad Mirza Arrafi, xFORTUNAx and 37 others, all from Sketchfab, CC BY 4.0, changed for the game; each is named with a link under Credits. Cockpit of the propeller fighters: "The Spitfire Cockpit experience" by Alexios Apokaukos; pilot in the seat: "Fighter Pilot Character" by SoftNote; ejection seat by k.botond431; all from Sketchfab, CC BY 4.0, changed for the game. The pilot in the menus: generated with PicoBerry (Tripo), CC BY 4.0. Ground and grass photographs: Poly Haven and ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
+    page.append(el('p', 'note', `${esc(BUILD)} Jet models: "F-16 Fighting Falcon" by k.botond431 and the shape of "Boeing F/A-18E/F Super Hornet" by andertan. Propeller fighters: the shapes of "WWII Soviet Plane (with interior)" by Gonzalo Sánchez and "Corsair F4U-1 Airplane" by Alec Huxley. Propeller bomber: the shape of "Avro683" by manilov.ap. Missile: the body and fins of "AIM-120C AMRAAM" by Jeyhun1985. All six from Sketchfab, CC BY 4.0, changed for the game. Town, cars, airbase, ships, targets and trees: 70 models by Daniel Zhabotinsky, AleixoAlonso, LOLIPOP, Dari, Muhamad Mirza Arrafi, xFORTUNAx and 37 others, all from Sketchfab, CC BY 4.0, changed for the game; each is named with a link under Credits. Cockpit of the propeller fighters: "The Spitfire Cockpit experience" by Alexios Apokaukos; pilot in the seat: "Fighter Pilot Character" by SoftNote; ejection seat by k.botond431; all from Sketchfab, CC BY 4.0, changed for the game. The pilot in the menus: generated with PicoBerry (Tripo), CC BY 4.0. Ground and grass photographs: Poly Haven and ambientCG (CC0) and generated with Higgsfield. Nothing you do here is sent anywhere: progress is kept in this browser only. Online rooms connect the players' browsers directly through PeerJS, so that service and the players in your room can see your network address.`));
     note('<a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a> · © 2026 Sumaedh');
   }
 }
@@ -720,7 +720,7 @@ function advance(dt) {
   if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
   pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();
   const alpha = running ? acc : 0, p = player;
-  lead(alpha, true); events(); sync(alpha, dt); updateCamera(dt, alpha); Object.assign(world.skerry, { indoors: !!stage.room, lit: act && ACTS.includes(act.A) ? ACTS.indexOf(act.A) > 7 : mode === 'fly' && ui.tab === 'story' ? ui.chapter > 6 : save.owner || (save.story || 0) > 7 }); /* the light on Skerry Point burns from the eighth chapter on */ world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock, stage.lite, stage.quality); world.people(camera.position, paused ? 0 : dt, battle.aircraft, mode === 'fly' ? p : null, running, stage.lite, stage.quality); fx.update(running ? dt : 0, battle, crafts); stage.weather.nav(crafts, p);
+  lead(alpha, true); events(); sync(dt); updateCamera(dt); Object.assign(world.skerry, { indoors: !!stage.room, lit: act && ACTS.includes(act.A) ? ACTS.indexOf(act.A) > 7 : mode === 'fly' && ui.tab === 'story' ? ui.chapter > 6 : save.owner || (save.story || 0) > 7 }); /* the light on Skerry Point burns from the eighth chapter on */ world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock, stage.lite, stage.quality); world.people(camera.position, paused ? 0 : dt, battle.aircraft, mode === 'fly' ? p : null, running, stage.lite, stage.quality); fx.update(running ? dt : 0, battle, crafts, alpha); stage.weather.nav(crafts, p);
   if (mode === 'fly' || mode === 'result') {
     const pullUp = p.alive && !p.onGround && !p.gearDown && p.pos.y + p.vel.y * 4 < Math.max(0, terrainHeight(p.pos.x + p.vel.x * 4, p.pos.z + p.vel.z * 4)) + 25;
     const stall = p.alive && !p.onGround && (p.ias < p.spec.vStall * 1.08 || p.alpha > p.spec.alphaStall * 0.93);
@@ -738,10 +738,12 @@ function advance(dt) {
   if (drawing) { movers.length = 0; for (const c of crafts) if (c.group.visible) { const m = c.move ||= { key: c, pos: c.group.position, r: 0, ground: 0 }; m.r = (c.group.userData.len ?? 12) * c.group.scale.x * 0.62; m.ground = c.ac.agl < 40 ? c.ac.pos.y - c.ac.agl : -1e4; movers.push(m); } stage.near = p?.alive ? { at: p.pos, high: p.agl, group: crafts.find(c => c.ac === p)?.group } : null; stage.render(dt, p.pos, movers); }
   lead(0, false);
 }
-// Between two rules steps the picture runs ahead by the time left over: positions along the velocity (sync) and, here, attitudes along the turn rate. Without it a roll
-// advanced in whole steps, one, two or three to a frame, and shook: most on a slow machine, where the count changes from frame to frame. The rules never see the lead.
+// Between two rules steps the picture runs ahead by the time left over: everything that flies along its velocity, and aircraft along their turn rate as well. Without it a roll
+// advanced in whole steps, one, two or three to a frame, and shook: most on a slow machine, where the count changes from frame to frame. The rules never see the lead: it is taken back once the frame is drawn.
 const qLead = new THREE.Quaternion(), wLead = new THREE.Vector3();
-function lead(alpha, on) { for (const c of crafts) { const ac = c.ac; if (!on) { if (c.q0) ac.quat.copy(c.q0); continue; } (c.q0 ||= new THREE.Quaternion()).copy(ac.quat); const w = ac.omega.length();
+const ahead = (o, t) => { if (t === null) { if (o.led) o.pos.sub(o.led); } else o.pos.add((o.led ||= new THREE.Vector3()).copy(o.vel).multiplyScalar(t)); };
+function lead(alpha, on) { for (const l of [battle.missiles, battle.flares]) for (const o of l) ahead(o, on ? alpha : null);
+  for (const c of crafts) { const ac = c.ac; ahead(ac, !on ? null : ac.alive || !ac.crashed ? alpha : 0); if (!on) { if (c.q0) ac.quat.copy(c.q0); continue; } (c.q0 ||= new THREE.Quaternion()).copy(ac.quat); const w = ac.omega.length();
   if (alpha > 0 && ac.alive && w > 1e-4) ac.quat.multiply(qLead.setFromAxisAngle(wLead.copy(ac.omega).divideScalar(w), w * alpha)).normalize(); } }
 let last = performance.now(), drawing = true;
 let fpsN = 0, fpsT = 0;

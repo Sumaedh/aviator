@@ -117,22 +117,24 @@ export function createFx(scene, camera, stage) {
         if (p.y < h) { if (h < 3 && terrainHeight(p.x, p.z) <= 0 && surface(p.x, p.z).kind === 'water') { m.visible = false; w.still = true; w.fire = 0; } else { if (w.v.y < -6) for (let i = 0; i < 6; i++) smoke.emit(p.x + R(2), h, p.z + R(2), R(5), 2 + R(2), R(5), 2.5, 2 + Math.random() * 2, 0.14, 0.12, 0.09, 2.4, 1.6, 0, 0.7);
             p.y = h; w.v.y *= -0.3; w.v.x *= 1 - 2.2 * dt; w.v.z *= 1 - 2.2 * dt; w.w.multiplyScalar(1 - 3 * dt); v1.copy(UP).applyQuaternion(m.quaternion); if (v1.y < 0) v1.negate(); m.quaternion.premultiply(flat.setFromUnitVectors(v1, UP).slerp(spin.identity(), Math.max(0, 1 - 4 * dt))); if (w.v.lengthSq() < 1.5 && w.t > 1) w.still = true; } } }                // it slides, slows, and settles on its flat side
       w.fire -= dt * (w.still ? 0.06 : 0.3); if (w.fire > 0 && dt > 0 && p.distanceToSquared(near) < 4e6 && Math.random() < 26 * dt) blaze(p.x, p.y, p.z, 2.4 * w.sc, 2.2 * w.sc, true); } }
-  function update(dt, battle, crafts) {
+  function update(dt, battle, crafts, ahead = 0) {   // ahead: how far the picture runs before the last rules step, in seconds (lead() in main.js)
     if (dt > 0) tumble(dt, battle.time);
     // Missiles, rockets and bombs, with their smoke.
     for (const k in rounds) counts[k] = 0;
     for (const m of battle.missiles) {
-      const old = m.old ??= !!(m.owner && m.owner.spec.power), k = m.kind === 'bomb' ? (old ? 'bomb0' : 'bomb') : m.kind === 'rocket' ? (old ? 'rocket0' : 'rocket') : 'aam', r = rounds[k]; if (counts[k] >= 64) continue;
-      if (m.wait > 0 && m.quat) q.copy(m.quat); else { v1.copy(m.vel).normalize(); q.setFromUnitVectors(Z, v1.negate()); }                                  // falls off the rail level, then flies where it points
-      const far = Math.max(1, m.pos.distanceTo(camera.position) / 420) * (m.kind === 'sam' ? 1.7 : 1); r.setMatrixAt(counts[k]++, m4.compose(m.pos, q, v3.set(far, far, far)));   // kept a few pixels long at range, so a shot can be followed
-      if (m.burn > 0 && !(m.wait > 0)) { v1.copy(m.vel).normalize(); const small = m.kind === 'rocket', fl = -(small ? 0.7 : 1.42) * far; v2.copy(m.pos).addScaledVector(v1, fl);
-        guns.flame(v2, v3.copy(v1).negate(), (small ? 2.6 : 5.2) * far * (0.85 + Math.random() * 0.3), (small ? 0.42 : 0.8) * far, 16, true);          // the motor: a white-hot tongue behind the nozzle
-        if (!m.lit) { m.lit = true; for (let i = 0; i < (small ? 5 : 14); i++) { const b = 0.75 + Math.random() * 0.2; smoke.emit(v2.x, v2.y, v2.z, m.vel.x * 0.75 - v1.x * 25 * Math.random() + R(5), m.vel.y * 0.75 - v1.y * 25 * Math.random() + R(5), m.vel.z * 0.75 - v1.z * 25 * Math.random() + R(5), small ? 0.7 : 1.2, 0.8 + Math.random() * 0.9, b, b, b, 5, 1.6, -0.3, 0.7); } }   // it lights in a burst of white smoke
-        trails.add(m, v2.addScaledVector(v1, -1), m.kind === 'rocket' ? 0.55 : 1, m.kind === 'rocket' ? 5 : m.kind === 'sam' ? 18 : 13); }
-      else if (m.kind !== 'bomb' && !(m.wait > 0)) trails.add(m, m.pos, 0.22, 6, 14);                                                                           // burnt out: a thin haze
+      const old = m.old ??= !!(m.owner && m.owner.spec.power), k = m.kind === 'bomb' ? (old ? 'bomb0' : 'bomb') : m.kind === 'rocket' ? (old ? 'rocket0' : 'rocket') : 'aam', r = rounds[k]; if (counts[k] >= 64) continue; if (r.geometry !== weaponGeo(k)) r.geometry = weaponGeo(k);
+      if (!m.quat) m.quat = new THREE.Quaternion().setFromUnitVectors(Z, v1.copy(m.vel).normalize().negate()); v1.copy(m.vel).normalize(); v2.set(0, 0, -1).applyQuaternion(m.quat);
+      if (dt > 0) m.quat.premultiply(q.setFromUnitVectors(v2, v1).slerp(spin.identity(), Math.exp(-dt * (m.kind === 'bomb' ? 2.2 : 9)))).normalize(); v1.set(0, 0, -1).applyQuaternion(m.quat);        // it leaves the way it hung, and its fins bring the nose round to where it is going
+      const far = Math.max(1, m.pos.distanceTo(camera.position) / 420) * (m.kind === 'sam' ? 1.7 : 1), small = m.kind === 'rocket'; r.setMatrixAt(counts[k]++, m4.compose(m.pos, m.quat, v3.set(far, far, far)));   // kept a few pixels long at range, so a shot can be followed
+      if (m.kind === 'bomb') { if (!m.lit && !old) for (let i = 0; i < 7; i++) { const b = 0.3 + Math.random() * 0.2; smoke.emit(m.pos.x + R(0.3), m.pos.y + 0.35, m.pos.z + R(0.3), m.vel.x * 0.93 + R(2.5), m.vel.y * 0.93 + R(1.5), m.vel.z * 0.93 + R(2.5), 0.35, 0.35 + Math.random() * 0.3, b, b, b, 3.5, 2.2, 0, 0.5); } m.lit = true; continue; }   // a jet's rack throws the bomb clear with a cartridge
+      if (m.burn > 0) { v2.copy(m.pos).addScaledVector(v1, -(small ? old ? 0.88 : 0.7 : 1.5) * far);
+        guns.flame(v2, v3.copy(v1).negate(), (small ? 2.2 : 3.8) * far * (0.85 + Math.random() * 0.3), (small ? 0.42 : 0.8) * far, 16, true);          // the motor: a white-hot tongue behind the nozzle
+        if (!m.lit) { m.lit = true; for (let i = 0; i < (small ? 12 : 26); i++) { const b = 0.7 + Math.random() * 0.2, back = Math.random() * (small ? 3 : 5), sp = back * 12; smoke.emit(v2.x - v1.x * back + R(0.2), v2.y - v1.y * back + R(0.2), v2.z - v1.z * back + R(0.2), m.vel.x * 0.75 - v1.x * sp + R(3), m.vel.y * 0.75 - v1.y * sp + R(3), m.vel.z * 0.75 - v1.z * sp + R(3), (small ? 0.5 : 0.8) + back * 0.22, 0.4 + Math.random() * 0.8, b, b, b, 5, 1.8, -0.2, 0.3); } }   // it lights in a burst of white smoke
+        trails.add(m, v2.addScaledVector(v1, -1), small ? 0.55 : 1, small ? 5 : m.kind === 'sam' ? 18 : 13); }
+      else trails.add(m, m.pos, 0.22, 6, 14);                                                                           // burnt out: a thin haze
     }
     for (const k in rounds) { rounds[k].visible = (rounds[k].count = counts[k]) > 0; rounds[k].instanceMatrix.needsUpdate = true; }
-    const gun = guns.update(dt, battle, camera, 2 * Math.tan(camera.fov * Math.PI / 360) / stage.drawn);
+    const gun = guns.update(dt, battle, camera, ahead, 2 * Math.tan(camera.fov * Math.PI / 360) / stage.drawn);
     trails.update(battle.time, battle.air, col.copy(AIR.uSunCol.value).multiplyScalar(0.22).addScalar(0.62));
     for (let i = bits.length - 1; i >= 0; i--) { const f = bits[i]; f.t -= dt; if (f.t <= 0 || f.p.y < 0) { bits.splice(i, 1); continue; } f.v.y -= 9.8 * dt; f.v.multiplyScalar(1 - 0.35 * dt); f.p.addScaledVector(f.v, dt); trails.add(f, f.p, 0.2 * f.k, 3.5, 2.5); if (f.t > 0.5) fire.emit(f.p.x, f.p.y, f.p.z, f.v.x, f.v.y, f.v.z, 1.1 * f.k, 0.05, 7, 4.5, 2, 0, 0); }
     let gi = 0, lit = 0;                                                                                  // flares: each a white-hot point with a lens star, sparks, lit smoke and a rope of white smoke; it flares up, flickers and gutters out
