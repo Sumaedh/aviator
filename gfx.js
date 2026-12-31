@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createPost, cloudVolume, MOVERS } from './post.js';
-import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, TOWN, TOWN_GLSL, LAMP } from './terrain.js';
+import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, TOWN_GLSL, LAMP } from './terrain.js';
+import { POSTS } from './isles.js';
 import { createWeather } from './weather.js';
 
 // Uniforms every material shares: where the sun is and what the air looks like.
@@ -101,6 +102,8 @@ vec2 rings(vec2 p) { vec2 s = vec2(0.0); for (int k = 0; k < 2; k++) { vec2 q = 
   float t = fract(uTime * 1.3 + r.z); vec2 d = f - (r.xy - 0.5) * 0.5; float l = length(d), w = l - t * 0.42; s += d / max(l, 0.01) * sin(w * 60.0) * exp(-w * w * 900.0) * (1.0 - t); } return s; }
 // Light from the lamps on the ground: worked out from where the lamps are known to stand, so a lit airfield costs a few sums and not a light each.
 ${TOWN_GLSL}
+#define POSTS_N ${POSTS.length}
+const vec3 POSTS[POSTS_N] = vec3[POSTS_N](${POSTS.map(([x, y, z, a, b]) => `vec3(${(x + a * 0.95).toFixed(1)}, ${(y + 6.8).toFixed(1)}, ${(z + b * 0.95).toFixed(1)})`).join(', ')});
 vec3 lamplight(vec3 wp, vec3 n) {
   vec3 L = vec3(0.0);
   for (int b = 0; b < 2; b++) { vec4 B = b == 0 ? vec4(${HOME.x}.0, ${HOME.elev}.0, ${HOME.z}.0, ${HOME.halfLen}.0) : vec4(${ENEMY_BASE.x}.0, ${ENEMY_BASE.elev}.0, ${ENEMY_BASE.z}.0, ${ENEMY_BASE.halfLen}.0); vec3 q = wp - B.xyz;
@@ -110,6 +113,8 @@ vec3 lamplight(vec3 wp, vec3 n) {
     vec3 e = vec3(q.x < 0.0 ? -29.0 : 29.0, 0.5, min(floor((q.z + B.w) / 60.0 + 0.5) * 60.0 - B.w, B.w)) - q; L += vec3(1.0, 0.82, 0.55) * 3.0 * max(n.y * 0.4 + dot(n, normalize(e)), 0.0) / (dot(e, e) + 1.5); }                                                                              // runway edge lamps
   vec2 t = wp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0); if (t.x > -20.0 && t.y > -20.0 && t.x < ${TOWN.nx * TOWN.px + 20}.0 && t.y < ${TOWN.nz * TOWN.pz + 20}.0) { vec2 k = (t - vec2(${LAMP - 1.3}, 0.0)) / vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0) + 0.5, id = floor(k), g = (k - id - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0), y = floor((id.y - vec2(1.0, 0.0)) * 0.5);
     if (built(vec2(id.x - 1.0, y.x)) || built(vec2(id.x, y.x)) || built(vec2(id.x - 1.0, y.y)) || built(vec2(id.x, y.y))) L += vec3(1.0, 0.68, 0.34) * 26.0 / (dot(g, g) + 50.0); }                                          // street lamps
+  vec3 r = wp - vec3(${(BRIDGE.ax + BRIDGE.bx) / 2}.0, ${BRIDGE.deck + 7.8}, ${BRIDGE.z}.0); if (abs(r.x) < 1100.0 && abs(r.z) < 40.0 && r.y > -20.0 && r.y < 6.0) for (int i = 0; i < 4; i++) { vec3 d = vec3((floor((r.x + 20.0) / 40.0) + (i < 2 ? 0.0 : 1.0)) * 40.0 - 20.0, 0.0, i % 2 == 0 ? 7.55 : -7.55) - r; float k = max(d.y, 0.0), r2 = dot(d, d); L += vec3(1.0, 0.68, 0.34) * 30.0 * smoothstep(0.1, 0.55, k / sqrt(r2)) * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0); }   // the lamps on the bridge (LIGHTS in bridge.js)
+  if (max(abs(wp.x + 7010.0) - 200.0, abs(wp.z + 7350.0) - 130.0) < 0.0 || max(abs(wp.x + 2860.0) - 80.0, abs(wp.z + 8020.0) - 120.0) < 0.0) for (int i = 0; i < POSTS_N; i++) { vec3 d = POSTS[i] - wp; float r2 = dot(d, d); if (r2 < 2500.0) L += vec3(1.0, 0.68, 0.34) * 26.0 * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0) * smoothstep(2500.0, 1200.0, r2); }   // the village on the west island and the hamlet on the east one
   vec3 c = vec3(${CARRIER.x + 14}.0, ${CARRIER.deck + 24}.0, ${CARRIER.z + 92}.0) - wp; float c2 = dot(c, c); if (c2 < 40000.0) L += vec3(1.0, 0.8, 0.58) * 1500.0 * max(dot(n, c / sqrt(c2)), 0.0) / (c2 + 900.0);                                                                                        // the carrier's island
   return L * uLamps; }
 // The landing light, a cone out of the nose.

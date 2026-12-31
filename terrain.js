@@ -86,7 +86,7 @@ function ridge(x, z) { // 4 octaves of sharp ridges, 0..1
 // formula above needs four rounds of arithmetic. Each pixel holds a number and its three neighbours, ready to blend. The trees stand where the paint says wood, so they read it too.
 const DOTS = 512, dots = new Uint8Array(DOTS * DOTS); for (let i = 0; i < dots.length; i++) dots[i] = hash(i % DOTS + 9000, Math.floor(i / DOTS)) * 256;
 export function dotPixels() { const o = new Uint8Array(DOTS * DOTS * 4), at = (x, y) => dots[(y & DOTS - 1) * DOTS + (x & DOTS - 1)]; for (let y = 0, k = 0; y < DOTS; y++) for (let x = 0; x < DOTS; x++) { o[k++] = at(x, y); o[k++] = at(x + 1, y); o[k++] = at(x, y + 1); o[k++] = at(x + 1, y + 1); } return o; }
-function snoise(x, z) { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g), at = (a, b) => dots[(b & DOTS - 1) * DOTS + (a & DOTS - 1)] / 255, a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
+export function snoise(x, z) { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g), at = (a, b) => dots[(b & DOTS - 1) * DOTS + (a & DOTS - 1)] / 255, a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
 export function sfbm(x, z) { let s = 0, a = 0.5; for (let i = 0; i < 4; i++) { s += a * snoise(x, z); x = x * 2.03 + 17.1; z = z * 2.03 + 9.7; a *= 0.5; } return s / 0.9375; }
 export const DOTS_GLSL = `uniform sampler2D uDots;
 float sNoise(vec2 p) { vec2 i = floor(p), f = p - i, u = f * f * (3.0 - 2.0 * f); vec4 h = texelFetch(uDots, ivec2(i) & 511, 0); return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y); }
@@ -97,9 +97,12 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 // Relief: an erosion simulation run offline (tools/terrain.py) carved valleys and gullies into the formula's hills. Its change in height is two bytes per
 // 24 m cell (assets/relief.png), added here and, as a texture, in the shader. Until the picture has loaded both sides add nothing, so they always agree.
 export const RELIEF = { x0: -22000, z0: -55000, cell: 24, nx: 1840, nz: 3380, unit: 0.05, data: null };   // data: Int16Array of height change in `unit` metres
+/** The sea with the bridge's two islands is the picture alone, over a flat bed: the formula's cones have an edge under water there, and an edge inside one of the picture's cells comes out as a ditch across the land. */
+export const ALONE = { x: -9088, z: -9592, w: 7008, d: 3504, bed: -40 };
 function carve(x, z) { const R = RELIEF, fx = (x - R.x0) / R.cell - 0.5, fz = (z - R.z0) / R.cell - 0.5, i = Math.floor(fx), j = Math.floor(fz); if (i < 0 || j < 0 || i >= R.nx - 1 || j >= R.nz - 1) return 0;
   const u = fx - i, v = fz - j, k = j * R.nx + i, D = R.data; return ((D[k] * (1 - u) + D[k + 1] * u) * (1 - v) + (D[k + R.nx] * (1 - u) + D[k + R.nx + 1] * u) * v) * R.unit; }
 export function terrainHeight(x, z) {
+  if (RELIEF.data && x >= ALONE.x && x < ALONE.x + ALONE.w && z >= ALONE.z && z < ALONE.z + ALONE.d) return ALONE.bed + carve(x, z);
   let c = -9, shore = 0.1, relief = 1;
   for (const L of LANDS) { const v = 1 - Math.hypot(x - L[0], z - L[1]) / L[2]; if (v > c) { c = v; shore = L[3]; relief = L[4]; } }
   c += (fbm(x / 6000, z / 6000) - 0.5) * 0.5;
@@ -164,6 +167,7 @@ float tErosion(vec2 p) {
 }
 float tRidge(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { float n = 1.0 - abs(2.0 * tNoise(p) - 1.0); s += a * n * n; p = p * 2.1 + vec2(31.3, 4.9); a *= 0.5; } return s / 0.9375; }
 float terrainH(vec2 p) {
+  vec2 al = p - vec2(${ALONE.x}.0, ${ALONE.z}.0); if (uReliefOn > 0.5 && min(al.x, al.y) >= 0.0 && al.x < ${ALONE.w}.0 && al.y < ${ALONE.d}.0) return ${ALONE.bed}.0 + textureLod(uRelief, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
   float c = -9.0, shore = 0.1, relief = 1.0;
   for (int i = 0; i < ${LANDS.length}; i++) { float v = 1.0 - distance(p, LANDS[i].xy) / LANDS[i].z; if (v > c) { c = v; shore = LANDS[i].w * 0.001; relief = RELIEF[i]; } }
   c += (tFbm(p / 6000.0) - 0.5) * 0.5;

@@ -9,13 +9,15 @@ import { createStock, wash } from './stock.js';
 import { createCrowd } from './crowd.js';
 import { createGrass } from './grass.js';
 import { FIELD, PLAN, markings } from './field.js';
-import { createTrees } from './trees.js';
+import { createTrees, FRAYED } from './trees.js';
 import { createShade } from './shade.js';
 export { loadTrees } from './trees.js';
 import { createSkerry, HEAD } from './skerry.js';
+import { createBridge } from './bridge.js';
+import { ISLES, ISLES_GLSL } from './isles.js';
 export { loadStock } from './stock.js';
 export { loadCrowd } from './crowd.js';
-import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, RELIEF, dotPixels, DOTS_GLSL } from './terrain.js';
+import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, terrainHeight, RELIEF, dotPixels, DOTS_GLSL } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const DOTS = { value: new THREE.DataTexture(dotPixels(), 512, 512) }; DOTS.value.needsUpdate = true;
@@ -46,7 +48,7 @@ const HEIGHTS = `uniform float uCell; uniform vec2 uCentre;\n${TERRAIN_GLSL}
 function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or nothing where the graphics cannot draw into one so exact
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   return air(m, sh => {
-    Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole }, uGround: GROUND, uClimate: CLIMATE, uTropic: TROPIC, uDepth: DEPTH, uDots: DOTS, uGrid: { value: grid?.texture ?? null }, uField: FIELD });
+    Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole }, uGround: GROUND, uClimate: CLIMATE, uTropic: TROPIC, uDepth: DEPTH, uDots: DOTS, uIsles: ISLES, uGrid: { value: grid?.texture ?? null }, uField: FIELD });
     sh.vertexShader = `uniform float uCell; uniform vec2 uCentre; varying vec3 vWp; varying vec3 vWn;\n${grid ? 'uniform highp sampler2D uGrid;' : TERRAIN_GLSL}\n` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `
         vec2 wxz = position.xz * uCell + uCentre; float e = uCell * 0.6;
@@ -67,6 +69,8 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         c *= 4.0; if (kC > 0.01) { const mat2 R = mat2(0.6, -0.8, 0.8, 0.6); c *= mix(vec3(1.0), textureGrad(uGround, vec3(R * p / 7.3, L), R * dx / 7.3, R * dy / 7.3).rgb * 4.0, kC * 0.75); }
         return c; }
       ${HEAD}
+      ${FRAYED}
+      ${ISLES_GLSL}
       vec3 mown(vec3 land, vec3 photo) { return mix(vec3(0.088, 0.135, 0.046) * photo, land, clamp(uClimate.x + uClimate.y + uTropic, 0.0, 0.9)); }   // kept grass: gardens and the airfield
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -77,7 +81,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         float skyVis = mix(1.0, rl.b, uReliefOn);
         vec3 nGeo = normalize(mix(normalize(vWn), nMap, uReliefOn)); float slope = 1.0 - nGeo.y, h = vWp.y, dCam = distance(vWp, cameraPosition), nearK = 1.0 - smoothstep(350.0, 2200.0, dCam); // fine grain is dropped with distance, before it turns to shimmer
         vec3 dpx = dFdx(vWp), dpy = dFdy(vWp); kC = 1.0 - smoothstep(12.0, 75.0, dCam); float kN = 1.0 - smoothstep(300.0, 1500.0, dCam), kF = smoothstep(4000.0, 14000.0, dCam);                  // which sizes of the ground photographs show at this distance
-        float nBig = sFbm(vWp.xz / 1100.0), nMid = sFbm(vWp.xz / 95.0), nFine = mix(0.5, sNoise(vWp.xz / 6.0), nearK), moist = sNoise(vWp.xz / 430.0 + 31.7) * 0.6 + nBig * 0.4;
+        float nBig = sFbm(vWp.xz / 1100.0), nMid = sFbm(vWp.xz / 95.0), nFine = mix(0.5, sNoise(vWp.xz / 6.0), nearK), damp = sNoise(vWp.xz / 430.0 + 31.7) * 0.6 + nBig * 0.4, moist = damp + (nMid - 0.5) * 0.55, open_ = openHead(frayed(vWp.xz)); moist += 0.2 * open_;   // greener in the hollows and by the woods: no field is one colour (grass.js has the same)
         vec3 dA = sNoiseD(vWp.xz / 46.0), dB = sNoiseD(vWp.xz / 9.0); dB.x = mix(0.5, dB.x, nearK);
         // Ground cover: lush where it is wet and low, dry and brown toward the heights, never one flat green.
         vec3 grass = mix(vec3(0.2, 0.17, 0.07), vec3(0.07, 0.12, 0.034), smoothstep(0.36, 0.6, moist));
@@ -95,15 +99,16 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         forest *= 0.6 + 0.8 * dB.x;
         vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * mix(vec3(1.0), vec3(0.5, 0.53, 0.46), uTropic) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
         vec3 sand = mix(mix(vec3(0.55, 0.49, 0.36), vec3(0.6, 0.43, 0.25), uClimate.y), vec3(0.86, 0.8, 0.66), uTropic) * (0.85 + 0.3 * nFine);
-        float trees = smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y) * (1.0 - openHead(vWp.xz));   // none on the lighthouse headland (skerry.js)
-        float lush = smoothstep(0.36, 0.6, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
+        vec2 onIsle = isle(vWp.xz);   // the islands by the bridge: how far to the road (isles.js)
+        float trees = smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y) * (1.0 - open_) * (1.0 - onIsle.y);   // none on the lighthouse headland
+        float lush = smoothstep(0.42, 0.55, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
         if (trees < 0.99) { turf = gnd(vWp.xz, dpx.xz, dpy.xz, uClimate.y > 0.5 ? 3.0 : lush > 0.5 ? 0.0 : 1.0, kN, kF); if (uClimate.y < 0.5 && abs(lush - 0.5) < 0.49) turf = mix(turf, gnd(vWp.xz, dpx.xz, dpy.xz, lush > 0.5 ? 1.0 : 0.0, kN, kF), min(lush, 1.0 - lush)); grass *= turf; }
         if (trees > 0.01) forest *= gnd(vWp.xz, dpx.xz, dpy.xz, 6.0, kN, kF);                                                             // tree crowns from above
         if (h < 12.0 + 12.0 * uTropic) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
         vec3 col = mix(grass, forest, trees);
         // Farmland on the low, level ground: fields of pasture, stubble, plough and crop, with hedges between them.
-        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - openHead(vWp.xz));
-        if (farm > 0.01) { vec2 fp = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z) / vec2(150.0, 95.0) + vec2(nBig, moist) * 3.0, fi = floor(fp), ff = fract(fp);
+        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - open_);
+        if (farm > 0.01) { vec2 fp = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z) / vec2(150.0, 95.0) + vec2(nBig, damp) * 3.0, fi = floor(fp), ff = fract(fp);
           float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0);
           vec3 crop = fr < 0.3 ? vec3(0.08, 0.135, 0.04) : fr < 0.55 ? vec3(0.23, 0.2, 0.085) : fr < 0.75 ? vec3(0.125, 0.092, 0.058) : vec3(0.055, 0.105, 0.042);
           crop = mix(crop, fr < 0.45 ? vec3(0.36, 0.25, 0.085) : fr < 0.85 ? vec3(0.105, 0.07, 0.042) : vec3(0.1, 0.12, 0.04), uClimate.z);                 // autumn: stubble and plough
@@ -127,7 +132,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.0, 2.5, h);
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
         vec4 B = BASES[abs(vWp.x - BASES[0].x) + abs(vWp.z - BASES[0].y) < abs(vWp.x - BASES[1].x) + abs(vWp.z - BASES[1].y) ? 0 : 1]; vec2 q = vWp.xz - B.xy; float L = B.z;                                         // the nearer airfield
-        bool land_ = h > 2.5 && tq.x > -640.0 && tq.x < 1000.0 && tq.y > -420.0 && tq.y < 1840.0; vec3 st = land_ ? streets(tq) : vec3(99.0, 99.0, 0.0); vec2 ln = land_ ? lane(tq) : vec2(1e3, 0.0);
+        bool land_ = h > 2.5 && tq.x > -640.0 && tq.x < 1000.0 && tq.y > -420.0 && tq.y < 1840.0; vec3 st = land_ ? streets(tq) : vec3(99.0, 99.0, 0.0); vec2 ln = land_ ? lane(tq) : vec2(h > 1.5 ? onIsle.x : 1e3, 0.0);
         bool town = st.z > 0.5 || min(st.x, st.y) < 6.6, strip = abs(q.x) < 30.0 && abs(q.y) < L, field = !strip && q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0;
         float px = 1.0, ay = abs(q.y); vec3 plan = vec3(0.0); vec2 gs = st.xy; vec3 photo = vec3(1.0); bool way = ln.x < 4.2, garden = !town && !field && ln.x < 48.0;   // way: the road from town to the gate, and the lanes; garden: the plots of the cottages along them
         vec2 bl = floor(tq / vec2(${TOWN.px}.0, ${TOWN.pz}.0)), mid = tq - (bl + 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz}.0); float road = min(gs.x, gs.y), walk = 99.0, kind = bl.x == 4.0 && bl.y == 9.0 ? 4.0 : (bl.x == 6.0 && bl.y == 10.0) || (bl.x == 8.0 && bl.y == 4.0) || (bl.x == 3.0 && bl.y == 15.0) ? 3.0 : bl.x < 2.0 ? 2.0 : dot((bl - vec2(5.0, 9.5)) / vec2(3.4, 4.6), (bl - vec2(5.0, 9.5)) / vec2(3.4, 4.6)) < 1.0 ? 0.0 : 1.0;   // the same list as district() in terrain.js
@@ -310,19 +315,6 @@ function buildBase(B) {
   g.add(new THREE.Mesh(mergeGeometries(lights), MATS.lamp));
   const out = fuse(g); out.position.set(B.x, B.elev, B.z); return out;
 }
-// A suspension bridge between the two headlands: tall enough to fly under, wide enough to dare.
-function buildBridge() {
-  const g = new THREE.Group(), B = BRIDGE, x0 = B.ax - 150, x1 = B.bx + 150, L = x1 - x0, tA = B.ax + 330, tB = B.bx - 330, top = 215, paint = H(0x9c3a22, { roughness: 0.6, metalness: 0.3 }), deck = H(0x202326, { roughness: 0.85 }), concrete = H(0x8d8c86);
-  g.add(box(L, 5, 28, paint, (x0 + x1) / 2, B.deck - 5, B.z), box(L, 0.4, 24, deck, (x0 + x1) / 2, B.deck, B.z));
-  for (const tx of [tA, tB]) { for (const dz of [-15, 15]) g.add(box(9, top + 20, 7, paint, tx, -20, B.z + dz)); for (const y of [B.deck - 14, 130, 175, top - 8]) g.add(box(7, 8, 30, paint, tx, y, B.z)); g.add(box(26, 24, 52, concrete, tx, -18, B.z)); }
-  const cableY = x => { if (x < tA) return B.deck + 4 + (top - B.deck - 4) * ((x - x0) / (tA - x0)) ** 1.6; if (x > tB) return B.deck + 4 + (top - B.deck - 4) * ((x1 - x) / (x1 - tB)) ** 1.6; const u = (x - tA) / (tB - tA) * 2 - 1; return B.deck + 10 + (top - B.deck - 10) * u * u; };
-  const hangers = [];
-  for (const dz of [-15, 15]) { const pts = []; for (let x = x0; x <= x1 + 1; x += 40) pts.push(new THREE.Vector3(x, cableY(x), B.z + dz)); g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 160, 0.9, 6), paint));
-    for (let x = x0 + 40; x < x1; x += 40) { const h = cableY(x) - B.deck; if (h > 3) hangers.push(new THREE.BoxGeometry(0.35, h, 0.35).translate(x, B.deck + h / 2, B.z + dz)); } }
-  g.add(new THREE.Mesh(mergeGeometries(hangers), paint)); g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  return g;
-}
-
 // The seasons and places the same islands are seen in. mix: winter, desert, autumn, spring; hot: the tropics; shoal: colour of shallow water and the depth it reaches to; deep; town: a wash over its walls.
 const CLIMATE = { value: new THREE.Vector4() }, TROPIC = { value: 0 };
 export const CLIMATES = {
@@ -330,15 +322,15 @@ export const CLIMATES = {
   winter: { mix: [1, 0, 0, 0], shoal: [0.03, 0.11, 0.14, 20], deep: [0.006, 0.016, 0.026], ice: 1 }, spring: { mix: [0, 0, 0, 1], shoal: [0.03, 0.24, 0.2, 30], deep: [0.006, 0.034, 0.05] },
   desert: { mix: [0, 1, 0, 0], shoal: [0.05, 0.34, 0.3, 45], deep: [0.005, 0.045, 0.07], town: [1.05, 0.8, 0.55] }, tropic: { mix: [0, 0, 0, 0], hot: 1, shoal: [0.07, 0.52, 0.46, 75], deep: [0.003, 0.055, 0.09], town: [1.15, 1.12, 1.05] } };
 export function createWorld(scene, renderer) {
-  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), crowd = createCrowd(), hit = createTargets(stock), skerry = createSkerry(holes), bridge = buildBridge(), shade = createShade(renderer, stock, trees, [bridge]);
-  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge, stock.root, crowd.root, skerry.root);
+  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), crowd = createCrowd(), hit = createTargets(stock), skerry = createSkerry(holes), bridge = createBridge(holes, GROUND, HITS), shade = createShade(renderer, stock, trees, [bridge.body]);
+  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge.root, stock.root, crowd.root, skerry.root);
   let land, traffic = null, ground = [], was = 0, folkT = 0, farewell = null, chill = 0;
   const grass = terrain.near && createGrass(scene, terrain.near, N / 2, { uDots: DOTS, uClimate: CLIMATE, uTropic: TROPIC });
   /** The mission's ground targets and ships. */
   const targets = list => { ground = list; if (traffic) hit.set(list); };
   return { get chill() { return chill; }, stock, crowd, trees, bridge, skerry, shade, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on),
     /** Everyone outdoors, moved on by dt (0 while the game is paused). me: the player's aircraft; the launch crew waits on it when it stands on the catapult. */
-    people(cam, dt, aircraft, me, flying, lite, quality) { folkT += dt; carrier.launch(me, folkT, flying); farewell?.(me); crowd.tick(cam, folkT, dt, aircraft, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality]); }, update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); const dt = clock - was; was = clock; grass?.update(agl, lite ? -1 : quality); skerry.update(camera, clock, AIR.uLamps.value); if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } shade.update(camPos, dt);   /* after the stock has put its ships and targets where they are this frame */ },
+    people(cam, dt, aircraft, me, flying, lite, quality) { folkT += dt; carrier.launch(me, folkT, flying); farewell?.(me); crowd.tick(cam, folkT, dt, aircraft, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality]); }, update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); const dt = clock - was; was = clock; grass?.update(agl, lite ? -1 : quality); skerry.update(camera, clock, AIR.uLamps.value); bridge.tick(camera); if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } shade.update(camPos, dt);   /* after the stock has put its ships and targets where they are this frame */ },
     /** Once the stock has loaded: the town, the airbases and their vehicles are put up. */
     furnish() { traffic = buildTown(stock, crowd); buildStation(stock, HOME, 'home', crowd); buildStation(stock, ENEMY_BASE, 'enemy', crowd); farewell = seeOff(crowd); carrier.furnish(stock, crowd); stock.weld(); targets(ground); trees.grow(land, true); }, forest: () => trees.ready(),
     climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; chill = c.mix[0] || c.mix[2] || c.mix[3] * 0.6; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };

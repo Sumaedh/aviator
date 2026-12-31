@@ -27,7 +27,7 @@ const view = $('view'), stage = createStage(view), { scene, camera, lens } = sta
 const world = createWorld(scene, stage.renderer), fx = createFx(scene, camera, stage), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle(), solid = battle.solid = createSolid(world, battle, fx);
 radar(battle);   // the jets' screens show who is up there
 const breaks = (o, what, stuff, fell) => solid.add(o, what, (p, d, r) => { const cut = fell?.(p); fx.debris(p, d, cut ? 90 : 44, 0.8, stuff); if (cut) p.y -= r * 0.3; fx.burn(p, r, battle.time + 75); p.addScaledVector(d, r * 0.3); if (cut) p.y += r * 0.9; holed(p, cut ? -r : r); });
-breaks(world.bridge, 'the bridge', 'metal'); world.skerry.ready.then(() => breaks(world.skerry.house, 'the lighthouse', 'brick', world.skerry.fell));
+world.bridge.ready.then(() => breaks(world.bridge.body, 'the bridge', 'metal')); world.skerry.ready.then(() => breaks(world.skerry.house, 'the lighthouse', 'brick', world.skerry.fell));
 for (const w of [400, 700]) document.fonts?.load(`${w} 16px "B612 Mono"`);   // the flight display is drawn on a canvas, which only uses a typeface that has already been fetched
 const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -383,7 +383,7 @@ function sync(dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 36, NEWS = ['Every weapon is a real model now: missiles, bombs, rockets and rocket pods, each hung on its own rack or rail', 'Missiles run off their rails under power and rockets leave their tubes one by one, so you can see what you have left by looking at the wing', 'Bombs are thrown clear, fall level and then turn their noses down', 'Your own tracers, muzzle flames and missiles no longer shiver beside the aircraft when you turn hard'];
+const RELEASE = 37, NEWS = ['The bridge is a real suspension bridge now: steel towers, trusses, cables, hangers, railings and lamps, with cars driving across it', 'Its two islands have cliffs, coves and beaches, a harbour village with a church and a quay, a hamlet and six farms', 'Fly into the bridge and it breaks where you hit it', 'Wild grass grows in patches of green and straw, and woods seen from the air are lit as round crowns instead of flat pictures'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });

@@ -5,9 +5,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { AIR, air } from './gfx.js';
 import { loadPictures } from './stock.js';
-import { FLATS, terrainHeight, sfbm } from './terrain.js';
+import { FLATS, terrainHeight, sfbm, snoise } from './terrain.js';
 import { inTown, planting } from './town.js';
-import { clearing } from './skerry.js';
+import { clearing, SITE } from './skerry.js';
+
+// The lighthouse's clearing is a wedge with straight sides (skerry.js); the woods eat into it and give way in turn, up to 55 m, more the farther from the house. Written twice: here and for the terrain shader.
+function frayed(x, z) { const d = Math.hypot(x - SITE.x, z - SITE.z); if (d > 560) return 0; const k = 110 * Math.min(1, Math.max(0, (d - 50) / 110)); return clearing(x + (snoise(x / 70, z / 70) - 0.5) * k, z + (snoise(x / 70 + 40, z / 70) - 0.5) * k); }
+export const FRAYED = `vec2 frayed(vec2 p) { float d = distance(p, vec2(${SITE.x}.0, ${SITE.z}.0)); return d > 560.0 ? p : p + (vec2(sNoise(p / 70.0), sNoise(p / 70.0 + vec2(40.0, 0.0))) - 0.5) * 110.0 * clamp((d - 50.0) / 110.0, 0.0, 1.0); }`;
+import { track } from './isles.js';
 
 // What each season does to the leaves. pic: another picture in place of the summer one. dye: [colour for a leaf of middling brightness, how much].  woods: who grows [low down, high up, by the shore], with weights; street: in town.
 const GREEN = [0.5, 1.12, 0.26], DARK = [0.62, 1.08, 0.36], SUMMER = { oak: [GREEN, 0.75], maple: [[0.6, 1.1, 0.2], 0.8], birch: [[0.66, 1.1, 0.26], 0.75], ash: [[0.62, 1.1, 0.24], 0.85], fir: [DARK, 0.6], spruce: [DARK, 0.6], palm: [[0.68, 1.08, 0.3], 0.5] };
@@ -60,18 +65,20 @@ export function createTrees(scene, renderer, climate) {
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }); depth.onBeforeCompile = sh => { Object.assign(sh.uniforms, { uPics: PICS, uPic: PIC, uDye: DYE, uTime: AIR.uTime }); sh.vertexShader = 'uniform float uTime;\n' + SPIN + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SPUN + SWAY); sh.fragmentShader = LEAF + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n if (leaf_().a < 0.5) discard;'); };
   // the picture of a tree, on a card that turns to the camera
   const far = air(new THREE.MeshStandardMaterial({ roughness: 0.95 }), sh => { Object.assign(sh.uniforms, { uShots: SHOTS, uBox: BOX, uHand: HAND });
-    sh.vertexShader = `attribute vec4 aP, aQ; uniform vec4 uBox[16]; uniform float uHand; varying vec2 vU; varying float vFade; varying vec2 vAt; flat varying vec3 vShot; flat varying float vTurn;\n` + sh.vertexShader.replace('#include <beginnormal_vertex>', `
+    sh.vertexShader = `attribute vec4 aP, aQ; uniform vec4 uBox[16]; uniform float uHand; varying vec2 vU; varying float vFade; varying vec2 vAt; flat varying vec3 vShot; flat varying float vTurn, vRound;\n` + sh.vertexShader.replace('#include <beginnormal_vertex>', `
  vec4 B_ = uBox[int(aQ.x + 0.5)]; float far_ = distance(aP.xyz, cameraPosition), grow_ = aP.w * (1.0 + 0.3 * smoothstep(500.0, 1500.0, far_)) * (1.0 - smoothstep(${((R - 2) * CELL).toFixed(1)}, ${((R - 0.4) * CELL).toFixed(1)}, far_)) * smoothstep(0.0, 0.1, mix(1.1, 0.36, smoothstep(450.0, 1500.0, far_)) - aQ.z / 255.0);   // far off fewer trees stand, each a little larger; the last ones shrink into the ground instead of popping
  vec2 s_ = vec2(B_.x, B_.y * (0.88 + aQ.w / 255.0 * 0.3)) * grow_; vec3 mid_ = aP.xyz + vec3(0.0, s_.y * 0.5, 0.0), D_ = normalize(cameraPosition - mid_), right_ = normalize(vec3(D_.z, 0.0, -D_.x) + vec3(1e-4, 0.0, 0.0)), up_ = cross(D_, right_);
  float row_ = D_.y < 0.36 ? 0.0 : D_.y < 0.85 ? 1.0 : 2.0, n_ = row_ > 1.5 ? 4.0 : 8.0, a_ = fract(atan(D_.x, D_.z) / 6.2831853 - aQ.y / 256.0) * n_, i_ = floor(a_), e_ = radians(row_ < 0.5 ? ${ROWS[0][0]}.0 : row_ < 1.5 ? ${ROWS[1][0]}.0 : ${ROWS[2][0]}.0); vShot = B_.z + row_ * 8.0 + vec3(i_, mod(i_ + 1.0, n_), 0.0); vShot.z = smoothstep(0.3, 0.7, a_ - i_);
- float tall_ = (s_.y * cos(e_) + 2.0 * s_.x * sin(e_)) * 0.5; vU = uv; vAt = aP.xz; vTurn = B_.w; vFade = smoothstep(uHand - 2.0, uHand - 14.0, far_); vec2 c_ = position.xy * 2.0; vec3 objectNormal = right_ * c_.x * 0.85 + up_ * c_.y * 0.6 + D_ * 0.6 + vec3(0.0, 0.3, 0.0);
+ float tall_ = (s_.y * cos(e_) + 2.0 * s_.x * sin(e_)) * 0.5; vU = uv; vAt = aP.xz; vTurn = B_.w; vRound = s_.x; vFade = smoothstep(uHand - 2.0, uHand - 14.0, far_); vec2 c_ = position.xy * 2.0; vec3 objectNormal = right_ * c_.x * 0.85 + up_ * c_.y * 0.6 + D_ * 0.6 + vec3(0.0, 0.3, 0.0);
  #ifdef USE_TANGENT
   vec3 objectTangent = vec3(1.0, 0.0, 0.0);
  #endif`).replace('#include <begin_vertex>', `vec3 transformed = vFade >= 1.0 || grow_ < 0.05 ? vec3(0.0, -9e3, 0.0) : mid_ + right_ * c_.x * s_.x + up_ * c_.y * tall_;`);
-    sh.fragmentShader = `uniform mediump sampler2DArray uShots; varying vec2 vU; varying float vFade; varying vec2 vAt; flat varying vec3 vShot; flat varying float vTurn;\n float ign_(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n${OWN}` + sh.fragmentShader.replace('#include <color_fragment>', `
+    sh.fragmentShader = `uniform mediump sampler2DArray uShots; varying vec2 vU; varying float vFade; varying vec2 vAt; flat varying vec3 vShot; flat varying float vTurn, vRound;\n float ign_(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n${OWN}` + sh.fragmentShader.replace('#include <color_fragment>', `
  vec2 gx_ = dFdx(vU), gy_ = dFdy(vU); float i_ = ign_(gl_FragCoord.xy); if (i_ < vFade) discard; vec4 t_ = textureGrad(uShots, vec3(vU, fract(i_ * 7.31) < vShot.z ? vShot.y : vShot.x), gx_, gy_);
  if (t_.a * (1.0 + 0.3 * max(0.0, log2(max(length(gx_), length(gy_)) * ${H}.0))) < 0.5) discard; diffuseColor.rgb = t_.rgb * t_.rgb * mix(own_(vAt, vTurn), vec3(1.0), smoothstep(0.55, 0.75, t_.b)); float thin_ = 0.7;`)
-      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal;').replace('#include <normal_fragment_maps>', '').replace('#include <lights_fragment_end>', THROUGH); }, 'treefar');
+      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal;').replace('#include <normal_fragment_maps>', '')
+      // shade is looked up at the crown's sunny side: read on the card itself, the tree's own shadow cut across it in a straight line
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('farlit( vFogWorld,', 'farlit( vFogWorld + uSunDir * vRound,')).replace('#include <lights_fragment_end>', THROUGH); }, 'treefar');
 
   const card = new THREE.InstancedBufferGeometry(), q0 = new THREE.PlaneGeometry(1, 1), aP = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4), aQ = new THREE.InstancedBufferAttribute(new Uint8Array(MAX * 4), 4); for (const a of ['position', 'normal', 'uv']) card.setAttribute(a, q0.attributes[a]); card.setIndex(q0.index); card.setAttribute('aP', aP.setUsage(THREE.DynamicDrawUsage)); card.setAttribute('aQ', aQ.setUsage(THREE.DynamicDrawUsage)); card.instanceCount = 0;
   const cards = new THREE.Mesh(card, far); cards.frustumCulled = false; cards.name = 'far trees'; scene.add(cards);
@@ -106,7 +113,7 @@ export function createTrees(scene, renderer, climate) {
   const pick = (weights, x) => { let sum = 0; for (const k in weights) sum += weights[k]; x *= sum; for (const k in weights) if ((x -= weights[k]) <= 0) return names.indexOf(k); return names.indexOf(Object.keys(weights)[0]); };
   function build(cx, cz) { const list = [], hot = land === 'tropic', dry = land === 'desert', low = hot ? 0.24 : 0.42, N = CELL / STEP;
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, forest = sm(low, low + 0.16, sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz) || (dry && hash(x, z) > 0.18)) continue;
-      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || inTown(x, z, 40) || clearing(x, z) > 0.5 || (felled.size && felled.has(name4(x, z)))) continue;
+      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || inTown(x, z, 40) || frayed(x, z) > 0.5 || track(x, z) < 26 + 16 * hash(z, x) || (felled.size && felled.has(name4(x, z)))) continue;
       if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > (hot ? 10 : 6.5)) continue;                                // too steep: rock
       const w = season.woods, high = h > 380 + 300 * hash(cx, cz) + 160 * (hash(x * 3, z * 7) - 0.5), who = pick(hot && h < 45 ? w[2] : high && w[1] ? w[1] : w[0], (hash(x * 1.3, z * 0.7) * 0.6 + sfbm(x / 70 + 40, z / 70) * 1.3 + 0.1) % 1);   // like stands with like: the pattern that picks the kind drifts slowly over the ground
       list.push([x, h - 0.3, z, 0.72 + hash(x, z) * 0.55, who, hash(z, x)]); }
