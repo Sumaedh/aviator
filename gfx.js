@@ -373,9 +373,9 @@ export function createStage(canvas) {
   const FIELDS = [[HOME.x + 180, HOME.z, 520, HOME.halfLen + 500, HOME.elev], [ENEMY_BASE.x + 180, ENEMY_BASE.z, 520, ENEMY_BASE.halfLen + 500, ENEMY_BASE.elev], [CARRIER.x, CARRIER.z, 200, 400, CARRIER.deck]], blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;
   const mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), vcam = new THREE.PerspectiveCamera(), cut = new THREE.Plane(), cv = new THREE.Vector4(), mv = new THREE.Vector3(), mu = new THREE.Vector3(); let seaMesh;
   AIR.uReflect.value = mirror.texture;
-  function reflect() {
+  function reflect(whole) {
     const P = camera.position, wet = AIR.uWet.value > 0 && FIELDS.find(f => Math.abs(P.x - f[0]) < f[2] && Math.abs(P.z - f[1]) < f[3] && P.y > f[4] + 0.3 && P.y < f[4] + 130), Y = wet ? wet[4] : 0;   // in the rain near a runway or deck, the mirror is that wet surface
-    const on = !lite && (wet || (quality >= 1 && P.y > 3 && P.y < 1500)); AIR.uReflectOn.value = 0; if (!on) return; AIR.uMirrorY.value = Y;
+    const on = whole || !lite && (wet || (quality >= 1 && P.y > 3 && P.y < 1500)); AIR.uReflectOn.value = 0; if (!on) return; AIR.uMirrorY.value = Y;
     seaMesh ??= scene.getObjectByName('sea'); { const k = [0.18, 0.22, 0.33, 0.4][quality] * Math.max(scale, 0.7); mirror.setSize(Math.max(4, ms.x * k | 0), Math.max(4, ms.y * k | 0)); }
     vcam.copy(camera); vcam.layers.enable(2); vcam.layers.enable(3); if (camera.view?.enabled) { vcam.projectionMatrix.elements[8] *= -1; vcam.projectionMatrixInverse.copy(vcam.projectionMatrix).invert(); } vcam.position.y = 2 * Y - vcam.position.y;   // the mirror's picture is the other way round, so the menu's sideways shift of the view is too
     camera.getWorldDirection(mv).add(camera.position); mv.y = 2 * Y - mv.y; mu.set(0, 1, 0).applyQuaternion(camera.quaternion); mu.y *= -1; vcam.up.copy(mu); vcam.lookAt(mv); vcam.updateMatrixWorld();
@@ -388,7 +388,7 @@ export function createStage(canvas) {
   // What stands round the player's aircraft while it is on or near the ground, for its paint and glass to mirror: a cube of small pictures taken from where it stands, without it. One side is drawn at a time, every
   // fourth frame while it rolls and every eighth while it stands; the blurred copies three.js makes of a picture do for the duller paint.
   const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), eyes = new THREE.CubeCamera(0.5, 160000, cube); eyes.coordinateSystem = renderer.coordinateSystem; eyes.updateCoordinateSystem(); let side = 0, rest = 0, hour;
-  function around() { const N = stage.near, at = AIR.uNearAt.value, k = N && !lite && !pit.enabled && !stage.room?.on ? 1 - THREE.MathUtils.smoothstep(N.high, 12, 35) : 0; at.w = k; if (!k) { hour = null; return; }
+  function around(whole) { const N = stage.near, at = AIR.uNearAt.value, k = N && whole ? 1 : N && !lite && !pit.enabled && !stage.room?.on ? 1 - THREE.MathUtils.smoothstep(N.high, 12, 35) : 0; at.w = k; if (!k) { hour = null; return; }
     const fresh = hour !== envRT || eyes.position.distanceToSquared(N.at) > 1600, rolls = eyes.position.distanceToSquared(N.at) > 0.25; if (!fresh && --rest > 0) return; rest = rolls ? 4 : 8; hour = envRT;   // another place or another hour: all six at once
     eyes.position.copy(N.at); eyes.updateMatrixWorld(); at.set(N.at.x, N.at.y, N.at.z, k); seaMesh ??= scene.getObjectByName('sea');
     const lawn = scene.getObjectByName('grass'), hide = [lawn, N.group, weather.fall].filter(o => o?.visible), mirrored = AIR.uReflectOn.value; for (const o of hide) o.visible = false; AIR.uReflect.value = blank; AIR.uReflectOn.value = 0; AIR.uNear.value = null; renderer.shadowMap.autoUpdate = false; sky.position.copy(N.at); veil.position.copy(N.at); veil.scale.setScalar(40); scene.add(veil);
@@ -407,7 +407,7 @@ export function createStage(canvas) {
     lens.uDrops.value += ((falling === 'rain' && pit.on && camera.position.y < 1900 ? 1 : 0) - lens.uDrops.value) * (dt ? Math.min(1, dt * 2) : 1); weather.update(dt, camera, falling, drawnH);
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
-    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { reflect(); around(); } post.render(dt, movers, room, undo.length > 0); }); open = false; for (const f of undo) f(); pace(dt);
+    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); } post.render(dt, movers, room, undo.length > 0); }); open = false; for (const f of undo) f(); pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
   // Where the browser can time the graphics chip, a slow processor is not mistaken for slow graphics.

@@ -5,7 +5,7 @@
 // Lit materials read it in the lights chunk and the sea by hand, through farlit() in gfx.js.
 import * as THREE from 'three';
 import { AIR } from './gfx.js';
-import { terrainHeight } from './terrain.js';
+import { terrainHeight, HOME } from './terrain.js';
 
 const REACH = 1024, STEP = 128, SIZE = 2048, AWAY = 10000;
 /** What the map covers, seen from the sun: across it reaches r either way, up and down as far as r of ground between heights lo and hi asks for. */
@@ -31,13 +31,14 @@ gl_Position = aK.y == 2.0 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * modelV
   const built = new THREE.Scene(), wood = new THREE.Scene(), eye = new THREE.OrthographicCamera(), at = new THREE.Vector3(1e9, 0, 0), lit = new THREE.Vector3(), bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   built.children = [stock.root, ...extra]; built.overrideMaterial = plain; built.matrixWorldAutoUpdate = wood.matrixWorldAutoUpdate = false;   // lent, not moved: they stay where they are in the world
   let planted = -1, count = -1, wait = 0;
-  function draw(x, z) { const sun = AIR.uSunDir.value; let lo = 1e9, hi = 0; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const h = Math.max(0, terrainHeight(x + i * REACH / 4, z + j * REACH / 4)); lo = Math.min(lo, h); hi = Math.max(hi, h); }
-    const [tx, ty] = frame(eye, sun, x, z, lo - 5, hi + 60), card = trees.cast(x, z, REACH + 200); count = card ? card.geometry.instanceCount : 0; wood.children = card ? [card] : [];
+  function draw(x, z, all) { const sun = AIR.uSunDir.value; let lo = 1e9, hi = 0; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const h = Math.max(0, terrainHeight(x + i * REACH / 4, z + j * REACH / 4)); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+    const [tx, ty] = frame(eye, sun, x, z, lo - 5, hi + 60), card = trees.cast(x, z, REACH + 200, all); count = card ? card.geometry.instanceCount : 0; wood.children = card ? [card] : [];
     const target = renderer.getRenderTarget(), clear = renderer.autoClear, shadows = renderer.shadowMap.autoUpdate; renderer.autoClear = renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(map); renderer.clear();
     stock.cast(() => renderer.render(built, eye)); renderer.render(wood, eye); renderer.setRenderTarget(target); renderer.autoClear = clear; renderer.shadowMap.autoUpdate = shadows;
     AIR.uFarM.value.multiplyMatrices(bias, eye.projectionMatrix).multiply(eye.matrixWorldInverse); AIR.uFarAt.value.set(x, z, REACH, 0.6 / (2 * AWAY - 100)); AIR.uFarLift.value.set(1.5 * tx, 1.5 * ty, 1.5 * tx);
     at.set(x, 0, z); lit.copy(sun); planted = trees.planted; }
-  return { map, /** Each frame: draws the map again if the camera has gone far enough, the sun has moved, or trees have come up (looked at a few times a second at most). */
+  return { map, /** Behind the loading screen, once: over the home base, where every kind of thing throws into it (over the open sea there is nothing, and the first town would hold up the flight). */ all() { draw(HOME.x, HOME.z, true); at.x = 1e9; },
+    /** Each frame: draws the map again if the camera has gone far enough, the sun has moved, or trees have come up (looked at a few times a second at most). */
     update(cam, dt) { wait -= dt; const moved = Math.hypot(cam.x - at.x, cam.z - at.z) > STEP || lit.distanceToSquared(AIR.uSunDir.value) > 1e-8; let more = false;
       if (!moved && trees.planted !== planted && (wait <= 0 || dt === 0)) { wait = 0.4; planted = trees.planted; more = (trees.cast(at.x, at.z, REACH + 200)?.geometry.instanceCount || 0) !== count; }
       if (moved) draw(Math.round(cam.x / 32) * 32, Math.round(cam.z / 32) * 32); else if (more) draw(at.x, at.z); } };
