@@ -241,7 +241,7 @@ export function createSea(scene, renderer) { let relief = -1;
         vec3 v = cameraPosition - vWp; float dist = length(v); v /= dist; float vDepth = -textureLod(uDepth, (vWp.xz - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
         vec2 g = vec2(0.0); float crest = 0.0;
         for (int i = 0; i < 6; i++) { float L = 6.2832 / length(WV[i].xy), amp = WV[i].w * (1.0 - smoothstep(L * 10.0, L * 45.0, dist)), ph = dot(WV[i].xy, vWp.xz) - WV[i].z * uTime + 2.5 * sNoise(vWp.xz * 0.011 + float(i)); g += WV[i].xy * cos(ph) * amp * 0.75; crest += sin(ph) * amp; } // each wave fades out before it gets smaller than a pixel, or the sea turns to moire
-        float f1 = 1.0 - smoothstep(50.0, 240.0, dist), f2 = 1.0 - smoothstep(250.0, 1300.0, dist), f3 = 1.0 - smoothstep(2000.0, 9000.0, dist), farK = smoothstep(300.0, 6000.0, dist);
+        float f1 = 1.0 - smoothstep(50.0, 240.0, dist), f2 = 1.0 - smoothstep(160.0, 800.0, dist), f3 = 1.0 - smoothstep(2000.0, 9000.0, dist), farK = smoothstep(300.0, 6000.0, dist);
         vec3 r1 = sNoiseD(vWp.xz * 0.9 + uTime * vec2(0.5, 0.3)), r2 = sNoiseD(vWp.xz * 0.21 - uTime * vec2(0.22, 0.4)), r3 = sNoiseD(vWp.xz * 0.035 + uTime * 0.05), r4 = sNoiseD(vWp.xz * 0.004 + uTime * 0.01), r5 = sNoiseD(vWp.xz * 0.09 + uTime * vec2(-0.1, 0.16));
         g += r1.yz * 0.09 * f1 + (r2.yz * 0.16 + r5.yz * 0.12) * f2 + r3.yz * 0.1 * f3 + r4.yz * 0.03;               // wind ripples and gusts
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
@@ -249,7 +249,9 @@ export function createSea(scene, renderer) { let relief = -1;
         vec3 r = reflect(-v, n); r.y = abs(r.y);
         vec3 skyc = mix(uHaze, uZenith, pow(r.y, 0.55));
         float sd = max(dot(r, uSunDir), 0.0), sl = sunlit(vWp) * farlit(vWp, vec3(0.0, 1.0, 0.0));   // a ship's, a bridge's shadow lies on the water too
-        skyc += sl * uSunCol * (pow(sd, mix(900.0, 70.0, farK)) * mix(40.0, 3.5, farK) + pow(sd, 90.0) * 0.9 * (1.0 - farK) + pow(sd, 12.0) * 0.14); // the sun's glitter path: sharp sparkles close by, a broad sheen far off
+        float keen = 1.0 / (0.0011 + 0.0045 * (1.0 - f1) + 0.012 * (1.0 - f2) + 0.0025 * (1.0 - f3));   // ripples too small to see from here still scatter the sun: each kind that fades out widens the glint and dims it, or a few white pebbles are left lying on the water
+        float fq = exp2(floor(-log2(dist * 0.003))), wink = mix(1.0, 0.5 + 2.4 * smoothstep(0.52, 0.8, sNoise(vWp.xz * fq + uTime * vec2(0.8, 0.5) * fq)), smoothstep(60.0, 400.0, dist));   // and they catch it one by one
+        skyc += sl * uSunCol * (pow(sd, keen) * keen * 0.044 * wink + pow(sd, 90.0) * 0.9 * (1.0 - farK) + pow(sd, 12.0) * 0.14); // the sun's glitter path: sharp sparkles close by, a broad sheen far off
         float shallow = 1.0 - smoothstep(0.0, uShoal.w, vDepth);
         float cs = cloudShadow(vWp); skyc *= 0.55 + 0.45 * cs;
         vec4 rc = uReflectM * vec4(vWp.x + n.x * 16.0, 0.0, vWp.z + n.z * 16.0, 1.0); vec4 rs = texture2D(uReflect, rc.xy / max(rc.w, 0.001)); skyc = mix(skyc, skyc * (1.0 - min(rs.a, 1.0)) + rs.rgb, uReflectOn * step(0.0, rc.w) * step(abs(uMirrorY), 0.5));   // land, ships and aircraft mirrored in the water, bent by the waves

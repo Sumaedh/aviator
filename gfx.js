@@ -39,7 +39,8 @@ export async function loadRelief(base = 'assets/') {
 export function mistTops(heights, nx, nz) {
   const pass = (A, r, f) => { for (const [n, m, s, t] of [[nx, nz, 1, nx], [nz, nx, nx, 1]]) { const B = new Float32Array(A.length); for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { let v = f ? -f * 1e9 : 0, c = 0; for (let k = Math.max(0, i - r); k <= Math.min(n - 1, i + r); k++) { const h = A[j * t + k * s]; v = f > 0 ? Math.max(v, h) : f < 0 ? Math.min(v, h) : v + h; c++; } B[j * t + i * s] = f ? v : v / c; } A = B; } return A; };   // 1 highest, -1 lowest, 0 the mean of what lies within r cells
   const low = pass(pass(heights, 5, -1), 5, 0), high = pass(pass(heights, 13, 1), 6, 0);
-  return low.map((h, i) => { const k = Math.min(1, Math.max(0, (high[i] - h - 170) / 330)) * Math.min(1, Math.max(0, (900 - h) / 200)); return h - 150 + (190 + 70 * k) * Math.sqrt(k); });
+  const land = pass(heights.map(h => h > 1 ? 1 : 0), 6, 0);   // not over open water: at the foot of a sea cliff it read as a beach
+  return low.map((h, i) => { const k = Math.min(1, Math.max(0, (high[i] - h - 170) / 330)) * Math.min(1, Math.max(0, (900 - h) / 200)) * Math.min(1, Math.max(0, (land[i] - 0.6) / 0.35)); return h - 150 + (190 + 70 * k) * Math.sqrt(k); });
 }
 export function shadowHeights(heights, nx, nz, cell, dir) {
   const n = nx * nz;
