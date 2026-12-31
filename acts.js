@@ -91,7 +91,7 @@ export const ACTS = [
   { id: 'h7', before: 'n7', title: 'The Harbour', place: 'Skerry Point. 02:10', sky: ['autumn', 'night', 'clear'], light: NIGHT, lay: [['cup', -0.3, 0.745, -1.3, 20], ['cup', 0.95, 0.745, -1.35, 130], ['sheet', -0.42, 0.75, -1.5, 80], letter],
     cast: { nell: [-0.86, -1.42, 90, 'sit', 15], corrie: [1.46, -1.42, -90, 'chair', 15] }, beats: [
       ['nell', 'You should’ve gone home before the wind got up.', { as: 'tired', cam: 'kitchen' }],
-      ['corrie', 'What wind?', { as: 'hard', cam: 'b', look: { corrie: [-0.1, 1.4, -4] } }],
+      ['corrie', 'Wind? What wind?', { as: 'hard', cam: 'b', look: { corrie: [-0.1, 1.4, -4] } }],
       [null, '', { cam: 'glass', secs: 2.6, fx: { sound: 'engines' }, look: { corrie: [-0.1, 1.5, -4], nell: [-0.1, 1.5, -4] } }],
       ['corrie', 'Those aren’t ours. Ours are in the south. Nell. Get down from that window.', { as: 'afraid', cam: 'b', fx: { sound: 'engines' } }],
       [null, '', { cam: 'glass', secs: 1.1, fx: { flash: 1, shake: 0.5, sound: 'blast' } }],
