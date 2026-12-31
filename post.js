@@ -182,6 +182,8 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
     if (tag.size > 64) tag.clear(); for (const m of list) (tag.get(m.key) || tag.set(m.key, new THREE.Vector3()).get(m.key)).copy(m.pos);
   }
   const square = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  let hole0 = [1, 1, 0, 0];   // through a window only the window's part of the world is drawn, with a rim for the blurs
+  const only = h => { for (const t of [world, lit, now, ...old, ...shade, puff]) { t.scissorTest = !!h; if (!h) continue; const x = Math.max(0, Math.floor((h[0] - 0.02) * t.width)), y = Math.max(0, Math.floor((h[1] - 0.03) * t.height)); t.scissor.set(x, y, Math.max(1, Math.ceil((h[2] + 0.02) * t.width) - x), Math.max(1, Math.ceil((h[3] + 0.03) * t.height) - y)); } };
   return {
     /** Hands over every pass's program at once, each for the kind of picture it is drawn into. */
     warm() { const flatCam = new THREE.OrthographicCamera(), was = renderer.getRenderTarget(); for (const [k, to] of [...Object.keys(M).map(k => [k, lit]), ['lens', null], ['enlarge', null]]) { square.material = M[k]; renderer.setRenderTarget(to); renderer.compile(square, flatCam); } renderer.setRenderTarget(was); },
@@ -193,7 +195,7 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
       down.forEach((t, i) => t.setSize(Math.max(2, w >> i + 1), Math.max(2, h >> i + 1))); up.forEach((t, i) => t.setSize(down[i].width, down[i].height)); beam.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); fresh = true;
     },
     render(dt, list, room) {   // room: a scene of its own that stands over the finished world (home.js), which then shows only through its windows
-      const inside = room?.on, blind = inside && !room.sees();
+      const inside = room?.on, hole = inside ? room.sees() : null, blind = inside && !hole; if (hole && !hole.every((x, i) => (i < 2 ? hole0[i] - x : x - hole0[i]) < 0.01)) fresh = true; only(hole); if (hole) hole0 = hole;
       const e = camera.projectionMatrix.elements; D.uProj.value.set(1 / e[0], 1 / e[5], e[8], e[9]); D.uNF.value.set(camera.near, camera.far); D.uPit.value = pit.on ? 1 : 0;
       if (blind) { fresh = true; lensU.uShutter.value = 0; } else {
       renderer.setRenderTarget(world); renderer.clear(); renderer.render(scene, camera); if (pit.on) { renderer.autoClear = false; pit.before(); renderer.render(scene, pit.camera); pit.after(); renderer.autoClear = true; }
@@ -209,7 +211,7 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
       camera.layers.set(2); renderer.setRenderTarget(lit); renderer.render(scene, camera); blanket.visible = false;
       camera.layers.mask = mask; renderer.autoClear = renderer.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = true; LATE.lNF.value.w = 0;
       }
-      if (inside) { room.scene.background = blind ? null : lit.texture; renderer.setRenderTarget(world); renderer.clear(); renderer.render(room.scene, room.camera); M.copy.uniforms.tDiffuse.value = world.texture; draw(M.copy, lit); lensU.uShutter.value = 0; }
+      only(null); if (inside) { room.scene.background = blind ? null : lit.texture; renderer.setRenderTarget(world); renderer.clear(); renderer.render(room.scene, room.camera); M.copy.uniforms.tDiffuse.value = world.texture; draw(M.copy, lit); lensU.uShutter.value = 0; }
       down.forEach((t, i) => { const u = M.down.uniforms, src = i ? down[i - 1] : lit; u.tDiffuse.value = src.texture; u.uPx.value.set(0.5 / src.width, 0.5 / src.height); u.uFirst.value = i ? 0 : 1; draw(M.down, t); });
       let low = down[4]; for (let i = 3; i >= 0; i--) { const u = M.up.uniforms; u.tDiffuse.value = low.texture; u.tSharp.value = down[i].texture; u.uPx.value.set(1 / low.width, 1 / low.height); u.uMix.value = 0.9; draw(M.up, up[i]); low = up[i]; } lensU.tBloom.value = low.texture;
       if (lensU.uSunVis.value > 0.001 && !plain) { draw(M.shaft, beam); shafts = true; } else if (shafts) { renderer.setRenderTarget(beam); renderer.clear(); shafts = false; }

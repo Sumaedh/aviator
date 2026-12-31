@@ -3,7 +3,8 @@
 import bpy, sys, os, re, json, math
 from mathutils import Matrix
 RB, OUT, only = sys.argv[1], sys.argv[2], sys.argv[3:]
-WHO = {'pilot': 'Adults/Male_Adult_20', 'nell': 'Adults/Female_Adult_14', 'rook': 'Adults/Male_Adult_12', 'hale': 'Adults/Male_Adult_03', 'sabre': 'Adults/Female_Adult_04', 'pike': 'Adults/Male_Adult_16', 'ines': 'Adults/Female_Adult_15', 'tully': 'Professions/Wood_Male_01', 'corrie': 'Professions/Gardener_Male_01', 'irena': 'Professions/Business_Female_02', 'father': 'Adults/Male_Adult_05', 'boy': 'Children/Male_Child_01', 'girl': 'Children/Female_Child_01'}
+WHO = {'pilot': 'Adults/Male_Adult_20', 'nell': 'Adults/Female_Adult_14', 'rook': 'Adults/Male_Adult_12', 'hale': 'Adults/Male_Adult_03', 'sabre': 'Adults/Female_Adult_04', 'pike': 'Adults/Male_Adult_16', 'ines': 'Adults/Female_Adult_15', 'tully': 'Professions/Wood_Male_01', 'corrie': 'Professions/Gardener_Male_01', 'irena': 'Professions/Business_Female_02', 'father': 'Adults/Male_Adult_05', 'boy': 'Children/Male_Child_01', 'girl': 'Children/Female_Child_01',
+  'bess': 'Adults/Female_Adult_09', 'ned': 'Professions/Business_Male_04', 'gil': 'Adults/Male_Adult_13', 'may': 'Adults/Female_Adult_13', 'jo': 'Adults/Male_Adult_18'}   # the landlady and four who drink there
 # name: (file, folder, from, to) in seconds; None is the whole clip
 S, XY, XYZ = 'static', 'xy', 'xyz'
 CLIPS = {'sit': ('sit_table_idle_neutral_01', S, 0, 26), 'sit_look': ('sit_table_idle_look_around', S, 0, None), 'sit_think': ('sit_table_gestic_thoughtful', S, 0, None), 'sit_shrug': ('sit_table_gestic_shrug_01', S, 0, None), 'sit_shrug2': ('sit_table_gestic_shrug_02', S, 0, None),

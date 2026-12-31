@@ -130,7 +130,7 @@ export function createHud(canvas, camera, lens) {
     // Objectives, top left.
     if (mission) { x.save(); if (slim) x.translate(-12 * S, 66 * S); else if (lift) x.translate(0, 38); font(17, 700); x.fillStyle = '#fff'; text(mission.def.title, L, 34 * S); font(15);
       mission.objectives.forEach((o, i) => { x.fillStyle = o.done ? col : i === mission.current ? '#fff' : 'rgba(255,255,255,0.62)'; text(`${o.done ? '✓' : o.missed ? '✗' : i === mission.current ? '▸' : '·'} ${o.text}`, L, (56 + i * 20) * S); });
-      const foes = battle.aircraft.filter(a => a.alive && a.team !== p.team).length; x.fillStyle = 'rgba(255,255,255,0.75)'; text(`Kills ${p.kills + (p.groundKills || 0)}${foes ? '   Bandits ' + foes : ''}`, L, (60 + mission.objectives.length * 20) * S);
+      let foes = 0, wing = 0; for (const a of battle.aircraft) if (a.alive) { if (a.team !== p.team) foes++; else if (a.ai.leader === p) wing++; } x.fillStyle = 'rgba(255,255,255,0.75)'; text(`Kills ${p.kills + (p.groundKills || 0)}${foes ? '   Bandits ' + foes : ''}${wing && !lift ? `   Wingmen ${wing}${{ attack: ': on your target', cover: ': covering you' }[p.order] || ''}` : ''}`, L, (60 + mission.objectives.length * 20) * S);
       const Q = st.score; if (Q && !mission.def.story) { const at = (88 + mission.objectives.length * 20) * S; font(23, 700); x.fillStyle = '#fff'; const told = Math.round(shown += (Q.points - shown) * Math.min(1, dt * 7)).toLocaleString('en'); text(told, L, at);   // the figure runs up to what you have
         if (Q.left > 0 && Q.chain > 1) { const px = L + x.measureText(told).width + 12 * S; x.fillStyle = x.strokeStyle = '#ffc24a'; font(17, 700); text('×' + +Q.chain.toFixed(1), px, at); gauge(L, at + 8 * S, 150 * S, 4 * S, Q.left / Q.span, 15); x.strokeStyle = col; } }
       x.restore(); }
@@ -139,15 +139,15 @@ export function createHud(canvas, camera, lens) {
       if (!p.gearDown && p.agl < 150 && p.ias < p.spec.vStall * 1.6 && !p.onGround) warn.push(['GEAR', '#ffd24a']); if (p.gearDown && p.ias > p.spec.vStall * 3.2) warn.push(['GEAR DOWN', '#ffd24a']); }
     if (st.pullUp && p.alive && st.clock * 4 % 2 > 1) { x.strokeStyle = red; x.lineWidth = 4 * S; const q = 90 * S; line(W / 2 - q, cy - q, W / 2 + q, cy + q); line(W / 2 + q, cy - q, W / 2 - q, cy + q); x.lineWidth = 1.6 * S; }   // the big cross every fighter shows when the ground is next
     font(24, 700); warn.forEach(([t, c], i) => { if (c === red && Math.floor(st.clock * 4) % 2) return; x.fillStyle = x.strokeStyle = c; boxed(t, W / 2 - 84 * S, H * 0.64 + i * 37 * S, 168 * S, 32 * S); });
-    // Radio messages.
+    // Radio messages. On a touch screen the radio's own box stands where they go, so they wait until it is gone (`wait`).
     font(16, 600); let my = slim ? (st.score && !mission?.def.story ? 206 : 178) * S + 20 * S * (mission?.objectives.length || 0) : Math.max(H * 0.16, 74 + 12 * S);
     const strip = rows => { for (const t of rows) { const w4 = x.measureText(t).width + 24 * S; glass(W / 2 - w4 / 2, my - 16 * S, w4, 22.5 * S, 0.45); text(t, W / 2, my, 'center'); my += 22 * S; } my += 5 * S; };
     const wide = lift && !slim ? W * 0.41 : undefined;   // between the two scales
-    for (const m of msgs) { m.life -= dt; x.globalAlpha = clamp(m.life, 0, 1); x.fillStyle = m.color; strip(m.rows ||= wrap(m.t, wide)); } x.globalAlpha = 1;
+    if (!st.wait) for (const m of msgs) { m.life -= dt; x.globalAlpha = clamp(m.life, 0, 1); x.fillStyle = m.color; strip(m.rows ||= wrap(m.t, wide)); } x.globalAlpha = 1;
     // What you have just done, in the open sky above the gunsight and under the messages: the newest line large, what came with it smaller.
     if (st.score?.pops.length) { let py = Math.max(H * 0.27, my + 12 * S); st.score.pops.forEach((q, i) => { if (i && (lift || slim)) return; const k = i ? 0 : Math.max(0, 1 - q.age * 7); x.globalAlpha = clamp((3 - q.age) * 2, 0, 1) * (i ? 0.7 : 1); x.fillStyle = x.strokeStyle = i ? '#fff' : q.big ? '#ffe14a' : '#fff'; font((i ? 15 : q.big ? 27 : 20) + k * 9, 700); text(mission?.def.story ? q.name : `${q.name}  +${q.n.toLocaleString('en')}`, W / 2, py, 'center'); py += (i ? 20 : 25) * S;
         if (q.extra.length && !i) { font(15); x.fillStyle = '#fff'; const e = q.extra.join(' · '); text(e[0].toUpperCase() + e.slice(1), W / 2, py - 3 * S, 'center'); py += 20 * S; } }); x.globalAlpha = 1; my = py; }
-    if (st.hint) { x.fillStyle = '#fff'; if (!lift) { font(18); my = H * 0.8; } strip(wrap(st.hint, wide)); }   // what to do next: low down, or under the messages where thumbs do not cover it
+    if (st.hint && !st.wait) { x.fillStyle = '#fff'; if (!lift) { font(18); my = H * 0.8; } strip(wrap(st.hint, wide)); }   // what to do next: low down, or under the messages where thumbs do not cover it
     while (msgs.length && msgs[msgs.length - 1].life <= 0) msgs.pop();
   }
   return { draw, say, hit(kill) { if (kill) dead = 0.55; else mark = 0.16; }, clear() { x.clearRect(0, 0, W, H); msgs.length = 0; mark = dead = shown = 0; } };
