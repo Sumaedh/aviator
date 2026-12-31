@@ -185,6 +185,8 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         if (uWet > 0.0) { col *= 1.0 - uWet * mix(0.22, 0.5, paved) * (1.0 - snow); rough = mix(rough, mix(0.6, mix(0.34, 0.05, puddle(vWp.xz)), paved), uWet * (1.0 - snow)); }                            // wet ground is darker, and wet tarmac shines
         diffuseColor.rgb = col * (0.42 + 0.58 * cloudShadow(vWp)) * (0.4 + 0.6 * skyVis);                                         // cloud shadows drift over the land`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(rough, 0.25, wet * 0.8);`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+ float dull = (1.0 - paved) * (1.0 - snow) * (1.0 - uWet) * (1.0 - wet); material.specularColor *= 1.0 - 0.7 * dull; material.specularF90 = mix(1.0, 0.1, dull);`)   // grass and soil trap light between them: without this a field looked at against a low sun shone like water
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = clamp(1.0 - dCam / 9000.0, 0.0, 1.0);
         vec2 bump = dA.yz * ((0.12 + 0.3 * trees) * (1.0 - smoothstep(300.0, 2600.0, dCam)) + 0.2 * cliff * (1.0 - smoothstep(2500.0, 11000.0, dCam))) + dB.yz * 0.4 * near * nearK * (cliff + trees + 0.2);
