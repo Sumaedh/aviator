@@ -398,7 +398,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 41, NEWS = ['Points for how well you fly: gun kills, head-on passes, close calls, low flying and the bridge all count, and doing one thing after another multiplies them', 'Every level ends with a grade from D to S, and your best score is kept', 'You can see and hear your shots land, and most kills no longer take the view away from you', 'Music that follows the fight (Settings, Sound)'];
+const RELEASE = 42, NEWS = ['The game no longer freezes when you open it: everything gets ready behind a short loading bar, and then it runs smoothly from the first second', 'Phones use half the picture memory and start in Performance mode', 'The tails of the propeller fighters are no longer cut off by the camera high up'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -450,7 +450,7 @@ function updateCamera(dt) {
   if (s > 0) { camera.rotateX((Math.random() - 0.5) * 0.012 * s); camera.rotateY((Math.random() - 0.5) * 0.012 * s); camera.rotateZ((Math.random() - 0.5) * 0.02 * s); }
   const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive, P = entry?.group.userData; stage.pit.enabled = inPit;
   if (P && !!P.inPit !== inPit) enter(entry.group, inPit);
-  camera.fov += (fov - camera.fov) * ease(dt, 3); if (cine?.walk && cine.walk.close !== cine.walk.was) { cine.walk.was = cine.walk.close; camera.fov = fov; } camera.near = cine?.shot?.spot ? 0.3 : cine?.walk ? 0.8 : clamp(p.agl * 0.03, 2, 9);   // the walk-round's camera stands on the apron: the ground at its feet must not be cut away
+  camera.fov += (fov - camera.fov) * ease(dt, 3); if (cine?.walk && cine.walk.close !== cine.walk.was) { cine.walk.was = cine.walk.close; camera.fov = fov; } camera.near = cine?.shot?.spot ? 0.3 : cine?.walk ? 0.8 : mode === 'fly' && viewMode === 'cockpit' && p.alive && !cine && !photo ? clamp(p.agl * 0.03, 2, 9) : Math.max(0.5, Math.min(clamp(p.agl * 0.03, 2, 9), camera.position.distanceTo(rp) - len * 0.72));   // never through your own aircraft: above 300 m it used to cut the propeller fighters' tails off. The walk-round's camera stands on the apron: the ground at its feet must not be cut away
   camera.updateProjectionMatrix();
   // The lens reacts: streaks at speed down low, grey-out under sustained g, red-out pushing over.
   const fly = mode === 'fly' && p.alive;
