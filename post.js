@@ -3,6 +3,7 @@
 // screen's own size, the finished picture is enlarged along its edges (AMD FidelityFX Super Resolution 1, EASU, MIT licence), so a slow computer sees nearly what a fast one does.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { cloudBlock } from './cloud.js';
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', V2 = (x = 0, y = 0) => ({ value: new THREE.Vector2(x, y) });
 export const MOVERS = 6;   // aircraft near the camera whose own motion the motion blur knows
@@ -32,16 +33,7 @@ const blanket = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMa
 blanket.frustumCulled = false; blanket.renderOrder = 2.5; blanket.visible = false; blanket.layers.set(2);
 
 // Two kinds of cellular noise and one smooth one in a block that repeats in every direction: r billowy cloud shape, g b a ever finer wisps. Made once, at start-up.
-export function cloudVolume(n = 64) {
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, out = new Uint8Array(n * n * n * 4);
-  const cells = f => { const p = new Float32Array(f * f * f * 3).map(rnd); return (x, y, z) => { x *= f; y *= f; z *= f; const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z); let m = 9;   // distance to the nearest of a set of scattered points
-    for (let c = -1; c < 2; c++) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const o = (((k + c + f) % f * f + (j + b + f) % f) * f + (i + a + f) % f) * 3, dx = i + a + p[o] - x, dy = j + b + p[o + 1] - y, dz = k + c + p[o + 2] - z, d = dx * dx + dy * dy + dz * dz; if (d < m) m = d; }
-    return Math.max(0, 1 - Math.sqrt(m)); }; };
-  const lattice = f => { const p = new Float32Array(f * f * f).map(rnd), at = (i, j, k) => p[((k % f) * f + j % f) * f + i % f], s = t => t * t * (3 - 2 * t); return (x, y, z) => { x *= f; y *= f; z *= f; const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), u = s(x - i), v = s(y - j), w = s(z - k), L = (a, b, t) => a + (b - a) * t;
-    return L(L(L(at(i, j, k), at(i + 1, j, k), u), L(at(i, j + 1, k), at(i + 1, j + 1, k), u), v), L(L(at(i, j, k + 1), at(i + 1, j, k + 1), u), L(at(i, j + 1, k + 1), at(i + 1, j + 1, k + 1), u), v), w); }; };
-  const w4 = cells(4), w8 = cells(8), w14 = cells(14), w20 = cells(20), s4 = lattice(4), s8 = lattice(8), s16 = lattice(16);
-  for (let k = 0, o = 0; k < n; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++, o += 4) { const x = i / n, y = j / n, z = k / n, a = w4(x, y, z), b = w8(x, y, z), c = w14(x, y, z), d = w20(x, y, z);
-    const smooth = s4(x, y, z) * 0.55 + s8(x, y, z) * 0.3 + s16(x, y, z) * 0.15, bill = a * 0.6 + b * 0.3 + c * 0.1; out[o] = 255 * Math.min(1, Math.max(0, bill * 0.62 + smooth * 0.5)); out[o + 1] = 255 * b; out[o + 2] = 255 * c; out[o + 3] = 255 * d; }
+export function cloudVolume(n = 64) { const out = cloudBlock(n);
   const t = new THREE.Data3DTexture(out, n, n, n); t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.needsUpdate = true; return t;
 }
 
@@ -120,7 +112,7 @@ void main() { ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tNow, 0) - 1; 
 const LAY = `varying vec2 vUv; uniform sampler2D tDiffuse, tCloud, tShade, tDist;\n${DEPTH}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tCloud, 0) - 1, small = textureSize(tDist, 0) - 1; int D = int(uD); vec4 px = texelFetch(tDiffuse, p, 0); vec3 col = px.rgb; float z = zAt(p), W = 0.0, V = 0.0, ao = 0.0; vec4 cl = vec4(0.0);
-  bool before = z < 400.0 && texelFetch(tDist, clamp(p / D, ivec2(0), small), 0).g >= z;                         // in front of all cloud
+  bool before = z < 1.0 || z < 400.0 && texelFetch(tDist, clamp(p / D, ivec2(0), small), 0).g >= z;                         // in front of all cloud: the cockpit always, whatever it flies through
   if (!before) { vec2 f = gl_FragCoord.xy / (uD * 0.5) - 0.5, b = floor(f), k = f - b;
     for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), top); vec4 n = texelFetch(tCloud, q, 0); float zq = zAt(ivec2(spot(q))), zc = zq < 400.0 && texelFetch(tDist, min(q >> 1, small), 0).g >= zq ? 1e9 : zq, v = ((o.x == 1 ? k.x : 1.0 - k.x) * (o.y == 1 ? k.y : 1.0 - k.y) + 0.001) / (0.02 + (n.a < 0.1 && (zc > 1e8) != (z > 1e8) && texelFetch(tDist, min(q >> 1, small), 0).r < z * 0.95 ? 0.0 : abs(zc - z) / min(zc, z))); cl += n * v; V += v; }
     if (V < 0.5) for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; ivec2 q = clamp(ivec2(round(f + 3.0 * vec2(cos(a), sin(a)))), ivec2(0), top); float zq = zAt(ivec2(spot(q))), zc = zq < 400.0 && texelFetch(tDist, min(q >> 1, small), 0).g >= zq ? 1e9 : zq, v = 0.2 / (0.02 + abs(zc - z) / min(zc, z)); cl += texelFetch(tCloud, q, 0) * v; V += v; } }   // none of the four lies at this distance: ask further round

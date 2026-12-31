@@ -81,6 +81,7 @@ export function createHud(canvas, camera, lens) {
       if (project(tgt.pos, P) && P.on) { const s = 20 * S; if (!(p.weapon === 'aam' && p.lock >= 1)) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line(P.x + a * s, P.y + b * s * 0.5, P.x + a * s, P.y + b * s, P.x + a * s * 0.5, P.y + b * s);
         font(14, 700); text(`${tgt.spec ? tgt.spec.name : tgt.kind.toUpperCase()}  ${(d / 1852).toFixed(1)} nm  ${closure >= 0 ? '+' : ''}${(closure * KT).toFixed(0)} kt`, P.x, P.y - 38 * S, 'center');
         if (tgt.spec) { x.fillRect(P.x - 20 * S, P.y + 26 * S, 40 * S * clamp(tgt.hp / tgt.spec.hp, 0, 1), 3 * S); }
+        if (p.weapon === 'aam' && p.veil > 0.6 && p.lock < 1) { font(14, 700); x.fillStyle = '#ffd24a'; text('IN CLOUD: NO LOCK', P.x, P.y + 52 * S, 'center'); }
         if (p.weapon === 'aam' && p.lock > 0) { x.strokeStyle = p.lock >= 1 ? red : '#ffd24a'; const r = 30 * S; x.beginPath(); x.arc(P.x, P.y, r, -1.57, -1.57 + 6.283 * p.lock); ink(); if (p.lock >= 1) line(P.x, P.y - r, P.x + r, P.y, P.x, P.y + r, P.x - r, P.y, P.x, P.y - r); if (p.lock >= 1) { font(18, 700); x.fillStyle = red; text('SHOOT', P.x, P.y + 52 * S, 'center'); } }
       } else { // off screen: an arrow on a ring round the centre
         v.copy(tgt.pos).sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()); const a = Math.atan2(v.x, v.y), r = Math.min(W, H) * 0.36, ax = W / 2 + Math.sin(a) * r, ay = H / 2 - Math.cos(a) * r;
@@ -129,7 +130,7 @@ export function createHud(canvas, camera, lens) {
       mission.objectives.forEach((o, i) => { x.fillStyle = o.done ? col : i === mission.current ? '#fff' : 'rgba(255,255,255,0.62)'; text(`${o.done ? '✓' : i === mission.current ? '▸' : '·'} ${o.text}`, L, (56 + i * 20) * S); });
       const foes = battle.aircraft.filter(a => a.alive && a.team !== p.team).length; x.fillStyle = 'rgba(255,255,255,0.75)'; text(`Kills ${p.kills + (p.groundKills || 0)}${foes ? '   Bandits ' + foes : ''}`, L, (60 + mission.objectives.length * 20) * S); x.restore(); }
     // Warnings, centre.
-    const warn = []; if (p.alive) { if (p.threat > 0) warn.push(['MISSILE', red]); if (st.pullUp) warn.push(['PULL UP', red]); if (st.stall) warn.push(['STALL', '#ffd24a']); if (p.g > p.spec.gMax - 0.3) warn.push(['MAX G', '#ffd24a']);
+    const warn = []; if (p.alive) { if (p.threat > 0) warn.push(['MISSILE', red]); if (st.pullUp) warn.push(['PULL UP', red]); if (st.stall) warn.push(['STALL', '#ffd24a']); if (p.ice > 0.35) warn.push([p.ice > 0.7 ? 'ICED UP' : 'ICING', p.ice > 0.7 ? red : '#ffd24a']); if (p.g > p.spec.gMax - 0.3) warn.push(['MAX G', '#ffd24a']);
       if (!p.gearDown && p.agl < 150 && p.ias < p.spec.vStall * 1.6 && !p.onGround) warn.push(['GEAR', '#ffd24a']); if (p.gearDown && p.ias > p.spec.vStall * 3.2) warn.push(['GEAR DOWN', '#ffd24a']); }
     if (st.pullUp && p.alive && st.clock * 4 % 2 > 1) { x.strokeStyle = red; x.lineWidth = 4 * S; const q = 90 * S; line(W / 2 - q, cy - q, W / 2 + q, cy + q); line(W / 2 + q, cy - q, W / 2 - q, cy + q); x.lineWidth = 1.6 * S; }   // the big cross every fighter shows when the ground is next
     font(24, 700); warn.forEach(([t, c], i) => { if (c === red && Math.floor(st.clock * 4) % 2) return; x.fillStyle = x.strokeStyle = c; boxed(t, W / 2 - 84 * S, H * 0.64 + i * 37 * S, 168 * S, 32 * S); });

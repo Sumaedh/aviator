@@ -2,6 +2,7 @@
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
 import { AIR, createStage, loadRelief, air } from './gfx.js';
+import { SKY } from './cloud.js';
 import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed, capped } from './world.js';
 import { watch as radar, chart } from './mfd.js';
 import { buildAircraft, buildParked, enter, holdfast, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
@@ -112,7 +113,7 @@ function fly(o = {}) {
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
   if (def.guns) for (const a of battle.aircraft) a.stores.aam = 0;                                                  // a gun duel: nobody carries missiles
   player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;   // 'pilot' (hands-on) keeps the protections and takes the stick straight to the fly-by-wire: see control()
-  const hour = ui.tab === 'free' ? ui.time : def.time; stage.setTime(hour, land(), sky()); world.climate(land()); Object.assign(battle.air, AIRS[hour] || AIRS.day); populate();
+  const hour = ui.tab === 'free' ? ui.time : def.time; if (!net) SKY.late = 0; stage.setTime(hour, land(), sky()); world.climate(land()); Object.assign(battle.air, AIRS[hour] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
   duel = null; capOff(); lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; if (first) walkround(false); else if (def.story && !TEST_SKIP) { const i = ACTS.findIndex(a => a.before === def.id); if (i < 0 || (save.acts || 0) >> i & 1) opening(def); else atHome(ACTS[i], () => { stage.setTime(hour, land(), sky()); world.climate(land()); opening(def); }); } else cine = null;
@@ -250,8 +251,10 @@ async function goOnline(host) {
 }
 function leaveOnline() { if (!net) return; try { net.send({ t: 'leave' }); net.close(); } catch { /* already closed */ } net = null; battle.net = null; peers.clear(); $('scores').hidden = true; }
 addEventListener('pagehide', leaveOnline);
+let iced = false;   // told once a cloud
 function netStep(dt) {
-  const p = player; netT -= dt; meT -= dt; netThreat -= dt;
+  const p = player, late = Date.now() / 1000 % 86400 - AIR.uTime.value; if (Math.abs(late - SKY.late) > 0.3) SKY.late = late;   // everyone in a room flies through the same clouds: they drift by the clock on the wall
+  netT -= dt; meT -= dt; netThreat -= dt;
   if (netT <= 0) { netT = 1 / 15; net.send({ t: 's', p: p.pos.toArray().map(r1), q: p.quat.toArray().map(r3), v: p.vel.toArray().map(r1), a: [r1(p.thr), r1(p.ab), r1(p.gear), r1(p.g), (p.alive ? 1 : 0) | (p.trigger.gun && p.ammo > 0 ? 2 : 0) | (p.trigger.flare ? 4 : 0)] }); }
   if (meT <= 0) { meT = 1; net.send({ t: 'me', n: save.name || 'Pilot', k: save.aircraft, sc: skin(), kills: p.kills, deaths });
     const rows = [{ name: save.name || 'You', kills: p.kills, deaths }, ...peers.values()].sort((x, y) => y.kills - x.kills);
@@ -362,6 +365,7 @@ function events() {
     else if (e.type === 'flare') audio.flare();
     else if (e.type === 'flak') { if (d < 2500) audio.flak(); }
     else if (e.type === 'warn') hud.say('MISSILE LAUNCH', '#ff5a4a', 3);
+    else if (e.type === 'shaken') { if (mode === 'fly' && (e.ac === player || e.by === player)) hud.say(e.ac === player ? 'The missile lost you in the cloud' : 'Your missile lost its target in the cloud', e.ac === player ? '#7dff9c' : '#ffd24a', 4); }
     else if (e.type === 'gate') audio.gate(e.last);
     else if (e.type === 'objective') { hud.say('✓ ' + e.text, '#7dff9c', 5); audio.good(); const k = 'o' + mission.objectives.findIndex(o => o.text === e.text); for (const l of lines) if (l[0] === k) l[0] = 0; }
     else if (e.type === 'kill' && mode === 'fly') { const v = e.victim, who = e.by ? (e.by.player ? 'You' : e.by.name) : null;
@@ -733,7 +737,7 @@ function advance(dt) {
     const t = mission.doneAt || mission.time, top = (net ? '' : clockText(t) + (mission.par ? `<small>${t <= mission.par[1] ? 'gold ' + clockText(mission.par[1]) : t <= mission.par[0] ? 'silver ' + clockText(mission.par[0]) : 'bronze'}</small>` : '')) + (p.realistic ? `<small>fuel ${Math.round(p.fuel)} kg</small>` : '');
     if (top !== topText) $('top').innerHTML = topText = top;
   } else audio.update(null, { paused: true });
-  if (drawing) { movers.length = 0; for (const c of crafts) if (c.group.visible) { const m = c.move ||= { key: c, pos: c.group.position, r: 0, ground: 0 }; m.r = (c.group.userData.len ?? 12) * c.group.scale.x * 0.62; m.ground = c.ac.agl < 40 ? c.ac.pos.y - c.ac.agl : -1e4; movers.push(m); } stage.near = p?.alive ? { at: p.pos, high: p.agl, group: crafts.find(c => c.ac === p)?.group } : null; stage.render(dt, p.pos, movers); }
+  if (drawing) { movers.length = 0; for (const c of crafts) if (c.group.visible) { const m = c.move ||= { key: c, pos: c.group.position, r: 0, ground: 0 }; m.r = (c.group.userData.len ?? 12) * c.group.scale.x * 0.62; m.ground = c.ac.agl < 40 ? c.ac.pos.y - c.ac.agl : -1e4; movers.push(m); } stage.near = p?.alive ? { at: p.pos, high: p.agl, group: crafts.find(c => c.ac === p)?.group } : null; stage.ice = mode === 'fly' && p?.alive ? p.ice : 0; if (stage.ice < 0.05) iced = false; else if (stage.ice > 0.35 && !iced) { iced = true; hud.say('Ice is building up: get out of the cloud', '#ffd24a', 5); } stage.render(dt, p.pos, movers); }
   lead(0, false);
 }
 // Between two rules steps the picture runs ahead by the time left over: everything that flies along its velocity, and aircraft along their turn rate as well. Without it a roll

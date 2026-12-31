@@ -145,7 +145,7 @@ export class Aircraft {
     const s = this.spec;
     Object.assign(this, { thr: 0.8, ab: 0, thrust: 0, shaft: 0, washQ: 0, swirl: 0, gearDown: false, gear: 0, flaps: 0, flapsDown: false, hp: s.hp, alive: true, onGround: false, wow: 0, alpha: 0, beta: 0, alphaDot: 0, betaDot: 0, sep: 0,
       g: 1, ias: 0, mach: 0, agl: 1000, ammo: s.gun.ammo, stores: { ...s.stores }, flares: s.flares, gunHeat: 0, airTime: 9, trapped: false, cat: false, crashed: null, crashWhy: null, touchdown: null,
-      de: 0, da: 0, dr: 0, trimE: 0, aBias: 0, aimA: null, aimT: 0, cdStores: 0, holdPsi: 0, psiI: 0, steerAngle: 0, fuel: s.fuelMax * 0.8, mass: s.mass });
+      de: 0, da: 0, dr: 0, trimE: 0, aBias: 0, aimA: null, aimT: 0, cdStores: 0, holdPsi: 0, psiI: 0, steerAngle: 0, fog: 0, ice: 0, rime: 0, fuel: s.fuelMax * 0.8, mass: s.mass });
     this.omega.set(0, 0, 0); this.omegaDot.set(0, 0, 0);
   }
   // In the air: position, heading, speed along the flight path (pitch = climb angle). The nose is raised to the angle of attack that carries the weight.
@@ -179,7 +179,7 @@ export class Aircraft {
     const s = this.spec, q = this.quat, v = this.vel, o = this.omega, inp = this.input, st = this.stick;
     atmosphere(this.pos.y, A);
     qi.copy(q).invert();
-    if (env.wind) env.wind(this.pos, wind, this.agl); else wind.set(0, 0, 0);
+    if (env.wind) env.wind(this.pos, wind, this.agl, this.fog); else wind.set(0, 0, 0);
     vb.copy(v).sub(wind).applyQuaternion(qi);                               // velocity through the air, in body axes
     const V = vb.length(), qbar = 0.5 * A.rho * V * V;
     this.ias = V * Math.sqrt(A.rho / 1.225);
@@ -205,7 +205,7 @@ export class Aircraft {
   }
 
   engine(dt, V) {
-    const s = this.spec, dmg = this.hp < s.hp * 0.3 ? 0.6 : this.hp < s.hp * 0.6 ? 0.85 : 1, dry = this.realistic && this.fuel <= 0, want = dry ? 0 : clamp(this.input.throttle, 0, 1);
+    const s = this.spec, dmg = (this.hp < s.hp * 0.3 ? 0.6 : this.hp < s.hp * 0.6 ? 0.85 : 1) * (1 - 0.2 * this.rime), dry = this.realistic && this.fuel <= 0, want = dry ? 0 : clamp(this.input.throttle, 0, 1);
     if (s.power) { // piston engine and constant-speed propeller
       this.thr += clamp(want - this.thr, -dt * 1.3, dt * 1.3); this.ab = 0;
       const P = dry ? 1 : s.power * (0.05 + 0.95 * this.thr) * Math.min(1, A.rho / s.rhoCrit) * dmg;                                      // supercharged: full power up to the critical altitude, thinning above it
@@ -248,7 +248,7 @@ export class Aircraft {
     } else { // also Assisted propeller aircraft on the runway: the tail is held down, comes up as speed builds, and a landing does not balloon
       if (!onWheels && this.aimA == null && Math.abs(st.pitch) < 0.05) this.aBias = clamp(this.aBias + (upY + ease - this.g) / gPerRad * 1.5 * dt, -0.04, 0.04);                 // stick centred: it holds the g it should, whatever the trim
       const a0 = onWheels ? Math.max(s.aZero + (this.input.throttle > 0.5 ? 1.08 : 0.5) * (a1g - s.aZero), (s.groundPitch + 0.01) * clamp((1 - this.ias / s.vStall) / 0.4, 0, 1)) : a1g;
-      const aTop = s.jet && this.gear > 0.5 ? Math.min(s.aLimit, s.tailAngle * 0.95) : s.aLimit, aMax = Math.min(aTop, s.gMax / gPerRad + s.aZero), aMin = -Math.min(as * 0.45, 3 / gPerRad) + s.aZero;
+      const aTop = s.jet && this.gear > 0.5 ? Math.min(s.aLimit, s.tailAngle * 0.95) : s.aLimit * (1 - 0.4 * this.rime), aMax = Math.min(aTop, s.gMax / gPerRad + s.aZero), aMin = -Math.min(as * 0.45, 3 / gPerRad) + s.aZero;
       const aCmd = this.aimA != null && !onWheels ? clamp(this.aimA, aMin, Math.max(aMax, a0)) : st.pitch >= 0 ? a0 + st.pitch * (Math.max(aMax, a0) - a0) : a0 + st.pitch * (a0 - aMin);   // aimA: the instructor asks for an angle of attack outright
       const wn = Math.min(s.wn, Math.sqrt(2.3 * Ge * limE));                                                               // no quicker than the tail has the strength for (thin air, low speed)
       eT = this.de + 0.55 * ((wn * wn * (aCmd - this.alpha) - 1.5 * wn * this.alphaDot) - od.x) / Ge;                       // pitch: track the commanded angle of attack
@@ -268,7 +268,7 @@ export class Aircraft {
       rT = this.dr + 0.55 * ((YAW.w * YAW.w * (this.beta + st.yaw * 0.14) + 1.5 * YAW.w * this.betaDot) + od.y) / Gr;      // yaw: keep the slip at what the pedals ask, normally zero
       if (this.alpha > as + 0.12 || this.alpha < -0.3 || Math.abs(this.beta) > 0.45) { aT = 0; rT = limR * clamp(o.y * 1.5, -1, 1); } // out of control: ailerons neutral, rudder against the spin, nose down
     }
-    const rate = T.rate * dt, rateA = 2.2 * dt;
+    const slow = 1 - 0.65 * this.rime, rate = T.rate * dt * slow, rateA = 2.2 * dt * slow;
     this.de = clamp(this.de + clamp(eT - this.de, -rate, rate), -limE, limE); this.da = clamp(this.da + clamp(aT - this.da, -rateA, rateA), -limA, limA); this.dr = clamp(this.dr + clamp(rT - this.dr, -rateA, rateA), -limR, limR);
     if (!onWheels) { this.steerAngle *= 0.9; this.holdPsi = this.heading; }
   }
@@ -306,7 +306,7 @@ export class Aircraft {
     }
     this.sep = sep;
     const dmg = 1 - this.hp / s.hp, wave = (s.jet ? 1.35 : 7) * ss(s.jet ? 0.88 : 0.68, s.jet ? 1.08 : 0.9, M) * (1 - 0.22 * ss(1.2, 2.2, M));
-    const cd0 = s.cd0 * (1 + wave) + this.cdStores + this.gear * 0.022 + flap * 0.035 + (s.jet && this.wow < 0.25 ? this.input.brake * 0.06 : 0) + dmg * 0.02;
+    const cd0 = s.cd0 * (1 + wave) + this.cdStores + this.gear * 0.022 + flap * 0.035 + (s.jet && this.wow < 0.25 ? this.input.brake * 0.06 : 0) + dmg * 0.02 + this.rime * 0.025;
     if (V > 0.5) { const kd = qbar * s.S * cd0 / V; Fb.x -= kd * vb.x; Fb.y -= kd * vb.y; Fb.z -= kd * vb.z; }
     const cy = 0.45 * rho * s.sideArea * vb.x * Math.abs(vb.x), cz = 0.45 * rho * s.planArea * vb.y * Math.abs(vb.y);      // fuselage broadside to the air
     Fb.x -= cy; Fb.y -= cz; Tb.y -= s.sideZ * cy; Tb.x += s.planZ * cz;

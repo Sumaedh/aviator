@@ -3,6 +3,7 @@
 import { Vector3, Quaternion } from 'three';
 import { SPECS, Aircraft, steer, muzzle, stopped, G, clamp, airDensity, station } from './sim.js';
 import { surface, terrainHeight, tilt } from './terrain.js';
+import { SKY, cloudAt, veil } from './cloud.js';
 
 const MAXB = 3000;
 export const GROUND = { // hp, hit radius (or half width, height and half depth of what stands there), and what it does
@@ -38,22 +39,22 @@ function strikes(ac, x, y, z, vx, vy, vz, dt, grow) {
 }
 
 export class Battle {
-  constructor() { this.air = { x: 0, z: 0, gust: 0 }; this.env = { surface, wind: (pos, out, agl) => this.wind(pos, out, agl) }; this.b = { p: new Float32Array(MAXB * 3), v: new Float32Array(MAXB * 3), life: new Float32Array(MAXB), dmg: new Float32Array(MAXB), team: new Uint8Array(MAXB), owner: new Int16Array(MAXB), born: new Float32Array(MAXB), glow: new Uint8Array(MAXB) }; this.reset(); }
+  constructor() { this.air = { x: 0, z: 0, gust: 0 }; this.env = { surface, wind: (pos, out, agl, fog) => this.wind(pos, out, agl, fog) }; this.b = { p: new Float32Array(MAXB * 3), v: new Float32Array(MAXB * 3), life: new Float32Array(MAXB), dmg: new Float32Array(MAXB), team: new Uint8Array(MAXB), owner: new Int16Array(MAXB), born: new Float32Array(MAXB), glow: new Uint8Array(MAXB) }; this.reset(); }
   reset() { this.air.x = this.air.z = this.air.gust = 0; this.aircraft = []; this.ground = []; this.missiles = []; this.flares = []; this.events = []; this.nb = 0; this.time = 0; this.era = 'jet'; this.kills = [0, 0]; }
 
   // The air itself moves: a steady wind that slackens toward the ground, and rough air that is worst low down among the hills.
   // Four sizes of gust (from 2 km down to 85 m across) drift past, so a jet feels a quick chop and a propeller fighter a slow heave. main.js sets `air` for the weather.
-  wind(pos, out, agl = 1000) {
-    const W = this.air; if (!W.gust && !W.x && !W.z) return out.set(0, 0, 0);
-    const t = this.time, x = pos.x, y = pos.y, z = pos.z, k = 0.45 + 0.55 * clamp(agl / 400, 0, 1), g = W.gust * (1 + 1.6 * Math.exp(-Math.max(agl, 0) / 250)) * 0.77;
+  wind(pos, out, agl = 1000, fog = 0) {
+    const W = this.air; if (!W.gust && !W.x && !W.z && !fog) return out.set(0, 0, 0);
+    const t = this.time, x = pos.x, y = pos.y, z = pos.z, k = 0.45 + 0.55 * clamp(agl / 400, 0, 1), g = (W.gust * (1 + 1.6 * Math.exp(-Math.max(agl, 0) / 250)) + fog * 1.6) * 0.77;   // the air in a cloud is what heaped it up: it is never still
     return out.set(W.x * k + g * (Math.sin(0.0031 * x + 0.0017 * z + 0.37 * t) + 0.7 * Math.sin(0.0093 * z - 0.0051 * y + 0.91 * t + 1.3) + 0.6 * Math.sin(0.021 * x + 0.017 * y + 1.7 * t + 4.1) + 0.5 * Math.sin(0.071 * z + 0.043 * x + 2.9 * t + 0.7)),
       g * (0.8 * Math.sin(0.0027 * z - 0.0021 * x + 0.43 * t + 2.2) + 0.7 * Math.sin(0.0101 * x + 0.0047 * z + 1.03 * t + 0.4) + 0.7 * Math.sin(0.023 * z - 0.019 * x + 1.9 * t + 5.3) + 0.8 * Math.sin(0.067 * x - 0.052 * z + 3.3 * t + 3.6)),
       W.z * k + g * (Math.sin(0.0029 * x - 0.0023 * z + 0.31 * t + 4.0) + 0.7 * Math.sin(0.0087 * x + 0.0061 * y + 0.83 * t + 2.9) + 0.6 * Math.sin(0.019 * z + 0.022 * y + 1.5 * t + 1.1) + 0.5 * Math.sin(0.075 * x - 0.039 * z + 2.7 * t + 5.9)));
   }
   addAircraft(key, team, { skill = 'veteran', mode = 'fighter', name = '', player = false } = {}) {
     const ac = new Aircraft(SPECS[key], team);
-    Object.assign(ac, { key, name, player, ai: { mode: player ? 'player' : mode, skill: SKILL[skill], target: null, think: Math.random(), avoid: 0, breakT: 0, breakDir: new Vector3(), lockT: 0, aamT: 3 + Math.random() * 6, flareT: 0, burstT: 0, waypoint: null, leader: null, slot: 0, patrol: null },
-      trigger: { gun: false, fire: false, flare: false }, weapon: SPECS[key].stores.aam ? 'aam' : 'rocket', gunAcc: 0, port: 0, fireT: 0, flareT: 0, target: null, lock: 0, threat: 0, kills: 0, smokeT: 0 });
+    Object.assign(ac, { key, name, player, ai: { mode: player ? 'player' : mode, skill: SKILL[skill], target: null, think: Math.random(), avoid: 0, breakT: 0, breakDir: new Vector3(), lost: 0, mark: new Vector3(), markV: new Vector3(), lockT: 0, aamT: 3 + Math.random() * 6, flareT: 0, burstT: 0, waypoint: null, leader: null, slot: 0, patrol: null },
+      trigger: { gun: false, fire: false, flare: false }, weapon: SPECS[key].stores.aam ? 'aam' : 'rocket', gunAcc: 0, port: 0, fireT: 0, flareT: 0, target: null, lock: 0, threat: 0, kills: 0, smokeT: 0, veil: 0, veilTo: 0, fogTo: 0, peek: 0, ice: 0 });
     if (ac.spec.turrets) { ac.turrets = ac.spec.turrets.map((T, i) => ({ yaw: 0, up: 0, t: -i * 0.4, acc: 0, side: 1, T })); ac.engines = new Float32Array(ac.spec.engines.length); }   // engines: how much each has been hurt
     ac.idx = this.aircraft.push(ac) - 1;
     return ac;
@@ -70,6 +71,7 @@ export class Battle {
     this.time += dt;
     for (const ac of this.aircraft) {
       if (ac.alive) { this.pilot(ac, dt); this.weapons(ac, dt); if (ac.turrets) this.gunners(ac, dt); }
+      if (SKY.cover > 0) this.soak(ac, dt);
       const was = ac.alive; ac.step(dt, this.env);
       if (this.solid && !ac.crashed && !ac.remote) this.solid.touch(ac, dt);                                // buildings, trees, masts, ships, vehicles (solid.js)
       if (was && !ac.alive) this.killed(ac, null, ac.crashWhy || 'crashed');
@@ -79,6 +81,15 @@ export class Battle {
     this.stepBullets(dt); this.stepMissiles(dt); this.stepGround(dt);
     for (let i = this.flares.length - 1; i >= 0; i--) { const fl = this.flares[i]; fl.life -= dt; fl.age += dt; fl.vel.y -= 6 * dt; fl.vel.multiplyScalar(1 - 1.5 * dt); fl.pos.addScaledVector(fl.vel, dt); if (fl.life <= 0) this.flares.splice(i, 1); }
   }
+
+  /** What cloud does to an aircraft. fog: how thick it is where it flies. veil: how much of its target is hidden. ice: grows in cloud and goes again outside in a third of the time; past half it robs the wings (rime, sim.js), so nobody can stay in there. */
+  soak(ac, dt) {
+    if ((ac.peek -= dt) <= 0) { ac.peek = 0.1 + Math.random() * 0.05; ac.fogTo = cloudAt(ac.pos.x, ac.pos.y, ac.pos.z); ac.veilTo = ac.target && ac.target.alive ? veil(ac.pos, ac.target.pos) : 0; }
+    const k = Math.min(1, dt * 7); ac.fog += (ac.fogTo - ac.fog) * k; ac.veil += (ac.veilTo - ac.veil) * k; if (ac.spec.bomber) return;   // a bomber's wings are heated
+    ac.ice = clamp(ac.ice + (ac.fog > 0.25 ? SKY.cold * dt / 15 : -dt / 5), 0, 1); const r = clamp((ac.ice - 0.5) / 0.5, 0, 1); ac.rime = r * r * (3 - 2 * r);
+  }
+  /** The nearest cloud ahead that someone could turn into, or the nearest clear air, as a direction in `out`. */
+  shelter(ac, out, clear) { ac.forward(e); for (const far of [600, 1200]) for (const [side, up] of [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.4], [0, -0.4], [0.5, 0.35], [-0.5, 0.35]]) { out.set(e.x - e.z * side, e.y + up, e.z + e.x * side).normalize(); const t = cloudAt(ac.pos.x + out.x * far, ac.pos.y + out.y * far, ac.pos.z + out.z * far); if (clear ? t < 0.05 : t > 0.45) return true; } return false; }
 
   // Two aircraft in the same place destroy each other. Pilots of one side who are not the player keep clear of each other by themselves.
   midair(dt) { const A = this.aircraft; for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) { const p = A[i], q = A[j]; if (!p.alive || !q.alive || (p.remote && q.remote) || (p.team === q.team && !p.player && !q.player)) continue;
@@ -105,7 +116,7 @@ export class Battle {
     const g = ac.spec.gun;
     for (let k = 0; k < ac.turrets.length; k++) { const S = ac.turrets[k], T = S.T, F = T.field; let yaw = 0, up = 0, near = g.reach;
       muzzle(T, S, S.side, a, d); a.applyQuaternion(ac.quat).add(ac.pos); qi.copy(ac.quat).invert();
-      if (!ac.ai.noGuns) for (const o of this.aircraft) { if (!o.alive || o.team === ac.team) continue; const r = o.pos.distanceTo(a); if (r > near) continue;
+      if (!ac.ai.noGuns) for (const o of this.aircraft) { if (!o.alive || o.team === ac.team) continue; const r = o.pos.distanceTo(a); if (r > near || (r > 180 && ac.fog + o.fog > 0.9)) continue;
         leadDirection(a, ac.vel, o.pos, o.vel, g.speed, b).applyQuaternion(qi); const y = T.aft ? Math.atan2(b.x, b.z) : Math.atan2(-b.x, -b.z), u = Math.asin(clamp(b.y, -1, 1)); if (Math.abs(y) > F[0] || u < F[1] || u > F[2]) continue; near = r; yaw = y; up = u; }
       const seen = near < g.reach, w = this.time + k * 2.1 + ac.idx; if (seen) { yaw += 0.013 * Math.sin(w * 1.7); up += 0.011 * Math.sin(w * 2.3); }
       let dy = yaw - S.yaw; if (F[0] > 3) dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const du = up - S.up, turn = 1.6 * dt; S.yaw += clamp(dy, -turn, turn); S.up += clamp(du, -turn, turn);
@@ -125,7 +136,8 @@ export class Battle {
     if (ac.weapon === 'aam' && ac.stores.aam > 0 && t && t.alive && t.spec) {
       c.copy(t.pos).sub(ac.pos); const range = c.length(), off = Math.acos(clamp(c.dot(ac.forward(b)) / range, -1, 1));
       const heat = clamp(0.45 + 0.55 * c.dot(t.forward(d)) / range + 0.4 * (t.ab || 0), 0.35, 1.3);                       // a heat seeker sees a tailpipe from far off, a nose from close in, an afterburner from anywhere
-      ac.heat = heat; ac.lock = off < 0.36 && range < 7500 * heat && range > 300 ? Math.min(1, ac.lock + dt * heat / 1.4) : Math.max(0, ac.lock - dt * 2);
+      const clear = 1 - ac.veil;                                                                                            // and none of it through cloud: a thin one makes it slow, a thick one blind
+      ac.heat = heat; ac.lock = off < 0.36 && clear > 0.3 && range < 7500 * heat * (0.3 + 0.7 * clear) && range > 300 ? Math.min(1, ac.lock + dt * heat * clear / 1.4) : Math.max(0, ac.lock - dt * (clear > 0.3 ? 2 : 1.2));
     } else ac.lock = 0;
     if (tr.fire && ac.fireT <= 0 && ac.stores[ac.weapon] > 0 && !ac.onGround) {
       const w = ac.weapon; ac.stores[w]--; ac.fireT = w === 'aam' ? 0.9 : w === 'rocket' ? 0.14 : 0.45;
@@ -146,7 +158,7 @@ export class Battle {
   // laid on the solution (as a gunsight that moves the barrels would). Otherwise, and for everyone else, straight down the nose.
   gunLine(ac, out) {
     ac.forward(out); const t = ac.target, help = ac.aimHelp || (t && t.spec && t.spec.boxes && !ac.player ? 0.02 : 0);   // other pilots spread their fire over the whole of a bomber
-    if (!help || !t || !t.alive || !t.spec) return out;
+    if (!help || !t || !t.alive || !t.spec || ac.veil > 0.8) return out;
     const range = t.pos.distanceTo(ac.pos); if (range > 1500) return out;
     leadDirection(ac.pos, ac.vel, t.pos, t.vel, ac.spec.gun.speed, e); const off = Math.acos(clamp(e.dot(out), -1, 1));
     return off < help ? out.lerp(e, off < help * 0.6 ? 1 : (help - off) / (help * 0.4)).normalize() : out;
@@ -194,12 +206,14 @@ export class Battle {
         // Guided the way real ones are (proportional navigation): the missile does not chase the target, it turns at a few times the rate
         // the line of sight to it is swinging. Held to that, the line of sight stops swinging, and two things on a steady bearing collide.
         b.copy(t.pos).sub(m.pos); const dist = b.length(), tv = t.vel || ZERO; b.divideScalar(dist);
-        if (b.dot(dir) < 0.5 && m.age > 0.6) m.target = null; // target left the seeker's view
+        if (m.kind === 'aam' && t.spec && SKY.cover > 0) { if (!(m.peek > this.time)) { m.peek = this.time + 0.1; m.veil = dist > 150 ? veil(m.pos, t.pos) : 0; } m.blind = m.veil > 0.7 ? (m.blind || 0) + dt : 0; }   // the seeker flies straight on for a moment after a cloud has come between; then it has nothing left to follow
+        if (m.blind > 0.8) { m.target = null; this.events.push({ type: 'shaken', ac: t, by: m.owner }); }
+        else if (b.dot(dir) < 0.5 && m.age > 0.6) m.target = null; // target left the seeker's view
         else {
           c.copy(tv).sub(m.vel); const closing = Math.max(-c.dot(b), 120);
           d.crossVectors(b, c).divideScalar(dist); e.crossVectors(d, b).multiplyScalar(3.5 * closing);        // d: how the line of sight is turning. e: the sideways acceleration that answers it
           e.y += G * 0.9; e.addScaledVector(dir, -e.dot(dir));                                                 // hold itself up, and steer only across its own flight, as fins do
-          const lim = W.gLimit * G * (m.age < 0.2 ? 0 : m.age < 0.5 ? 0.15 : 1) * Math.min(1, airDensity(m.pos.y) / 0.5 * (speed / 500) ** 2), acc = e.length();   // fins bite less in thin air and at low speed
+          const lim = W.gLimit * G * (m.age < 0.2 ? 0 : m.age < 0.5 ? 0.15 : 1) * Math.min(1, airDensity(m.pos.y) / 0.5 * (speed / 500) ** 2) * (1 - 0.6 * (m.veil || 0)), acc = e.length();   // fins bite less in thin air and at low speed
           if (acc > lim) e.multiplyScalar(lim / Math.max(acc, 1e-6));
           const turn = Math.min(acc, lim) * dt / Math.max(speed, 100);
           m.vel.addScaledVector(e, dt).setLength(speed * (1 - turn * 0.35)); dir.copy(m.vel).normalize();     // turning costs speed
@@ -242,7 +256,7 @@ export class Battle {
       if (g.kind !== 'aaa' && g.kind !== 'sam') continue;
       g.t -= dt;
       let best = null, bd = g.range;
-      for (const ac of this.aircraft) { if (!ac.alive || ac.team === g.team || ac.agl < (g.kind === 'sam' ? 160 : 15)) continue; const dist = ac.pos.distanceTo(g.pos); if (dist < bd) { bd = dist; best = ac; } }
+      for (const ac of this.aircraft) { if (!ac.alive || ac.team === g.team || ac.agl < (g.kind === 'sam' ? 160 : 15) || (g.kind === 'aaa' && ac.fog > 0.5)) continue; const dist = ac.pos.distanceTo(g.pos); if (dist < bd) { bd = dist; best = ac; } }
       g.aim = best;
       if (!best) continue;
       if (g.kind === 'aaa') { // bursts of flak with imperfect lead
@@ -280,6 +294,8 @@ export class Battle {
     // 2. Do not stall.
     if (ac.ias < s.vStall * 1.22) { d.copy(ac.vel).normalize(); d.y -= 0.25; steer(ac, d.normalize(), 0.5); return; }
 
+    if (ac.ice > 0.4 && ai.mode === 'fighter' && ac.fog > 0.1) { if (!this.shelter(ac, d, true)) d.set(fwdv.x, -0.5 * Math.hypot(fwdv.x, fwdv.z), fwdv.z).normalize(); steer(ac, d, 0.7); return; }   // icing up: out by the shortest way, or down
+
     let pull = sk.pull * (0.86 + 0.14 * Math.sin(this.time * 0.23 + ac.idx * 2.4)); // nobody flies a perfect turn; it also stops two equal pilots circling forever
     // 3. A missile is coming: flares, and turn to put it on the beam.
     if (ac.threat > 0) {
@@ -292,7 +308,7 @@ export class Battle {
       let chaser = null, cd = 1300;
       for (const o of this.aircraft) { if (!o.alive || o.team === ac.team || o.spec.bomber) continue; c.copy(ac.pos).sub(o.pos); const dist = c.length(); if (dist < cd && c.dot(o.forward(e)) / dist > 0.88 && c.dot(fwdv) > 0) { cd = dist; chaser = o; } }
       if (chaser) {
-        if (ai.breakT <= 0) { ai.breakT = 2.5 + Math.random() * 2.5; c.copy(chaser.pos).sub(ac.pos); ai.breakDir.crossVectors(fwdv, e.set(0, 1, 0)).normalize(); if (ai.breakDir.dot(c) < 0 !== Math.random() < 0.25) ai.breakDir.negate(); ai.breakDir.y = ac.agl > 1400 ? -0.35 : 0.25; }
+        if (ai.breakT <= 0) { ai.breakT = 2.5 + Math.random() * 2.5; c.copy(chaser.pos).sub(ac.pos); ai.breakDir.crossVectors(fwdv, e.set(0, 1, 0)).normalize(); if (ai.breakDir.dot(c) < 0 !== Math.random() < 0.25) ai.breakDir.negate(); ai.breakDir.y = ac.agl > 1400 ? -0.35 : 0.25; if (sk.react < 1 && ac.ice < 0.3 && SKY.cover > 0 && Math.random() < 0.6 && this.shelter(ac, c)) ai.breakDir.copy(c); }   // whoever knows his trade runs for the nearest cloud
         d.copy(ai.breakDir).addScaledVector(fwdv, 0.15); steer(ac, d.normalize(), Math.min(1, pull + 0.12)); if (ac.threat === 0 && Math.random() < dt * 0.1) tr.flare = true; return;
       }
     }
@@ -306,10 +322,11 @@ export class Battle {
     // 6. Attack.
     const t = ac.target;
     if (t && t.alive) {
-      c.copy(t.pos).sub(ac.pos); const range = c.length(), gunRange = s.power ? 480 : 850;
-      const closure = -(e.copy(t.vel).sub(ac.vel).dot(c) / range);
-      if (range < gunRange * 2.2) leadDirection(ac.pos, ac.vel, t.pos, t.vel, s.gun.speed, d);
-      else d.copy(c).addScaledVector(t.vel, Math.min(range / Math.max(speed, 80), 4) * 0.6).normalize();
+      const hid = ac.veil > 0.8; if (!hid || (ai.lost += dt) > 6) { ai.lost = 0; ai.mark.copy(t.pos); ai.markV.copy(t.vel); } else ai.mark.addScaledVector(ai.markV, dt);   // behind a cloud he is where he was going when last seen; every six seconds a radar somewhere says where he has got to
+      c.copy(ai.mark).sub(ac.pos); const range = Math.max(c.length(), 1), gunRange = s.power ? 480 : 850;
+      const closure = -(e.copy(ai.markV).sub(ac.vel).dot(c) / range);
+      if (range < gunRange * 2.2) leadDirection(ac.pos, ac.vel, ai.mark, ai.markV, s.gun.speed, d);
+      else d.copy(c).addScaledVector(ai.markV, Math.min(range / Math.max(speed, 80), 4) * 0.6).normalize();
       if (range < 110 + closure * 1.2) { d.copy(c).normalize().negate(); d.y += 0.8; d.normalize(); } // too close: break off high
       else if (range < 3200 && closure > (range - 280) * 0.1 + 15) { inp.throttle = 0.12; inp.brake = closure > (range - 280) * 0.1 + 45 ? 1 : 0; } // closing too fast to shoot: match speed instead of flying past
       if (ac.ias < s.vStall * 1.5) pull *= 0.65;
@@ -318,7 +335,7 @@ export class Battle {
       const cap = clamp((ac.ias / s.vStall - 1.25) * (s.power ? 0.45 : 0.9), 0.06, 1); if (d.y > cap) { d.y = cap; d.normalize(); } // do not hang on the propeller climbing after a high target
       const off = steer(ac, d, pull);
       if (off < sk.aim * 1.6 + 7 / range && range < gunRange) ai.burstT = sk.burst;
-      tr.gun = ai.burstT > 0 && range < gunRange * 1.3;
+      tr.gun = ai.burstT > 0 && range < gunRange * 1.3 && !hid;
       if (ac.weapon === 'aam') { if (ac.lock >= 1 && range > 900 && ai.aamT <= 0 && !this.missiles.some(m => m.target === t && m.team === ac.team)) { tr.fire = true; ai.aamT = 12 + sk.react * 8; } }
       return;
     }
@@ -344,6 +361,7 @@ export class Battle {
       for (const w of this.aircraft) if (w !== ac && w.alive && w.team === ac.team && w.target === o) sc += 2500; // spread out over targets
       if (o.spec.bomber) sc *= ac.ai.huntBombers ? 0.3 : 1.2;
       if (o === ac.target) sc *= 0.7;
+      if (veil(ac.pos, o.pos) > 0.8) sc += 2500;                                                           // one he can see is worth more than one he can not
       if (sc < score && sc < 30000) { score = sc; best = o; }
     }
     ac.target = best;

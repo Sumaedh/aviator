@@ -5,7 +5,7 @@ import sys, os, json, glob
 import numpy as np
 from PIL import Image
 src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); N, ROWS, LIFT, Q = 256, 6, 2.2, 68
-BOOKS = [('burst', 60, 4.2, 1.7), ('blast', 60, 6.0, 1.7), ('billow', 40, 6.0, 1.0), ('flame', 48, 3.2, 1.0), ('splash', 44, 3.8, 1.3)]   # name, frames, seconds, early (as in boom.py)
+BOOKS = [('burst', 60, 4.2, 1.7), ('blast', 60, 6.0, 1.7), ('billow', 40, 6.5, 1.2), ('flame', 48, 3.2, 1.0), ('splash', 44, 3.8, 1.3)]   # name, frames, seconds, early (as in boom.py)
 books, tiles = {}, []
 for name, n, secs, early in BOOKS:
     files = sorted(glob.glob(f'{src}/{name}_*.npy')); P = [np.load(f).astype('f4') for f in files]; info = json.load(open(f'{src}/{name}.json')); wide = info['wide']
