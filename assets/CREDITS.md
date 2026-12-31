@@ -123,6 +123,14 @@ Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is d
 - Buoys: lateral sea marker by James Ray Cock and Kuutti Siitonen, red ocean buoy by Mateusz Sadek, Poly Haven, CC0
 - Trawler, yacht, launch, dinghy, tethered balloon, winch raft and race cone: built for this game (`tools/boats.py`), with green_metal_rust, blue_metal_plate and weathered_planks by Dario Barresi and Dimitrios Savva, Poly Haven, CC0
 
+### The opening film (`film/opening.mp4`)
+
+- Rendered in Blender for this game (`tools/film/`) from the game's own aircraft, airbase, vehicles and people; their authors are named above and below
+- Mountains, coast and fjord: real heights of the Lofoten islands from Terrain Tiles (Mapzen, Amazon Web Services), https://registry.opendata.aws/terrain-tiles/, with data from © Kartverket. Changed: scaled, moved and bent
+- Skies: "Kloppenheim 06 (Pure Sky)" by Greg Zaal and Jarod Guest, "Small Hangar 01" by Sergej Majboroda; rock, concrete, wood and plaster by Dario Barresi, James Ray Cock, Jenelle van Heerden, Rico Cilliers, Dimitrios Savva and Amal Kumar, all Poly Haven, https://polyhaven.com, CC0
+- Lettering: Cinzel by Natanael Gama, SIL Open Font License 1.1
+- Music and sounds: written and made for this game (`tools/film/sound.py`), played on the piano and cello named below
+
 ### The home and its people
 
 - Everyone in the story scenes, and how they move: Microsoft Rocketbox Avatar Library, https://github.com/microsoft/Microsoft-Rocketbox, MIT licence, copyright (c) Microsoft Corporation. Changed: resized textures, lighter copies for a distance, clothes and hair recoloured, movements converted (`tools/people.py`, `tools/people.mjs`)

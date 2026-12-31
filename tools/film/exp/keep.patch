@@ -1,0 +1,103 @@
+--- stock.js	2026-12-31 23:31:41.504344211 +0000
++++ stock.js	2026-12-31 22:55:27.707147278 +0000
+@@ -4,7 +4,7 @@
+ import * as THREE from 'three';
+ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+-import { air, strays, ways, WENT } from './gfx.js';
++import { air } from './gfx.js';
+ import { CARRIER } from './terrain.js';
+ 
+ const PICTURES = { value: null }, OWN = { value: new THREE.DataTexture(new Uint8Array(128 * 128 * 4), 128, 128) }, WASH = { value: new THREE.Color(1, 1, 1) };
+@@ -31,7 +31,6 @@
+    col = base * mix(0.12, 1.0, smoothstep(0.35, 0.65, m)) * exp(-go * 0.22) * 0.5; glow = vec3(1.0, 0.27, 0.04) * hot * smoothstep(0.5, 0.75, m + 0.25 * step(0.6, v)) * exp(-go * 0.3) * 2.6; return true; }\n`;
+ 
+ // aU: place in the picture. aK: which picture, what kind of surface (0 wall with panes, 1 takes the owner's paint, 2 cut out, 3 plain, 4 lamps), roughness, metal. aT: tint, and height above the ground (3 m = 1).
+-const MOVE = 104, UNIT = 128, WAYS = ways(MOVE + UNIT);
+ const material = (far, capped) => air(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }), sh => { capped(sh); sh.fragmentShader = sh.fragmentShader.replace('lain(vFogWorld', 'lain(here_'); Object.assign(sh.uniforms, { uStock: PICTURES, uOwn: OWN, uWash: WASH, uWound: WOUND });
+   sh.vertexShader = `attribute vec2 aU; attribute vec4 aK, aT; varying vec2 vU; flat varying vec4 vK, vOwn; varying vec4 vT;\n${far ? 'attribute float aId; uniform sampler2D uOwn;\n' : 'varying vec3 vIn, vRay;\n'}` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  vU = aU / 2048.0; vK = aK; vT = vec4(aT.rgb * aT.rgb, aT.a);
+@@ -70,7 +69,7 @@
+     .replace('#include <normal_fragment_maps>', far ? '#include <normal_fragment_maps>' : `if (dent_ != vec2(0.0)) { vec3 px_ = dFdx(-vViewPosition), py_ = dFdy(-vViewPosition), a_ = cross(py_, normal), b_ = cross(normal, px_); float d_ = dot(px_, a_); normal = normalize(abs(d_) * normal - sign(d_) * (dent_.x * a_ + dent_.y * b_)); }\n#include <normal_fragment_maps>`)
+     .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+  if (${far ? '' : 'afloat_ || '}distance(vFogWorld.xz, vec2(${CARRIER.x}.0, ${CARRIER.z}.0)) < 1500.0) iblIrradiance = mix(iblIrradiance, dot(iblIrradiance, vec3(0.3, 0.6, 0.1)) * vec3(1.45, 1.65, 1.85), clamp(-inverseTransformDirection(normal, viewMatrix).y, 0.0, 1.0));   // the ships stand over water, which sends the sky's light back up and not the land's green`)
+-    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += shine_;${far ? '' : ' if (bite_ > 0.0) diffuseColor.rgb = c_;'}`); if (!far) { sh.uniforms.uWays = { value: WAYS.map }; sh.vertexShader = 'uniform highp sampler2D uWays;\n' + sh.vertexShader; strays(sh, WENT(`int(getIndirectIndex(gl_DrawID)) < ${MOVE + UNIT} ? texelFetch(uWays, ivec2(int(getIndirectIndex(gl_DrawID)), 0), 0).xyz : vec3(0.0)`)); } }, 'stock' + far);   // the first of the batch are what drives and floats
++    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += shine_;${far ? '' : ' if (bite_ > 0.0) diffuseColor.rgb = c_;'}`); }, 'stock' + far);
+ 
+ // Runs in a worker: fetches pictures, makes their smaller copies, and squeezes each into a format the graphics chip reads as it is (BC3 on computers, ETC2 on phones: a quarter of the memory, and quicker to read). Without either, half size and plain.
+ function squeeze() { const get = async (url, again) => { const r = await fetch(url).catch(e => ({ status: e })); if (r.ok) return r.blob(); if (again) throw new Error('fetch ' + r.status); await new Promise(k => setTimeout(k, 1500)); return get(url, true); };
+@@ -126,13 +125,13 @@
+ 
+ const m4 = new THREE.Matrix4(), scl = new THREE.Matrix4(), v4 = new THREE.Vector4(), col = new THREE.Color();
+ /** Everything that stands somewhere. place() while laying out, weld() once, tick() every frame. */
+-export function createStock(capped) { const root = new THREE.Group(), strips = new Map(), near = [], live = [], cells = [], POOL = 1100, FROM = MOVE + UNIT; root.name = 'stock'; let batch, ids, units = [], lean = new THREE.Euler(0, 0, 0, 'YXZ'), was = new THREE.Vector3(1e9, 0, 0), count = 0, hidden = [];
++export function createStock(capped) { const root = new THREE.Group(), strips = new Map(), near = [], live = [], cells = [], MOVE = 104, UNIT = 128, POOL = 1100, FROM = MOVE + UNIT; root.name = 'stock'; let batch, ids, units = [], lean = new THREE.Euler(0, 0, 0, 'YXZ'), was = new THREE.Vector3(1e9, 0, 0), count = 0, hidden = [];
+   const strip = k => strips.get(k) || strips.set(k, { P: [], N: [], U: [], K: [], T: [], D: [], far: [], small: [], mid: [], n: 0 }).get(k);
+   // The land in squares of 64 m, each with a list of what an aircraft over it could touch.
+   const plots = new Map(), plot = (x, z) => (Math.floor(x / 64) + 2048) * 4096 + Math.floor(z / 64) + 2048, index = it => { const r = it.big / 2 + 20; for (let i = Math.floor((it.x - r) / 64); i <= Math.floor((it.x + r) / 64); i++) for (let j = Math.floor((it.z - r) / 64); j <= Math.floor((it.z + r) / 64); j++) { const k = plot(i * 64 + 1, j * 64 + 1); (plots.get(k) || plots.set(k, []).get(k)).push(it); } };
+   /** name, where, turned by ry; o: s size, sx stretch across the front, c paint, strip which welded mesh it belongs to (none: only drawn close by), lit its lamps burn */
+   function place(name, x, y, z, ry = 0, o = {}) { const size = SIZE[name]; if (!size) throw new Error('no such model: ' + name); const s = o.s || 1, big = Math.max(...size) * s, it = { name, x, y, z, big, small: big < 8, id: -1, m: new THREE.Matrix4().makeRotationY(ry).multiply(scl.makeScale(s * (o.sx || 1), s, s)).setPosition(x, y, z), c: new THREE.Vector4(1, 1, 1, o.lit ? 1 : Math.round(5 + 225 * Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453 % 1)) / 250) };
+-    if (o.c != null) { col.set(o.c); it.c.x = col.r; it.c.y = col.g; it.c.z = col.b; } near.push(it); index(it); if (o.strip == null) return it;
++    if (o.c != null) { col.set(o.c); it.c.x = col.r; it.c.y = col.g; it.c.z = col.b; } near.push(it); (window.__placed ||= []).push([name, it.m.toArray(), it.c.toArray(), !!o.lit]); index(it); if (o.strip == null) return it;
+     it.id = count++; const S = strip(o.strip), p = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(it.m);
+     for (const [to, w] of it.small ? [['small', '_far']] : [['far', '_far'], ['mid', '_lo']]) { const A = SHAPES.get(name + w).attributes, n = A.position.count;
+       for (let i = 0; i < n; i++) { p.fromBufferAttribute(A.position, i).applyMatrix4(it.m); S.P.push(p.x, p.y, p.z); p.fromBufferAttribute(A.normal, i).applyMatrix3(nm).normalize(); S.N.push(p.x * 127, p.y * 127, p.z * 127, 0); S.D.push(it.id); }
+@@ -169,8 +168,8 @@
+   function tick(cam, reach = 1, now = clock) { if (!batch) return; const dt = Math.min(0.1, Math.max(0, now - clock)); clock = now;
+     for (let i = loose.length; i--;) { const l = loose[i], k = Math.min(1, (l.t += dt) / l.secs), e = l.turn > 1.3 ? k * k : 1 - (1 - k) ** 2, m = l.from.elements; l.it.m.copy(l.from).setPosition(0, 0, 0).premultiply(m4.makeRotationFromQuaternion(q4.setFromAxisAngle(l.axis, l.turn * e))).setPosition(m[12] + l.move.x * e, m[13] + l.move.y * e + (l.turn > 1.3 ? 0 : Math.sin(k * Math.PI) * l.move.length() * 0.25), m[14] + l.move.z * e); if (l.it.slot) batch.setMatrixAt(l.it.slot, l.it.m); if (k === 1) loose.splice(i, 1); }
+     for (const it of hot) if (it.c.x < 0) { it.c.z = Math.exp((it.since - clock) / 40); if (it.slot) batch.setColorAt(it.slot, it.c); }
+-    live.forEach((u, i) => { const d = (u.x - cam.x) ** 2 + (u.y - cam.y) ** 2 + (u.z - cam.z) ** 2, on = u.y > -500 && !u.dead && d < 1.7e6; batch.setVisibleAt(i, on); if (!on) return; batch.setGeometryIdAt(i, ids.get(u.name + (d < (70 * reach) ** 2 ? '_hi' : d < (300 * reach) ** 2 ? '_lo' : '_far'))); batch.setMatrixAt(i, m4.makeRotationFromEuler(lean.set(u.rx, u.ry, 0)).setPosition(u.x, u.y, u.z)); WAYS.to(i, u, u.x, u.y, u.z); batch.setColorAt(i, u.c); });
+-    for (let j = 0; j < UNIT; j++) { const u = units[j], i = MOVE + j; if (!u) { batch.setVisibleAt(i, false); continue; } const e = u.m.elements, s = Math.hypot(e[0], e[1], e[2]), [w, h, l] = SIZE[u.name], big = Math.max(w, h, l) * s, d = Math.hypot(e[12] - cam.x, e[13] - cam.y, e[14] - cam.z) - big * 0.4; batch.setVisibleAt(i, e[13] > -500 && d < big * 700); batch.setGeometryIdAt(i, ids.get(u.name + (d < (45 + 2.5 * big) * reach ? '_hi' : d < (200 + 12 * big) * reach ? '_lo' : '_far'))); batch.setMatrixAt(i, u.m); WAYS.to(i, u, e[12], e[13], e[14]); batch.setColorAt(i, u.c); }
++    live.forEach((u, i) => { const d = (u.x - cam.x) ** 2 + (u.y - cam.y) ** 2 + (u.z - cam.z) ** 2, on = u.y > -500 && !u.dead && d < 1.7e6; batch.setVisibleAt(i, on); if (!on) return; batch.setGeometryIdAt(i, ids.get(u.name + (d < (70 * reach) ** 2 ? '_hi' : d < (300 * reach) ** 2 ? '_lo' : '_far'))); batch.setMatrixAt(i, m4.makeRotationFromEuler(lean.set(u.rx, u.ry, 0)).setPosition(u.x, u.y, u.z)); batch.setColorAt(i, u.c); });
++    for (let j = 0; j < UNIT; j++) { const u = units[j], i = MOVE + j; if (!u) { batch.setVisibleAt(i, false); continue; } const e = u.m.elements, s = Math.hypot(e[0], e[1], e[2]), [w, h, l] = SIZE[u.name], big = Math.max(w, h, l) * s, d = Math.hypot(e[12] - cam.x, e[13] - cam.y, e[14] - cam.z) - big * 0.4; batch.setVisibleAt(i, e[13] > -500 && d < big * 700); batch.setGeometryIdAt(i, ids.get(u.name + (d < (45 + 2.5 * big) * reach ? '_hi' : d < (200 + 12 * big) * reach ? '_lo' : '_far'))); batch.setMatrixAt(i, u.m); batch.setColorAt(i, u.c); }
+     if (was.distanceToSquared(cam) < 400) return; was.copy(cam);
+     for (const m of cells) { const b = m.geometry.boundingSphere, d = b.center.distanceTo(cam) - b.radius, u = m.userData, from = d < 600 * reach ? u.far : 0, to = d < 600 * reach ? u.all : d < 1500 * reach ? u.far + u.small : u.far; m.geometry.setDrawRange(from, to - from); } const own = OWN.value.image.data, list = []; for (const id of hidden) own[id * 4 + 3] = near.byId[id]; hidden = [];
+     for (const it of near) { it.slot = 0; if (it.gone) { if (it.id >= 0) { own[it.id * 4 + 3] = 0; hidden.push(it.id); } continue; } const d = Math.hypot(it.x - cam.x, it.y - cam.y, it.z - cam.z) - it.big / 2, full = d < it.big * 9 * reach + 12; if (it.broken) { if (d < 9000) list.push([-1, it, full]); } else if (full || (it.id < 0 ? d < Math.min(1100, it.big * 170) : it.small && d < it.big * 40 * reach)) list.push([d / it.big, it, full]); }
+@@ -182,3 +181,5 @@
+     for (let i = 0; i < FROM + (tick.n || 0); i++) if (batch.getVisibleAt(i)) { const u = i >= MOVE && i < FROM && units[i - MOVE]; if (u) { seen.push(i, batch.getGeometryIdAt(i)); batch.setGeometryIdAt(i, ids.get(u.name + '_lo')); } else { seen.push(i, -1); batch.setVisibleAt(i, false); } }
+     draw(); for (let k = 0; k < seen.length; k += 2) if (seen[k + 1] < 0) batch.setVisibleAt(seen[k], true); else batch.setGeometryIdAt(seen[k], seen[k + 1]); cells.forEach((m, i) => m.geometry.setDrawRange(...was[i])); }
+   return { root, place, panel, mover, unit, take, prop, clear, tick, cast, near, live, units: () => units, at: (x, z) => plots.get(plot(x, z)), wound, shove, drop, weld() { weld(); near.byId = []; const own = OWN.value.image.data; for (const it of near) if (it.id >= 0) near.byId[it.id] = own[it.id * 4 + 3]; } }; }
++
++window.__stock = { SHAPES, SIZE, LAYER };
+--- crowd.js	2026-12-31 23:31:41.472587058 +0000
++++ crowd.js	2026-12-31 22:55:27.707359581 +0000
+@@ -3,10 +3,10 @@
+ // two rows that lie next to each other blend by themselves. Who stands where is said by town.js and carrier.js; here is what a person can do: stand, follow orders, walk a round, look up, duck, run, throw himself flat.
+ import * as THREE from 'three';
+ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+-import { air, strays, ways, WENT } from './gfx.js';
++import { air } from './gfx.js';
+ import { loadPictures } from './stock.js';
+ 
+-const BONES = 34, POOL = 380, RANGE = 430, WAYS = ways(380), PICTURES = { value: new THREE.DataArrayTexture(new Uint8Array([120, 112, 104, 128]), 1, 1, 1) }, MOVES = { value: null }, SHAPES = [], CLIPS = new Map(); PICTURES.value.needsUpdate = true;
++const BONES = 34, POOL = 380, RANGE = 430, PICTURES = { value: new THREE.DataArrayTexture(new Uint8Array([120, 112, 104, 128]), 1, 1, 1) }, MOVES = { value: null }, SHAPES = [], CLIPS = new Map(); PICTURES.value.needsUpdate = true;
+ export const WHO = {}; let folk = null;   // figure by name; and what is known of each: { name, female, mean }
+ 
+ /** Fetches figures and movements; the pictures follow. */
+@@ -21,7 +21,7 @@
+   for (const c of L.clips) { CLIPS.set((c.female ? 'f' : 'm') + c.name, c); const J = L.joints[+c.female]; for (let r = c.row; r < c.row + c.len; r++) for (let b = 0; b < BONES; b++) { const o = (b * L.rows + r) * 4, up = L.parent[b]; M.makeRotationFromQuaternion(Q.set(q[o], q[o + 1], q[o + 2], q[o + 3]).normalize());
+     if (up < 0) { A[b].copy(M); P[b].set(p[r * 4], p[r * 4 + 1], p[r * 4 + 2]).divideScalar(8192); } else { A[b].multiplyMatrices(A[up], M); P[b].set(J[b * 3] - J[up * 3], J[b * 3 + 1] - J[up * 3 + 1], J[b * 3 + 2] - J[up * 3 + 2]).applyMatrix4(A[up]).add(P[up]); }
+     const e = A[b].elements, at = (r * BONES * 3 + b * 3) * 4; T.set(J[b * 3], J[b * 3 + 1], J[b * 3 + 2]).applyMatrix4(A[b]).negate().add(P[b]); for (let k = 0; k < 3; k++) { D[at + k * 4] = half(e[k]); D[at + k * 4 + 1] = half(e[k + 4]); D[at + k * 4 + 2] = half(e[k + 8]); D[at + k * 4 + 3] = half(T.getComponent(k)); } } }
+-  const t = MOVES.value = new THREE.DataTexture(D, BONES * 3, L.rows, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; MOVES.rows = L.rows;
++  window.__folk = { folk, CLIPS: [...CLIPS], D, rows: L.rows, G: SHAPES.map(w => w.map(g => ({ p: g.attributes.position.array, n: g.attributes.normal.array, u: g.attributes.aU.array, b: g.attributes.aB.array, w: g.attributes.aW.array, i: g.index.array }))) }; const t = MOVES.value = new THREE.DataTexture(D, BONES * 3, L.rows, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; MOVES.rows = L.rows;
+   return { pictures: loadPictures(renderer, base, folk.length).then(t => { PICTURES.value.dispose(); PICTURES.value = t; }).catch(e => console.warn('people pictures:', e)) }; }
+ 
+ // Read off the picture of movements. The instance says: the row it is in, the row it is going over to, which figure and how far over, the colour of its clothes.
+@@ -36,7 +36,7 @@
+  diffuseColor.rgb = t_.rgb;
+  if (vViewPosition.z < 30.0) { float e_ = 1.0 / 1024.0, k_ = (0.004 + 0.008 * cloth_) * (1.0 - vViewPosition.z / 30.0); float h_ = dot(t_.rgb, w_); vec2 g_ = vec2(dot(textureGrad(uFolk, vec3(vU + vec2(e_, 0.0), vOwn.x), gx_, gy_).rgb, w_) - dot(textureGrad(uFolk, vec3(vU - vec2(e_, 0.0), vOwn.x), gx_, gy_).rgb, w_), dot(textureGrad(uFolk, vec3(vU + vec2(0.0, e_), vOwn.x), gx_, gy_).rgb, w_) - dot(textureGrad(uFolk, vec3(vU - vec2(0.0, e_), vOwn.x), gx_, gy_).rgb, w_)) / e_; dent_ = vec2(dot(g_, gx_), dot(g_, gy_)) * k_ * 0.5; }   // seams and folds, read out of the picture's own light and dark`)
+     .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal *= faceDirection;').replace('#include <normal_fragment_maps>', `if (dent_ != vec2(0.0)) { vec3 px_ = dFdx(-vViewPosition), py_ = dFdy(-vViewPosition), a_ = cross(py_, normal), b_ = cross(normal, px_); float d_ = dot(px_, a_); normal = normalize(abs(d_) * normal - sign(d_) * (dent_.x * a_ + dent_.y * b_)); }`);
+-  sh.uniforms.uMean = { value: folk.map(w => w.mean) }; sh.uniforms.uWays = { value: WAYS.map }; sh.vertexShader = 'uniform highp sampler2D uWays;\n' + sh.vertexShader; strays(sh, WENT('texelFetch(uWays, ivec2(int(getIndirectIndex(gl_DrawID)), 0), 0).xyz')); }, 'crowd');
++  sh.uniforms.uMean = { value: folk.map(w => w.mean) }; }, 'crowd');
+ const shadow = () => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); m.onBeforeCompile = sh => { sh.uniforms.uMoves = MOVES; sh.vertexShader = sh.vertexShader.replace('#include <batching_pars_vertex>', '#include <batching_pars_vertex>\n' + POSE()).replace('#include <begin_vertex>', '#include <begin_vertex>\n pose();' + PLACE + ' transformed += normalize(normal * turn_) * 0.05;'); }; m.customProgramCacheKey = () => 'crowd shade'; return m; };   // a little fatter than the figure: legs are thinner than two points of the shadow map and would cast nothing
+ // The dark under someone's feet, which the shadow map is too coarse to give.
+ const foot = () => { const m = new THREE.MeshBasicMaterial({ color: 0, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }); m.onBeforeCompile = sh => { sh.vertexShader = 'varying vec2 vFoot;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFoot = uv * 2.0 - 1.0;'); sh.fragmentShader = 'varying vec2 vFoot;\n' + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.a = 0.62 * pow(max(1.0 - length(vFoot), 0.0), 1.8);'); }; return m; };
+@@ -80,7 +80,7 @@
+       if (!near) { p.near = false; continue; } if (n >= POOL) { over++; p.near = false; continue; } const fresh = !p.near; if (fresh) { p.near = true; p.clip = null; if (p.mood && !p.down) p.mood = null; }
+       fear(p, crafts); act(p, dt); if (!p.clip) play(p, 'idle'); if (fresh) p.ry = p.look; else p.ry += turnTo(p.ry, p.look) * Math.min(1, dt * 7);
+       let k = p.was ? (now - p.t0) / p.fade : 1; if (k >= 1 || k < 0) { p.was = null; k = 1; } const b = row(p), a = p.was ? p.wasT : b;
+-      batch.setMatrixAt(n, m4.makeRotationY(p.ry).scale(col3.set(p.s, p.s, p.s)).setPosition(p.x, p.y, p.z)); WAYS.to(n, p, p.x, p.y, p.z); batch.setGeometryIdAt(n, ids[p.i * 3 + (d < (21 * reach) ** 2 ? 0 : d < (62 * reach) ** 2 ? 1 : 2)]); batch.setColorAt(n, v4.set(a, b, p.i + (p.was ? k * k * (3 - 2 * k) * 0.98 : 0), p.c)); if (n >= shown) batch.setVisibleAt(n, true); n++;
++      batch.setMatrixAt(n, m4.makeRotationY(p.ry).scale(col3.set(p.s, p.s, p.s)).setPosition(p.x, p.y, p.z)); batch.setGeometryIdAt(n, ids[p.i * 3 + (d < (21 * reach) ** 2 ? 0 : d < (62 * reach) ** 2 ? 1 : 2)]); batch.setColorAt(n, v4.set(a, b, p.i + (p.was ? k * k * (3 - 2 * k) * 0.98 : 0), p.c)); if (n >= shown) batch.setVisibleAt(n, true); n++;
+       if (d < (62 * reach) ** 2) feet.setMatrixAt(f++, m4.makeScale(p.s * 1.3, 1, p.s * 1.3).setPosition(p.x, p.y + 0.03, p.z)); }
+     for (let i = n; i < shown; i++) batch.setVisibleAt(i, false); shown = n; all.turn = (all.turn | 0) + 1; feet.count = f; feet.instanceMatrix.needsUpdate = true;
+     if (over) tight *= 0.97 * POOL / (POOL + over); else if (n < POOL * 0.85 && tight < 1) tight = Math.min(1, tight * 1.01); }   // more in reach than can be drawn: the reach is drawn in, so that it is the farthest who are left out and not whoever comes last in the list

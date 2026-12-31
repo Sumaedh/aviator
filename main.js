@@ -216,17 +216,26 @@ function shoot(on) { photo = on ? { yaw: 2.4, pitch: 0.18, far: 1.9 } : null; $(
 addEventListener('pointermove', e => { if (photo && e.buttons) { photo.yaw -= e.movementX * 0.006; photo.pitch = clamp(photo.pitch + e.movementY * 0.005, -1.2, 1.3); } });
 addEventListener('wheel', e => { if (photo) photo.far = clamp(photo.far * (e.deltaY > 0 ? 1.1 : 0.9), 0.7, 8); }, { passive: true });
 addEventListener('keydown', e => { if (!photo) return; if (e.code === 'Escape') shoot(false); if (e.code === 'KeyS') { advance(0); const a = el('a'); a.href = view.toDataURL('image/png'); a.download = `aviator-${Date.now()}.png`; a.click(); } });
-// The opening: the first time the game is opened, the duel behind the menu plays between black bars with nothing else on screen while the story is set, line by line. It cannot be skipped
-// that once; watched again from Settings it ends on Esc or Space.
+// The opening: the first time the game is opened, a film (tools/film/) sets the story, line by line, with nothing else on screen. It is asked for only when the game has loaded and streams from
+// there; if it does not come or stops, the duel behind the menu carries on under the same lines. It cannot be skipped that once; watched again from Settings it ends on Esc or Space.
 const INTRO = [['', 'The north coast. Forty miles of rock, cold water and weather, and one airfield holding all of it.'], ['', 'For three winters the raiders have come down the strait at first light. For three winters the pilots of Kestrel Field have gone up to meet them.'],
   ['', 'The best of those pilots are taught here, by the ones who came back. Most who start the course don’t finish it.'], ['', 'At the end of it ten names go on a board in the briefing room. Those ten fly the one sortie that can end this.'], ['Aviator: Air Combat', 'Operation Northlight. Your name is not on the board yet.']];
+const SAID = [0.8, 10, 20.3, 28, 37.7];   // when each line begins in the film, in seconds: tools/film/sound.py has the same
 let intro = null;
-function prologue(again) { intro = { i: -1, t: 2.2, again, wait: !again && !TEST }; document.body.classList.add('intro', 'walk'); $('capGo').textContent = ''; audio.tune('north');
-  if (intro.wait) { $('capWho').textContent = ''; $('capText').textContent = onScreen() ? 'Tap to begin.' : 'Press any key, or click, to begin.'; $('cap').hidden = false; } }   // a browser plays no sound before the first click: without it the opening was silent
-function introGo() { audio.wake(); if (intro?.wait) { intro.wait = false; $('cap').hidden = true; } }
-function introStep(dt) { const I = intro; if (I.wait) return; if ((I.t += dt) < 5.2 || (audio.talking() && I.t < 14)) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
+function prologue(again) { const v = el('video'); intro = { i: -1, t: 2.2, again, wait: !again && !TEST, film: v, hung: 0 }; document.body.classList.add('intro'); $('capGo').textContent = '';
+  v.id = 'film'; v.playsInline = true; v.preload = 'auto'; v.src = 'assets/film/opening.mp4' + new URL(import.meta.url).search; v.onerror = noFilm; document.body.append(v);
+  if (intro.wait) { document.body.classList.add('walk'); $('capWho').textContent = ''; $('capText').textContent = onScreen() ? 'Tap to begin.' : 'Press any key, or click, to begin.'; $('cap').hidden = false; } else roll(); }   // a browser plays no sound before the first click: without it the opening was silent
+function introGo() { audio.wake(); if (intro?.wait) { intro.wait = false; $('cap').hidden = true; roll(); } }
+function roll() { const v = intro.film; if (!v) return; let heard = false;   // started inside the click, or Safari refuses it; then held at the first, black picture until the voice is there too
+  v.play().then(() => { if (!heard) v.pause(); }, () => {}); Promise.race([audio.bring('hale'), new Promise(ok => setTimeout(ok, 5000))]).catch(() => {}).then(() => { heard = true; v.play().catch(noFilm); }); }
+function noFilm() { const v = intro?.film; if (!v) return; intro.film = null; v.remove(); document.body.classList.add('walk'); audio.tune('north'); }
+function introStep(dt) { const I = intro, v = I.film; if (I.wait) return;
+  if (v) { v.volume = save.volume / 12; v.muted = !!save.mute; const t = v.currentTime; v.classList.toggle('on', t > 0); I.hung = t === I.at ? I.hung + dt : 0; I.at = t; if (v.ended) return introEnd(); if (I.hung > 8) return noFilm();
+    if (t >= SAID[I.i + 1]) I.end = t + subtitle(...INTRO[++I.i]) + 0.4; else if (t > I.end) $('cap').hidden = true; return; }
+  if ((I.t += dt) < 5.2 || (audio.talking() && I.t < 14)) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
   subtitle(...INTRO[I.i]); }
-function introEnd() { intro = null; audio.hush(); audio.tune(null, 4); document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (!save.opened) { save.opened = true; keep(); } }
+function introEnd() { const v = intro.film; intro = null; audio.hush(); audio.tune(null, 4); document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (v) { v.pause(); v.classList.remove('on'); setTimeout(() => v.remove(), 900); } if (!save.opened) { save.opened = true; keep(); } }
+addEventListener('visibilitychange', () => { const v = intro?.film; if (!v || intro.wait) return; audio.hold(document.hidden); if (document.hidden) v.pause(); else v.play().catch(noFilm); });
 function toMenu() { if (act) homeOff(); if (cine?.walk) walkEnd(true); capOff(); cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
 
 // ---------------------------------------------------------------- online: everyone flies their own aircraft and decides what their own weapons hit
@@ -770,6 +779,7 @@ function heat() {
   return h;
 }
 function advance(dt) {
+  if (intro?.film?.currentTime > 0) { clock += dt; tapped.clear(); pressed.clear(); return introStep(dt); }   // the film covers the world: nothing is worked out or drawn behind it
   clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= slow; } // the kill camera runs the world at a third speed
   if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (act && !paused) homeStep(dt); if (intro) introStep(dt); if (capT > 0 && !paused && (capT -= dt) <= 0) capOff(); if (mode === 'fly' && !paused && !cine) switches(); if (mode === 'fly' && mission.run?.offer) paused ? choosing(dt) : slowmo > 0 || offer();
   const running = (mode === 'fly' && !paused && !cine) || mode === 'menu' || mode === 'result';

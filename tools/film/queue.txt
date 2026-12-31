@@ -1,0 +1,9 @@
+f4 s4.py high=3.5
+f2 s2.py lens=60 walk=1 focus=40 "a=((110,-190,1.3),(199,-112,6))" "d=(0,1,0)"
+f1 s1b.py sun=62 high=4 sune=16 sky=.55 "a=((4100,-4400,12),(1500,-800,360))" "d=((-46,64,1.6),(-16,0,2))" "glow=(2.4,1.2,.6)"
+f3 s3.py D=1000 k=.00009
+f5 s5.py
+f6 s6.py what=rack spp=12
+f7 s6.py what=board spp=12
+f9 s6.py what=last spp=12
+f8 s7.py

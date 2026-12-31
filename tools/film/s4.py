@@ -1,0 +1,54 @@
+# A jet leaves the runway with everything it has, the sun behind it, snow boiling up in its wake.  python3 s4.py tag=k1
+from base import *; from air import *; from s2 import apron, peaks, snowskin, low, opt, shot
+def shells(name, len_, r0, r1, col, strength, n=6, edge=2.2, start=0, power=1.6):   # light that stands in the air behind a nozzle: shells one inside another, bright where looked through
+    out = []
+    for k in range(n):
+        q = (k + 1) / n; m = N(f'{name}{k}'); lw = m.n('LayerWeight'); lw.inputs[0].default_value = .5; face = m.math('POWER', m.math('SUBTRACT', 1, lw.outputs['Facing']), edge); uv = m.n('UVMap', uv_map='uv'); sx = m.n('SeparateXYZ'); m.t.links.new(uv.outputs[0], sx.inputs[0]); a = sx.outputs[0]; fade = m.math('MULTIPLY', m.math('POWER', m.math('SUBTRACT', 1, a), power), m.ramp(a, -.01, .02)); beads = m.math('ADD', .62, m.math('MULTIPLY', m.math('COSINE', m.math('MULTIPLY', a, 6.283 * 6)), m.math('MULTIPLY', .5, m.math('SUBTRACT', 1, a))))
+        fl = m.n('TexNoise', noise_dimensions='1D'); d = fl.inputs['W'].driver_add('default_value').driver; d.expression = f'frame*1.7+{k}'; fl.inputs['Scale'].default_value = 1; em = m.n('Emission'); em.inputs[0].default_value = (*(np.array(col[0]) * (1 - q) + np.array(col[1]) * q), 1); m.set(em, 1, m.math('MULTIPLY', m.math('MULTIPLY', m.math('MULTIPLY', face, fade), beads), m.math('MULTIPLY', strength / n * (1.5 - q), m.math('ADD', .6, m.math('MULTIPLY', fl.outputs[0], .8)))))
+        tr = m.n('BsdfTransparent'); ad = m.n('AddShader'); m.t.links.new(em.outputs[0], ad.inputs[0]); m.t.links.new(tr.outputs[0], ad.inputs[1]); m.t.links.new(ad.outputs[0], next(z for z in m.t.nodes if z.type == 'OUTPUT_MATERIAL').inputs[0]); m.m.cycles.emission_sampling = 'NONE'
+        U, Vv = 40, 28; P, uvs = [], []
+        for i in range(U + 1):
+            t = i / U; r = q * (r0 + (r1 - r0) * t ** .8) * (1 + .10 * math.sin(t * 6.283 * 3) * (1 - t))
+            for j in range(Vv): b = j / Vv * 6.2832; P.append((math.cos(b) * r, start - t * len_ * (.6 + .4 * (1 - q) ** .5), math.sin(b) * r)); uvs.append(t)
+        F = [(i * Vv + j, i * Vv + (j + 1) % Vv, (i + 1) * Vv + (j + 1) % Vv, (i + 1) * Vv + j) for i in range(U) for j in range(Vv)]; me = bpy.data.meshes.new(name); me.from_pydata(P, [], F); l = me.uv_layers.new(name='uv')
+        for lo in me.loops: l.data[lo.index].uv = (uvs[lo.vertex_index], 0)
+        for p in me.polygons: p.use_smooth = True
+        me.materials.append(m.m); o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o); o.visible_shadow = False; o.visible_diffuse = False; out.append(o)
+    return out
+def puffs(n_, when, camo, N_, col=(.9, .92, .95), dens=.55, sun=(0, 5), shine=(1, .62, .34), much=5):   # n_ soft pictures of snow that always face the camera; when(i) gives (birth in seconds, life, place(t) , size(t), strength)
+    m = N('puff'); c = m.n('TexCoord'); oi = m.n('ObjectInfo'); mp = m.n('VectorMath', operation='MULTIPLY_ADD'); m.t.links.new(c.outputs['Object'], mp.inputs[0]); mp.inputs[1].default_value = (1.25, 1.25, 1.25); v = m.n('CombineXYZ'); m.t.links.new(m.math('MULTIPLY', oi.outputs['Random'], 90), v.inputs[0]); m.t.links.new(m.math('MULTIPLY', oi.outputs['Random'], 37), v.inputs[1]); m.t.links.new(v.outputs[0], mp.inputs[2])
+    no = m.n('TexNoise'); m.t.links.new(mp.outputs[0], no.inputs['Vector']); no.inputs['Scale'].default_value = 1; no.inputs['Detail'].default_value = 7; no.inputs['Roughness'].default_value = .6; ln = m.n('VectorMath', operation='LENGTH'); m.t.links.new(c.outputs['Object'], ln.inputs[0]); rad = m.math('SUBTRACT', 1, m.ramp(ln.outputs['Value'], .15, 1.0)); a = m.math('MULTIPLY', m.ramp(m.math('ADD', no.outputs[0], m.math('MULTIPLY', m.math('SUBTRACT', rad, .5), .55)), .42, .78), rad); s = m.n('SeparateColor'); m.t.links.new(oi.outputs['Color'], s.inputs[0]); a = m.math('MULTIPLY', m.math('MULTIPLY', a, dens), s.outputs[0], clamp=True)
+    nb = m.bump(no.outputs[0], .6, 1); tl = m.n('BsdfTranslucent'); tl.inputs[0].default_value = (*col, 1); df = m.n('BsdfDiffuse'); df.inputs[0].default_value = (*col, 1); [m.t.links.new(nb, q.inputs['Normal']) for q in (tl, df)]; sh = m.n('MixShader'); sh.inputs[0].default_value = .45; m.t.links.new(tl.outputs[0], sh.inputs[1]); m.t.links.new(df.outputs[0], sh.inputs[2]); ge = m.n('NewGeometry'); dt = m.n('VectorMath', operation='DOT_PRODUCT'); m.t.links.new(ge.outputs['Incoming'], dt.inputs[0]); b_, e_ = map(math.radians, sun); dt.inputs[1].default_value = (-math.sin(b_) * math.cos(e_), -math.cos(b_) * math.cos(e_), -math.sin(e_)); ph = m.math('ADD', m.math('MULTIPLY', m.math('POWER', m.math('MAXIMUM', dt.outputs['Value'], 0), 40), 1.0), m.math('MULTIPLY', m.math('POWER', m.math('MAXIMUM', dt.outputs['Value'], 0), 5), .28))   # snow in the air shines when the sun is behind it
+    em = m.n('Emission'); em.inputs[0].default_value = (*shine, 1); m.set(em, 1, m.math('MULTIPLY', m.math('MULTIPLY', ph, much), m.math('ADD', .35, no.outputs[0]))); ad = m.n('AddShader'); m.t.links.new(sh.outputs[0], ad.inputs[0]); m.t.links.new(em.outputs[0], ad.inputs[1]); sh = ad; m.m.cycles.emission_sampling = 'NONE'
+    tr = m.n('BsdfTransparent'); mx = m.n('MixShader'); m.t.links.new(a, mx.inputs[0]); m.t.links.new(tr.outputs[0], mx.inputs[1]); m.t.links.new(sh.outputs[0], mx.inputs[2]); m.t.links.new(mx.outputs[0], next(z for z in m.t.nodes if z.type == 'OUTPUT_MATERIAL').inputs[0])
+    me = bpy.data.meshes.new('puff'); me.from_pydata([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [], [(0, 1, 2, 3)]); me.materials.append(m.m); s_ = bpy.context.scene; made = []
+    for i in range(n_):
+        w = when(i); o = bpy.data.objects.new('puff', me); bpy.context.collection.objects.link(o); o.visible_shadow = False; o.visible_diffuse = o.visible_glossy = False; o.rotation_mode = 'QUATERNION'; made.append((o, w))
+    for f in range(0, N_ + 2):
+        s_.frame_set(f); t = (f - 1) / 24; cp = camo.matrix_world.translation.copy()
+        for o, (t0, life, place, size, st) in made:
+            k = (t - t0) / life; p = Vector(place(max(0, t - t0))); o.location = p; z = size(max(0, t - t0)) if 0 <= k <= 1 else 0; o.scale = (z, z, z); o.rotation_quaternion = (cp - p).to_track_quat('Z', 'Y'); q = st * min(1, max(0, k) / .06) * max(0, 1 - k) ** 1.1 if 0 <= k <= 1 else 0; o.color = (q, q, q, 1); [o.keyframe_insert(x, frame=f) for x in ('location', 'scale', 'rotation_quaternion', 'color')]
+if __name__ == '__main__':
+    A, w, s = opt(); SUN = float(A.get('sun', 2)); hi = float(A.get('high', 3.1)); n = 116; s.cycles.transparent_max_bounces = 400; sky('kloppenheim_06_puresky', SUN, .7, (SUN, hi, 9, (1, .52, .24), .6)); apron(); peaks(turn=float(A.get('turn', 40)), at=(0, 0), down=6); station(lambda n_, x, y: x > 230 and x < 640)
+    j = take('peregrine_down', snowskin if 0 else None); z = -low(j); v0, v1 = 62, 16   # flies south, toward the camera, and lifts off as it passes
+    y0 = float(A.get('y0', 285)); fly_ = lambda t: (0.0, y0 - v0 * t - v1 * t * t / 2, z + max(0, t - 2.1) ** 2 * 3.4, 0 + min(11, max(0, t - 1.2) * 8))
+    def jet(o, t, f): x, y, h, p = fly_(t); o.location = (x, y, h); o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = Quaternion((0, 0, 1), math.pi) @ Quaternion((1, 0, 0), math.radians(p)) @ Quaternion((0, 1, 0), math.radians(max(0, t - 3.1) * -6))
+    path(j, jet, n); co = np.empty(len(j.data.vertices) * 3, 'f4'); j.data.vertices.foreach_get('co', co); back = co.reshape(-1, 3)[:, 1].min(); print(A['tag'], 'tail', back); ny = float(A.get('ny', back + .35)); nz = float(A.get('nz', 0.06))
+    for o in shells('hot', 7.5, .42, .26, ((1, .86, .66), (1, .42, .12)), float(A.get('fire', 80)), 5, 1.4, 0) + shells('blue', 3.0, .44, .36, ((.35, .5, 1), (.25, .35, 1)), 16, 3, 1.0, 0): o.parent = j; o.location = (0, ny, nz)
+    l = bpy.data.lights.new('fire', 'POINT'); l.energy = 26000; l.color = (1, .55, .25); l.shadow_soft_size = .5; lo = bpy.data.objects.new('fire', l); bpy.context.collection.objects.link(lo); lo.parent = j; lo.location = (0, ny - 2.2, nz)
+    cp = eval(A.get('at', '(-11,40,1.15)')); c = cam(95)
+    wob = lambda t, a: math.sin(t * 7.1 + a) + .6 * math.sin(t * 13.7 + a * 2.3) + .4 * math.sin(t * 29 + a * 5)
+    def follow(o, t, f):
+        x, y, h, p = fly_(t); d = math.hypot(x - cp[0], y - cp[1]); g = .0016 + .02 * math.exp(-(max(0, d - 12) / 28) ** 2); look(o, (x * .7 + (.8 if y > cp[1] else 0), y - 1.5, 1.7 + (h - z) * .92 + 1.0 + d * .004), cp, wob(t, 4) * g * 25); o.rotation_quaternion = o.rotation_quaternion @ Quaternion((1, 0, 0), wob(t, 1) * g) @ Quaternion((0, 1, 0), wob(t, 2) * g)
+        o.data.lens = 95 - 59 * min(1, max(0, (230 - d) / 200)) ** 1.6 if y > cp[1] else 36 + 34 * min(1, (d - 11) / 160) ** 1.2; o.data.keyframe_insert('lens', frame=f)
+    path(c, follow, n); P = int(A.get('puffs', 330)); r = np.random.default_rng(3); R = r.random((P, 6))
+    def when(i):   # the jet's own wind tears the snow off the runway: low and fast behind it, then it rolls outward and up and hangs there
+        a = R[i]; t0 = -4.0 + i / P * 9.2; x, y, h, _ = fly_(t0); y += 10 + 8 * a[3]; side = (a[0] - .5) * 2; up = 1.5 + 6.5 * a[1] ** 1.6; lift = max(0, 1 - (h - z) / 9); vy = 30 * (.3 + a[3])
+        return t0, 4.5 + 2.5 * a[2], (lambda t, x=x, y=y, side=side, up=up, vy=vy: (x + side * (1.0 + 11 * (1 - math.exp(-t * .75))) + 1.6 * t, y + vy * (1 - math.exp(-t * 1.3)) / 1.3, .4 + up * (1 - math.exp(-t * .7)))), (lambda t, a=a: 1.0 + 7.5 * (1 - math.exp(-t * .7)) * (.55 + a[4] * .8)), (.3 + .7 * a[5]) * lift
+    bm = N('lamp'); em = bm.n('Emission'); em.inputs[0].default_value = (1, .74, .42, 1); em.inputs[1].default_value = 260; bm.t.links.new(em.outputs[0], next(q for q in bm.t.nodes if q.type == 'OUTPUT_MATERIAL').inputs[0]); post = N('post').out(Base_Color=(.05, .05, .05), Roughness=.6)   # the lamps along both edges
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=.07, segments=12, ring_count=8); u = bpy.context.object; u.data.materials.append(bm.m); u.location = (0, 0, -50); bpy.ops.mesh.primitive_cylinder_add(radius=.05, depth=.4); v = bpy.context.object; v.data.materials.append(post); v.location = (0, 0, -50)
+    for i in range(44):
+        for side in (-24, 24):
+            for o_, hh in ((u, .46), (v, .2)): q = bpy.data.objects.new('lamp', o_.data); bpy.context.collection.objects.link(q); q.location = (side, -300 + i * 30, hh)
+    puffs(P, when, c, n, dens=float(A.get('dens', .4)), sun=(SUN, hi), much=float(A.get('shine', 4))); drift(-60, 120, -120, 330, (3, 9), much=.35)
+    air(k=float(A.get('k', .0006)), H=float(A.get('H', 60)), sun=(SUN, hi), air=eval(A.get('air', '(.20,.23,.33)')), glow=eval(A.get('glow', '(3.4,1.6,.65)')), skip=[f'drift{i}' for i in range(5)] + ['puff', 'lamp'] + [f'hot{i}' for i in range(5)] + [f'blue{i}' for i in range(3)]); shot(A, s, n)
