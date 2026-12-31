@@ -27,7 +27,7 @@ function meets(G, n, lines, sheets, deck) { lo.copy(L[0]); hi.copy(L[0]); for (l
   return false; }
 
 // What a thing is, by its name in the stock.
-const SOFT = /^(cone|chocks|towbar|bottle|trestle|bin|basket|sandbags|hydrant)$/, THIN = /^(lamp|signal|signal_arm|stop|streetname|fence_post|lighttower|floodmast|mast_guyed|windsock|gate_arm|ladder|Industrial_Radiotower_1)$/, DRIVEN = /^(car_|army_|fueltruck|tug|cart|bombcart|powercart|forklift|genset|aa_)/,
+const SOFT = /^(cone|chocks|towbar|bottle|trestle|bin|basket|bench|sandbags|hydrant)$/, THIN = /^(lamp|signal|signal_arm|stop|streetname|fence_post|lighttower|floodmast|mast_guyed|windsock|gate_arm|ladder|Industrial_Radiotower_1)$/, DRIVEN = /^(car_|army_|fueltruck|tug|cart|bombcart|powercart|forklift|genset|aa_)/,
   FUEL = /^(fuel|Industrial_Tank_[1-5]$|drums)/, HOLLOW = /(angar|Tank|fuel|Silo|Watertower|Crane|QuonsetHut|shelter|sunshade|radar_|deflector)/, SHIP = /^(carrier|destroyer|ship)$/;
 const WHAT = [[/^(car_|army_|fuel(truck)|tug|forklift)/, 'a vehicle'], [/^(lamp|signal|stop|streetname|flood|light)/, 'a lamp post'], [/^(fence|gate)/, 'the fence'], [/mast|tower|windsock|crane/i, 'a mast'], [SHIP, 'a ship'], [/hangar|shelter|sunshade/i, 'a hangar'], [/tank|fuel/i, 'a fuel tank'], [/church/, 'the church']];
 
