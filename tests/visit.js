@@ -6,11 +6,12 @@ window.__lag = async (base, o = {}) => {
   document.querySelectorAll('iframe').forEach(f => f.remove());
   const N = Date.now(), html = await (await fetch(base + 'index.html?c=' + N, { cache: 'no-store' })).text();
   const shim = (o, N) => {
+    Object.defineProperty(window, 'indexedDB', { value: undefined });   // no account: whoever is signed in on this computer keeps his save
     const T0 = performance.now(), L = window.__L = { t: [], cap: [], big: [], ev: [], res: 0, tot: {}, by: {} }, now = () => performance.now() - T0;
     const store = new Map(Object.entries(o.store || {})); const ls = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => { store.set(k, String(v)); }, removeItem: k => store.delete(k), clear: () => store.clear(), key: i => [...store.keys()][i], get length() { return store.size; } };
     const lsp = new Proxy(ls, { get: (t, k) => k in t ? t[k] : store.get(k), set: (t, k, v) => { store.set(k, String(v)); return true; } }); Object.defineProperty(window, 'localStorage', { configurable: true, value: lsp }); L.store = store;
     // network cold
-    const cold = u => { try { const x = new URL(u, document.baseURI); if (/^https?:/.test(x.protocol) && /aviator/.test(x.href)) { x.searchParams.set('cold', N); return x.href; } } catch { } return u; };
+    const cold = u => { try { const x = new URL(u, document.baseURI); if (/^https?:/.test(x.protocol) && /\/aviator[@/]/.test(x.href)) { x.searchParams.set('cold', N); return x.href; } } catch { } return u; };
     if (o.cold !== false) { const f0 = window.fetch; window.fetch = (r, i) => f0(typeof r === 'string' ? cold(r) : r instanceof Request ? new Request(cold(r.url), r) : r, i); const d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'); Object.defineProperty(HTMLImageElement.prototype, 'src', { ...d, set(v) { if (!/^(data|blob):/.test(v)) this.crossOrigin = 'anonymous'; d.set.call(this, cold(v)); } }); }
     // graphics
     const P = WebGL2RenderingContext.prototype, acc = L.acc = {}; let gl = null, inF = false;
