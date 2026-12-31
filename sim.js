@@ -304,7 +304,7 @@ export class Aircraft {
     if (this.agl > 5 * s.scale + 3) { if (this.onGround) { this.onGround = false; this.cat = false; } this.wow = 0; this.airTime += dt; return; }
     ow.copy(this.omega).applyQuaternion(q); fwd.set(0, 0, -1).applyQuaternion(q);
     const psi = Math.atan2(fwd.x, -fwd.z); let Ntot = 0, touching = 0;
-    const hold = (this.input.throttle < 0.03 && speed < 2) || (this.cat && this.thr <= 0.9);                                 // parking brake, or the catapult's holdback
+    const hold = (this.input.throttle < 0.03 && speed < 2) || (this.cat && (this.thr <= 0.9 || this.held));                                 // parking brake, or the catapult's holdback (held: until the shooter has given the sign)
     if (this.gear > 0.9) for (const w of s.wheels) {
       r.set(w.x, w.y, w.z).applyQuaternion(q); const c = sf.h - (this.pos.y + r.y); if (c <= 0) continue;
       const px = v.x + ow.y * r.z - ow.z * r.y, py = v.y + ow.z * r.x - ow.x * r.z, pz = v.z + ow.x * r.y - ow.y * r.x;      // velocity of the tyre's contact patch
@@ -333,7 +333,8 @@ export class Aircraft {
     }
     if (Ntot > s.gearLimit * m * G) { this.crash('ground', 'too hard'); return; }
     this.wow = Math.min(1, Ntot / (m * G));
-    if (this.cat && this.thr > 0.9 && speed < s.vStall * 1.3 && sf.kind === 'deck') Fw.addScaledVector(tmp.set(Math.sin(psi), 0, -Math.cos(psi)), m * 30); // catapult stroke, along the deck
+    if (this.cat && this.held) { Fw.x = -m * v.x / dt; Fw.z = -m * v.z / dt; }                                              // the holdback bar takes all the engine has
+    if (this.cat && this.thr > 0.9 && !this.held && speed < s.vStall * 1.3 && sf.kind === 'deck') Fw.addScaledVector(tmp.set(Math.sin(psi), 0, -Math.cos(psi)), m * 30); // catapult stroke, along the deck
   }
   crash(kind, why) { this.hp = 0; this.alive = false; this.crashed = kind; this.crashWhy = why; this.vel.multiplyScalar(0.2); }
   damage(n) { if (!this.alive) return false; this.hp -= n; if (this.hp <= 0) { this.hp = 0; this.alive = false; return true; } return false; }

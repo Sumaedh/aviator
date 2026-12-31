@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { air } from './gfx.js';
 import { CARRIER as C, edge } from './terrain.js';
+import { facing, beat } from './crowd.js';
 
 const D = C.deck, X0 = -43, Z0 = -168, WIDE = 86, LONG = 336;
 const OUTLINE = [...C.star.map(([z, x]) => [x, z]), ...[...C.port].reverse().slice(1).map(([z, x]) => [x, z])];
@@ -45,11 +46,50 @@ export function buildCarrier({ box, cyl, M, MATS, fuse, rnd }) { const g = new T
   // the blast deflector behind your catapult, up while you wait on it
   const jbd = new THREE.Group(); for (const k of [-3.9, 0, 3.9]) { const q = box(3.7, 0.22, 4.4, grey, k, 0, 2.2), r = box(3.1, 0.08, 3.7, MATS.dark, k, 0.2, 2.3); jbd.add(q, r); for (const u of [-1.2, 1.2]) jbd.add(box(0.2, 0.3, 4, MATS.steel, k + u, -0.32, 2.1)); } const up = fuse(jbd); up.rotation.set(-0.92, C.cat[2], 0, 'YXZ'); up.position.set(C.cat[0] + 1.7, D, C.cat[1] + 22.5); up.visible = false;
   out.add(fuse(g), deck, hull, up); out.position.set(C.x, 0, C.z);
-  return Object.assign(out, { deflect(on) { up.visible = on; },
+  let team = null;
+  return Object.assign(out, { deflect(on) { up.visible = on; }, launch(me, t, flying) { team?.(me, t, flying); },
     /** The ship, her crew and their tractors, once the stock is there; two escorts keep her company. */
-    furnish(S) { hull.visible = false; const ship = (name, x, z) => S.unit(name).m.makeRotationY(Math.PI).setPosition(C.x + x, 0, C.z + z); ship('carrier', 0, 0); ship('destroyer', -820, -560); ship('destroyer', 940, 420);
+    furnish(S, F) { hull.visible = false; const ship = (name, x, z) => S.unit(name).m.makeRotationY(Math.PI).setPosition(C.x + x, 0, C.z + z); ship('carrier', 0, 0); ship('destroyer', -820, -560); ship('destroyer', 940, 420);
       const put = (n, x, z, turn, o) => S.place(n, C.x + x, D, C.z + z, turn, o);   // turn: which way it looks, 0 aft, half a circle forward
-      for (const [who, x, z, t] of [['yellow', 26.6, -66, -1.7], ['green', 23.4, -60.5, -1.2], ['green', 14.4, -57, 1.9], ['red', 27.8, -58, -1.6], ['white', 28.4, -71, -2], ['yellow', 24.6, -78, -2.6], ['blue', 29.5, -49, -2.2], ['purple', 31, -48.4, -1.9], ['green', 31, -62, -1.8], ['white', -15.8, 143, -2.6], ['white', -17, 141.6, -2.4], ['yellow', -18.6, 142.8, -2.2], ['green', 21, 119, -1.4], ['green', 22, 121, -1.5], ['yellow', 20.4, 72, -1.2], ['blue', 24, 22, 0.6], ['red', 25.2, 23, -2.2], ['purple', 24.4, 36, 1.9], ['blue', 26, 48, 2.6], ['pilot', 22, 86, 2.9], ['pilot', 22.8, 87.5, 2.7], ['sailor', 21.6, 100, -1.4], ['green', -28, 96, 1], ['yellow', 8.4, -48, 2.8], ['red', 24, 124, 0.4]]) put('man_' + who, x, z, t);
+      deckCrew(F); team = launchCrew(F);
       for (const [n, x, z, t] of [['tug', 25, 44, 0.3], ['tug', 23, 110, 2.9], ['tug', 29, -40.5, 1.2], ['tug', 26, 78.5, 0.1], ['cart', 26.2, 74, 0.1], ['bombcart', 24, 30.5, 0.2], ['bombcart', 22.4, 13, 0.6], ['powercart', 24, 6, 1.3], ['forklift', 26, 113, 0.4], ['towbar', 25.4, 38.6, 0.3], ['crates', 38.5, 109, 0], ['crates', 38.3, 112, 0.2], ['bottle', 25.5, 18.5, 0], ['bottle', 25.4, 47.6, 1]]) put(n, x, z, t); } }); }
 /** Where aircraft are parked on deck: [east, south, heading], clear of the landing strip and of your catapult. */
 export const SPOTS = [[32.5, 12, 4.71], [32.5, 27, 4.71], [32.5, 42, 4.71], [32.5, 119, 4.71], [32.5, 134, 4.71], [-26, 108, 1.57], [32.5, 148, 4.71]];
+
+// ---- the people aboard. Who does what is told by the colour he wears: yellow directs aircraft and launches them, green works catapults and wires, white checks, red arms, blue chocks and tows, purple fuels, brown looks after one aircraft.
+export const VEST = { yellow: 0xae8420, green: 0x24502f, white: 0xb9b8b2, red: 0x7c1f19, blue: 0x24406e, purple: 0x4a2b5c, brown: 0x4a3524 };
+const N = 0, S_ = Math.PI, E = -Math.PI / 2, W_ = Math.PI / 2;
+let hands = 0; const deckhand = (F, colour, x, z, way, o = {}, y = D) => F.add('crew' + (1 + hands++ % 4), C.x + x, y, C.z + z, way, { brave: true, c: VEST[colour], ...o });
+function deckCrew(F) { const at = (colour, x, z, way, what, y) => deckhand(F, colour, x, z, way, { do: what }, y), look = (x, z, a, b) => facing(x, z, a, b);
+  // round the aircraft parked along the starboard side
+  at('blue', 29.4, 13.6, E, 'fix'); at('brown', 24, 12.6, E, 'note'); at('purple', 29.2, 24.6, S_, 'work'); at('red', 28.6, 30.4, N, 'fix'); at('red', 26.9, 31.4, look(26.9, 31.4, 28.6, 30.4), 'listen'); at('blue', 29.8, 43.6, E, 'low'); at('green', 27, 39.6, S_, 'work'); at('brown', 23.6, 42, E, 'thumbs');
+  at('green', 29, 120.8, E, 'fix'); at('green', 27.6, 122.2, look(27.6, 122.2, 29, 120.8), 'talk'); at('blue', 24, 134, E, 'idle'); at('purple', 28.6, 136.6, N, 'work'); at('green', -20.6, 105.4, look(-20.6, 105.4, -23, 107), 'work'); at('brown', -17.4, 108, W_, 'wait');
+  // talking, waiting, writing things down
+  at('yellow', 22.6, 74, look(22.6, 74, 24, 75), 'talk'); at('blue', 24, 75, look(24, 75, 22.6, 74), 'listen'); at('white', 23.4, 76, look(23.4, 76, 23.2, 74.4), 'listen'); at('blue', 29.4, -46.6, look(29.4, -46.6, 31, -46), 'talk2'); at('purple', 31, -46, look(31, -46, 29.4, -46.6), 'wait'); at('red', 27, -35.6, E, 'note');
+  // the landing signal officers on their platform aft, watching whoever comes in
+  const LSO = 18.64; at('white', -20.6, 141.4, S_ + 0.25, 'phone', LSO); at('white', -22, 140.4, S_ + 0.1, 'wait', LSO); at('yellow', -23.6, 141.4, S_, 'hold', LSO); at('green', -25.4, 140.9, look(-25.4, 140.9, -26.8, 140.6), 'talk', LSO); at('white', -26.8, 140.6, look(-26.8, 140.6, -25.4, 140.9), 'listen', LSO);
+  // and those who are on their way somewhere
+  const go = (colour, ...stops) => deckhand(F, colour, stops[0][0], stops[0][1], stops[0][2], { do: beat(C.x, C.z, ...stops) });
+  go('yellow', [22, 58, E, 'idle', 4], [22.4, 4, E, 'note', 9], [22, -24, N, 'wait', 6]); go('green', [26, -26, W_, 'wait', 5], [22.6, 10, E, 'idle', 6], [22.8, 34, E, 'work', 8]); go('blue', [24.6, 56, W_, 'idle', 3], [24, 34, E, 'low', 7, 2.6], [24.2, 20, E, 'fix', 9]); go('red', [22.6, 88, E, 'wait', 5], [22.8, 30, E, 'work', 10]);
+  go('white', [21.6, 100, W_, 'idle', 6], [21.8, 128, E, 'note', 10]); go('purple', [24, -8, E, 'work', 9], [25.4, 6, S_, 'idle', 4]);
+  // sailors: at the foot of the island, on its galleries with the deck below them, and on the escorts
+  const jack = (x, y, z, way, what) => F.add('sailor', C.x + x, y, C.z + z, way, { brave: true, do: what }); for (const [x, y, z, way, what] of [[22.2, 27.63, 87, W_, 'wait'], [22.3, 27.63, 88.7, W_ + 0.5, 'idle'], [22.4, 30.09, 84.4, W_, 'photo'], [22.5, 30.09, 86, W_ - 0.6, 'talk'], [27.4, 27.67, 96, S_, 'wait'], [29, 27.67, 95.6, S_ + 0.7, 'talk2'], [27, 27.32, 82.6, N, 'idle'], [35.6, 30.09, 90, E, 'wait']]) jack(x, y, z, way, what);
+  for (const [a, b] of [[-820, -560], [940, 420]]) { for (const [x, z, way, what] of [[-3, 52, E, 'talk'], [-1.6, 52.4, look(-1.6, 52.4, -3, 52), 'listen'], [4.6, 60, E, 'wait'], [-6.4, 66, W_, 'photo'], [2, 68, S_, 'work']]) jack(a + x, 3.6 + (z - 43) * 0.044, b + z, way, what); F.add('sailor', C.x + a - 4, 8.1, C.z + b - 53, 0, { brave: true, do: beat(C.x + a, C.z + b, [-4, -53, W_, 'idle', 5], [4, -53, E, 'wait', 7]) }); }
+  for (const [x, z, way, what] of [[21.6, 96, W_, 'talk'], [20.3, 97, look(20.3, 97, 21.6, 96), 'listen']]) F.add('sailor', C.x + x, D, C.z + z, way, { brave: true, do: what });
+  F.add('pilot', C.x + 21.4, D, C.z + 84.4, 2.6, { brave: true, do: 'talk2' }); F.add('pilot', C.x + 22.2, D, C.z + 86, 0.6, { brave: true, do: 'wait' }); F.add('pilot', C.x + 22, D, C.z + 80, W_, { brave: true, do: beat(C.x, C.z, [22, 80, W_, 'idle', 3], [23.4, 46, E, 'wait', 12]) }); }
+
+/** The launch: who stands round the aircraft on the catapult and what each of them does, by the clock. The bar at the nose wheel is hooked up while the director holds the aircraft; when it is on, everyone gets clear, kneels and shows a thumb.
+    At full throttle the shooter (yellow, off the left wing) winds a hand, salutes, goes down on one knee, touches the deck and points to the bow: only then does the catapult fire (`held` in sim.js). */
+function launchCrew(F) { const [cx, cz, h] = C.cat, sin = Math.sin(h), cos = Math.cos(h), px = (r, f) => C.x + cx + r * cos + f * sin, pz = (r, f) => C.z + cz + r * sin - f * cos;   // r metres to the right of the aircraft's middle, f ahead
+  const post = [   // [colour, right, ahead, does while it is made ready, does when it is ready, what at full throttle]; for a wing of 5 m a side and a nose 7 m ahead: moved out for a bigger aircraft
+    ['yellow', -8.4, 9.5, 'wait', 'hold'], ['yellow', 4.5, 19, 'hold', 'thumbs'], ['green', -0.95, 5.2, 'hook', 'ready'], ['green', 1.7, -2.6, 'fix', 'ready'], ['white', -8.6, -3.4, 'wait', 'thumbs'], ['white', 8.8, -4.2, 'note', 'thumbs'], ['red', 8.6, 2.2, 'idle', 'thumbs'], ['green', 13.6, 7.4, 'listen', 'thumbs'], ['brown', 9.8, 5.4, 'salute', 'thumbs']];
+  const crew = post.map(([colour, r, f], i) => { const p = deckhand(F, colour, 0, 0, 0, { do: 'idle' }); p.home = [px(r, f), D, pz(r, f), facing(px(r, f), pz(r, f), px(0, f * 0.4), pz(0, f * 0.4))]; return p; }), CLEAR = [[2, -8.2, 6.4], [3, 10.4, -1]];
+  let me = null, t0 = 0, phase = '', at = 0, wide = 0, nose = 0; const place = i => { const [, r, f] = post[i], near = Math.abs(r) < 3, x = near ? r : r + Math.sign(r) * wide, y = near ? f + nose * (i === 2) : f + nose; return [px(x, y), pz(x, y)]; }, way = (x, z, f = 1) => facing(x, z, px(0, f), pz(0, f));
+  const clear = quick => { for (const [i, r, f] of CLEAR) { const x = px(r + Math.sign(r) * wide, f), z = pz(r + Math.sign(r) * wide, f); F.tell(crew[i], [['do', post[i][3], quick ? 0 : i === 3 ? 0.4 : 1.2], ['to', x, z, 2.6], ['turn', way(x, z)], ['do', 'ready', 1e9]]); } crew.forEach((p, i) => { if (i !== 2 && i !== 3) F.tell(p, [['do', post[i][3], 0.6 + 0.35 * i], ['do', post[i][4], 1e9]]); }); };
+  return (p, t, flying) => { const on = p && p.cat && p.onGround && p.alive;
+    if (on && p !== me) { me = p; t0 = t; phase = 'work'; const s = p.spec, [n, , , r] = s.contacts; wide = Math.max(0, r.x - 5); nose = Math.max(-2, -n.z - 7); p.held = true; for (let i = 0; i < crew.length; i++) { const c = crew[i], [x, z] = place(i); c.calm = true; c.x = x; c.z = z; c.look = c.ry = i === 2 ? -h - Math.PI / 2 : i === 3 ? -h + Math.PI / 2 : way(x, z); c.near = false; F.tell(c, [['do', post[i][3], 1e9]]); } }
+    if (!me) return; if (!on || p !== me) { if (phase && phase !== 'gone') { phase = 'gone'; at = t; me.held = false; crew.forEach((c, i) => { F.tell(c, [['do', i ? 'low' : 'launch', i ? 0.7 + 0.1 * i : 1], ['do', i % 3 ? 'wait' : 'wave', 4], ['do', i % 2 ? 'talk' : 'listen', 1e9]]); }); } if (p !== me) me = null; else if (t - at > 3) { for (const c of crew) c.calm = false; me = null; } return; }
+    if (!flying) { t0 = t; return; }
+    const full = p.thr > 0.9; if (phase === 'work' && (t - t0 > 4 || full)) { phase = 'ready'; at = t; clear(full); if (full) at = t + 1.2; }
+    if (phase === 'ready' && full && t > at - 1) { phase = 'spool'; at = Math.max(t, at); F.tell(crew[0], [['do', 'spool', at - t + 0.7], ['turn', way(crew[0].x, crew[0].z, 4)], ['do', 'salute', 0.75], ['turn', -h], ['do', 'launch', 2.5], ['do', 'low', 1e9]]); crew.forEach((c, i) => { if (i && i !== 2 && i !== 3) F.tell(c, [['do', 'thumbs', at - t + 0.5 + 0.1 * i], ['do', 'low', 1e9]]); }); }
+    if (phase === 'spool') { if (!full) { phase = 'ready'; at = t; clear(false); } else if (t > at + 0.7 + 0.75 + 1.2) p.held = false; } }; }

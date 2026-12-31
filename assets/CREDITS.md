@@ -107,6 +107,7 @@ Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is d
 ### The home and its people
 
 - Everyone in the story scenes, and how they move: Microsoft Rocketbox Avatar Library, https://github.com/microsoft/Microsoft-Rocketbox, MIT licence, copyright (c) Microsoft Corporation. Changed: resized textures, lighter copies for a distance, clothes and hair recoloured, movements converted (`tools/people.py`, `tools/people.mjs`)
+- Townspeople, ground crew, sailors and the carrier's deck crew (`assets/crowd/`), and how they move: the same library, same licence. Changed: 28 figures at three weights each, textures resized, jerseys, vests and coats recoloured, movements baked into one texture (`tools/crowd.py`, `tools/crowd.mjs`)
 - Furniture, fittings, stone, wood and plaster in the cottage at Skerry Point: Poly Haven, https://polyhaven.com, CC0. The room, its light, the outside of the cottage and the lighthouse were built for this game (`tools/home.py`, `tools/skerry.py`)
 - Photographs and the sea chart on the walls: rendered from the game itself (`tools/photos/`)
 - Voices in the scenes at home: spoken by Kokoro-82M, https://huggingface.co/hexgrad/Kokoro-82M, Apache 2.0 licence, from lines written for this game (`tools/voices.py`)
