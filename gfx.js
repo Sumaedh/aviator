@@ -257,7 +257,7 @@ void main() {
     // shortcut: done on the finished picture, so it also wobbles anything in front of the wake; give it the depth buffer if that ever shows
     vec2 pa = (vUv - uHeatA) * vec2(uAspect, 1.0), ba = (uHeatB - uHeatA) * vec2(uAspect, 1.0); float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
     float w = uHeat * (1.0 - smoothstep(0.0, uHeatR * (0.7 + h), length(pa - ba * h))) * (1.0 - 0.55 * h);
-    c += w * 0.0042 * vec2(sin(vUv.y * 210.0 + uT * 37.0) + sin(vUv.y * 83.0 - uT * 23.0), cos(vUv.x * 170.0 - uT * 29.0)); }
+    c += w * 0.0024 * vec2(sin(vUv.y * 210.0 + uT * 37.0) + sin(vUv.y * 83.0 - uT * 23.0), cos(vUv.x * 170.0 - uT * 29.0)); }
   if (uDrops > 0.0 && zAt(ivec2(vUv * uSize)) > 1.0) { vec2 c0 = c;   // rain on the canopy: beads that hold a small upside-down picture, and runs torn back by the wind
     for (int k = 0; k < 2; k++) { vec2 g = vUv * vec2(uAspect, 1.0) * (k == 0 ? 11.0 : 23.0); if (k == 0) g.y -= uT * 0.9; vec2 id = floor(g), f = fract(g) - 0.5; vec3 h = fract(sin(vec3(dot(id, vec2(12.99, 78.23)), dot(id, vec2(39.35, 11.13)), dot(id, vec2(73.16, 52.24)))) * 43758.5453);
       vec2 d = (f - (h.xy - 0.5) * 0.6) * vec2(1.0, k == 0 ? 0.45 : 1.0); float r = 0.07 + 0.13 * h.z, a = smoothstep(r, r * 0.55, length(d)) * step(0.62, h.x) * (k == 0 ? 1.0 : smoothstep(0.0, 0.2, fract(uT * 0.35 + h.y)) * smoothstep(1.0, 0.7, fract(uT * 0.35 + h.y))); c -= d * a * uDrops * (k == 0 ? 0.35 : 0.2); }
