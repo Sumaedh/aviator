@@ -92,7 +92,8 @@ export class Battle {
     this.events.push({ type: 'explosion', pos: ac.pos.clone(), size: 14 * Math.sqrt(ac.spec.scale || 1) });
   }
   // Online, each player's own machine decides what their weapons hit: a remote player's shots only draw sparks here, and hits on a remote player are sent to them.
-  hurt(ac, n, by, how) { if (ac.spared) n = Math.min(n, Math.max(0, ac.hp - ac.spec.hp * 0.25)); if (this.net) { if (by && by.remote) return; if (ac.remote) { if (by && by.player) this.net.hit(ac, n, how); return; } }
+  hurt(ac, n, by, how) { if (by && by.player && ac.alive) this.events.push({ type: 'mark' });   // the player's own rounds and missiles tell
+    if (ac.spared) n = Math.min(n, Math.max(0, ac.hp - ac.spec.hp * 0.25)); if (this.net) { if (by && by.remote) return; if (ac.remote) { if (by && by.player) this.net.hit(ac, n, how); return; } }
     const was = ac.alive; if (ac.damage(n) && was) this.killed(ac, by, how); else if (ac.player) this.events.push({ type: 'hit', pos: ac.pos }); }
 
   /** An engine of a bomber is hurt: the one within `reach` of at_. One that has had enough stops and burns. */
@@ -204,7 +205,7 @@ export class Battle {
           const turn = Math.min(acc, lim) * dt / Math.max(speed, 100);
           m.vel.addScaledVector(e, dt).setLength(speed * (1 - turn * 0.35)); dir.copy(m.vel).normalize();     // turning costs speed
           const rr = t.spec ? t.spec.radius * 0.5 : 2;
-          if (dist < W.fuse + rr || (dist < 60 && dist > m.lastDist)) { if (t.engines) { at_.copy(m.pos).sub(t.pos).applyQuaternion(qi.copy(t.quat).invert()); this.engine(t, W.dmg, 1e3); } if (t.spec) this.hurt(t, W.dmg * clamp(1.6 - dist / 25, 0.3, 1), m.owner.spec ? m.owner : null, 'missile'); this.explode(m, 12); continue; }
+          if (dist < W.fuse + rr || (dist < 60 && dist > m.lastDist)) { if (t.engines) { at_.copy(m.pos).sub(t.pos).applyQuaternion(qi.copy(t.quat).invert()); this.engine(t, W.dmg, 1e3); } m.struck = t; if (t.spec) this.hurt(t, W.dmg * clamp(1.6 - dist / 25, 0.3, 1), m.owner.spec ? m.owner : null, 'missile'); this.explode(m, 12); continue; }
           m.lastDist = dist;
         }
       } else if (t) m.target = null;
@@ -226,7 +227,7 @@ export class Battle {
     for (const ac of this.aircraft) if (ac.alive && ac.team !== m.team && ac.pos.distanceTo(m.pos) < W.splash * 0.6) this.hurt(ac, W.dmg * 0.5, m.owner, m.kind);
   }
   hurtGround(g, n, by) {
-    if (!g.alive) return; g.hp -= n;
+    if (!g.alive) return; g.hp -= n; if (by && by.player) this.events.push({ type: 'mark' });
     if (g.hp <= 0) { g.alive = false; this.kills[1 - g.team]++; if (by && by.spec) by.groundKills = (by.groundKills || 0) + 1; this.events.push({ type: 'groundkill', g, by }); this.events.push({ type: 'explosion', pos: g.pos.clone(), size: g.kind === 'fuel' ? 45 : g.kind === 'ship' ? 60 : 18, burn: true, ground: g.kind !== 'ship' });
       for (const o of this.ground) if (o.parent === g) o.alive = false; }
   }

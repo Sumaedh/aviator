@@ -22,6 +22,7 @@ import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
 import { STANDS } from './field.js';
 import { SPOTS } from './carrier.js';
 import { joinRoom } from './net.js';
+import { Score, GRADES } from './score.js';
 
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator', PHONE = matchMedia('(pointer: coarse)').matches;
 // A phone has the memory for half of it: every model's picture over 1024 points is halved as it comes in.
@@ -36,13 +37,13 @@ const ease = (dt, rate) => 1 - Math.exp(-rate * dt), clockText = t => `${Math.fl
 
 // What is kept between visits: medals, best times, coins, paint, settings. Stored in this browser only.
 const SAVE = 'aviator.save.v2', PRIZE = [0, 100, 200, 350], MEDAL = ['', 'Bronze', 'Silver', 'Gold'];
-const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false, owner: false, skins: {}, pilot: {}, stats: { sorties: 0, kills: 0, ground: 0, secs: 0 }, stick: { kind: 'auto', twist: 'auto', lever: 'auto', flip: false } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard'], scheme: 'standard', aircraft: 'peregrine', name: '', quality: 'auto', sens: 1, invert: false, volume: 6, model: 'assisted', controls: 'auto', buttons: 'auto', seen: false, owner: false, skins: {}, pilot: {}, tops: {}, grades: {}, stats: { sorties: 0, kills: 0, ground: 0, secs: 0 }, stick: { kind: 'auto', twist: 'auto', lever: 'auto', flip: false } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 let dirty = false;
 const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
 stage.onPace = (k, s, l) => { try { localStorage.setItem('aviator.pace', JSON.stringify([k, s, l])); } catch { } };   // what Auto has settled on for this computer, so the next visit starts there instead of stuttering its way down again
 if (!TEST) try { stage.quality = PHONE ? 0 : 1; stage.lite = PHONE; const [k, s, l] = JSON.parse(localStorage.getItem('aviator.pace')); if ([0, 1, 2].includes(k) && s >= 0.5 && s <= 1.2) { stage.quality = k; stage.scale = s; stage.lite = !!l; } } catch { }   // a first visit starts in the middle, on a phone at the bottom, and works its way up
-function applySettings() { if (params.has('quality')) { const q = +params.get('quality'); stage.quality = Math.max(0, q); stage.lite = q < 0; stage.lockQuality = true; } else if (save.quality === 'auto') { if (stage.lockQuality) stage.lite = false; stage.lockQuality = false; } else { stage.quality = { performance: 0, low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; stage.lite = save.quality === 'performance'; } audio.volume(save.volume / 12); audio.mute(!!save.mute); audio.voice(save.voice || 'all'); $('fps').hidden = !save.fps; $('hud').style.opacity = save.hudA ?? 1; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
+function applySettings() { if (params.has('quality')) { const q = +params.get('quality'); stage.quality = Math.max(0, q); stage.lite = q < 0; stage.lockQuality = true; } else if (save.quality === 'auto') { if (stage.lockQuality) stage.lite = false; stage.lockQuality = false; } else { stage.quality = { performance: 0, low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; stage.lite = save.quality === 'performance'; } audio.volume(save.volume / 12); audio.mute(!!save.mute); audio.voice(save.voice || 'all'); audio.music(save.music); $('fps').hidden = !save.fps; $('hud').style.opacity = save.hudA ?? 1; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
 
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
@@ -58,7 +59,8 @@ part(3, 'the ground', loadGround('assets/ground.webp', PHONE ? 512 : 1024));
 part(8, 'the aircraft', loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return loadBombers(); }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; }));
 part(2, 'the cockpit', loadPit(save.aircraft));
 let headYaw = 0, headPitch = 0;
-let slowmo = 0, killCam = null, radioT = 0;
+let slowmo = 0, slow = 0.3, killCam = null, radioT = 0, score = null;
+const rumble = (ms, s) => { const pad = getPad(); if (pad) pad.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: s, weakMagnitude: s })?.catch?.(() => {}); else if (touchOn) navigator.vibrate?.(ms); };   // felt in the hands, where there is something to feel it with
 const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; if (mode === 'fly' && !cine && capT <= 0) caption(who, text, 2.6); else hud.say(`${who}: ${text}`, color, 4); };
 stage.onThunder = () => audio.thunder();
 const aim = { yaw: 0, pitch: 0 }, aimDir = new THREE.Vector3(0, 0, -1), camDir = new THREE.Vector3(0, 0, -1), camUp = new THREE.Vector3(0, 1, 0);
@@ -120,7 +122,7 @@ function fly(o = {}) {
   const def = level(); gen++;
   mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
   if (def.guns) for (const a of battle.aircraft) a.stores.aam = 0;                                                  // a gun duel: nobody carries missiles
-  player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;   // 'pilot' (hands-on) keeps the protections and takes the stick straight to the fly-by-wire: see control()
+  score = new Score().size(mission); player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;   // 'pilot' (hands-on) keeps the protections and takes the stick straight to the fly-by-wire: see control()
   const hour = ui.tab === 'free' ? ui.time : def.time; stage.setTime(hour, land(), sky()); world.climate(land()); Object.assign(battle.air, AIRS[hour] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
@@ -360,14 +362,15 @@ function switches() { // key and button presses that toggle something: handled o
 
 // ---------------------------------------------------------------- per-frame: events, camera, effects
 function events() {
-  for (const e of battle.events) {
+  for (const e of battle.events) { const feat = mode === 'fly' && score && !net ? score.event(e, player, battle) : null;
     const d = e.pos ? e.pos.distanceTo(camera.position) : 0;
     if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground); audio.explosion(d); solid.blast(e.pos, e.size); world.crowd.blast(e.pos, e.size); const w = e.wreck; if (w && !e.water) fx.shatter(...shape(w.spec), w.pos, w.quat, w.fling || w.vel.multiplyScalar(2), !!w.inside); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
     else if (e.type === 'gun') { const far = e.ac.pos.distanceTo(camera.position); if (far < 2500) fx.guns(e.ac, e.n || 1, far, e.turret); if (e.ac === player) shake = Math.max(shake, 0.12); }
-    else if (e.type === 'spark') { fx.spark(e.pos, e.on); if (e.on && e.on !== player && mode === 'fly' && d < 1500) audio.hit(); }
+    else if (e.type === 'spark') { fx.spark(e.pos, e.on); }
+    else if (e.type === 'mark') { if (mode === 'fly') { audio.mark(); hud.hit(); } }
     else if (e.type === 'puff') fx.puff(e.pos, e.water);
     else if (e.type === 'engine') { fx.engine(e.ac, e.i); audio.explosion(e.ac.pos.distanceTo(camera.position) * 2); }
-    else if (e.type === 'hit') { lens.uFlash.value = 0.5; shake = Math.max(shake, 0.7); audio.hit(); }
+    else if (e.type === 'hit') { lens.uFlash.value = 0.5; shake = Math.max(shake, 0.7); audio.hit(); rumble(90, 0.6); }
     else if (e.type === 'launch') { if (d < 3000) audio.launch(); if (net && e.ac === player && e.kind === 'aam' && player.target?.remote) net.send({ t: 'msl', to: player.target.netId });
       if (mode === 'fly' && e.kind === 'aam' && e.ac && e.ac !== player && e.ac.team === player.team) radio(e.ac.name, 'Fox two!'); }
     else if (e.type === 'flare') audio.flare();
@@ -378,10 +381,13 @@ function events() {
     else if (e.type === 'kill' && mode === 'fly') { const v = e.victim, who = e.by ? (e.by.player ? 'You' : e.by.name) : null;
       if (v.player) { hud.say(e.by ? `Shot down by ${e.by.name}` : `You crashed${v.crashWhy ? ': ' + v.crashWhy : ''}`, '#ff5a4a', 6); if (net) { deaths++; net.send({ t: 'dead', by: e.by?.netId || null, how: e.how }); } }
       else if (v.remote) { /* the other player announces their own end */ }
+      else if (feat) { /* the line under the gunsight says it */ }
       else if (who) hud.say(v.team === player.team ? `${v.name} is down` : `${who === 'You' ? 'Splash one!' : who + ':'} ${v.spec.name} destroyed${e.how === 'missile' ? ' by missile' : ''}`, v.team === player.team ? '#ff9a4a' : who === 'You' ? '#ffe14a' : '#7cc4ff');
       else hud.say(`${v.name || v.spec.name} crashed`, '#ccc');
-      if (e.by === player && !v.player && !net) { slowmo = save.killcam === 'off' ? 0 : 1.3; killCam = v; const w = battle.aircraft.find(o => o.alive && o.team === player.team && o !== player); if (w && Math.random() < 0.6) { radioT = 0; radio(w.name, ['Good kill, lead!', 'Splash one!', 'Nice shooting!'][Math.floor(Math.random() * 3)]); } } }
-    else if (e.type === 'groundkill') { if (mode === 'fly' && e.by === player) hud.say(`${e.g.kind.toUpperCase()} destroyed`, '#ffe14a'); }
+      if (e.by === player && !v.player && net) hud.hit(true);
+      if (feat) { const last = !battle.aircraft.some(o => o.alive && o.team !== player.team && (v.tag === 'drone' || o.tag !== 'drone')), show = save.killcam !== 'off' && (last || v.ace); if (show || !(slowmo > 0 && killCam)) { killCam = show ? v : null; slowmo = show ? 1.3 : save.killcam === 'off' ? 0 : 0.09; slow = show ? 0.3 : 0.12; }   // the world catches its breath at every kill; the camera turns to look only at an ace, or the last of them
+        hud.hit(true); audio.kill(show); rumble(show ? 420 : 220, 1); shake = Math.max(shake, 0.6); camera.fov -= 5 * (save.shake ?? 1); const w = battle.aircraft.find(o => o.alive && o.team === player.team && o !== player); if (w && Math.random() < 0.6) { radioT = 0; radio(w.name, ['Good kill, lead!', 'Splash one!', 'Nice shooting!'][Math.floor(Math.random() * 3)]); } } }
+    else if (e.type === 'groundkill') { if (mode === 'fly' && e.by === player) { hud.hit(true); audio.kill(); rumble(160, 0.8); } }
   }
   battle.events.length = 0;
 }
@@ -392,7 +398,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 39, NEWS = ['Everyone has a new voice: all 191 lines at home, on the radio, on the walk-round and in the opening are recorded again', 'Voices at home keep their quiet and their loud moments, and the room round them sounds like a room', 'The radio is clearer: voices stand further above the engine'];
+const RELEASE = 41, NEWS = ['Points for how well you fly: gun kills, head-on passes, close calls, low flying and the bridge all count, and doing one thing after another multiplies them', 'Every level ends with a grade from D to S, and your best score is kept', 'You can see and hear your shots land, and most kills no longer take the view away from you', 'Music that follows the fight (Settings, Sound)'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -470,7 +476,7 @@ function openSheet(sub) { if (sub) sheetSub = sub; const tabs = $('sheetTabs'), 
 const closeSheet = () => { $('sheet').hidden = true; if (mode === 'menu') drawMenu(); else if (paused) $('cardStats').textContent = settingsNow(); };
 $('ack').hidden = !!save.ack || TEST; $('ackOk').onclick = () => { save.ack = true; keep(); $('ack').hidden = true; };
 $('sheetBack').onclick = closeSheet; $('snd').onclick = () => openSheet('sound'); $('dev').onclick = () => openSheet('devices'); addEventListener('keydown', e => { if (e.code === 'Escape' && !$('sheet').hidden) closeSheet(); });
-function card(title, text, stats, buttons, bad, medal = 0) {
+function card(title, text, stats, buttons, bad, medal = 0, mark = '') { const G = $('cardGrade'); G.textContent = mark || ''; G.className = 'g' + mark; G.hidden = !mark;
   $('cardTitle').textContent = title; $('cardTitle').className = bad ? 'bad' : ''; $('cardText').textContent = text; $('cardStats').textContent = stats;
   $('cardMedal').textContent = medal ? MEDAL[medal] + ' medal' : ''; $('cardMedal').style.color = ['', '#c98a58', '#e4e8ea', '#e6c88c'][medal];
   const row = $('cardRow'); row.textContent = ''; for (const [label, fn, main] of buttons) { const bt = document.createElement('button'); bt.className = 'btn' + (main ? ' main' : ''); bt.textContent = label; bt.onclick = () => { audio.wake(); fn(); }; row.append(bt); }
@@ -484,13 +490,16 @@ function finish() {
     if (mission.par && medal < 3) note += `${MEDAL[medal + 1]} needs ${clockText(mission.par[medal === 1 ? 0 : 1])}.`; }
   if (tale && won) { if (ui.chapter >= (save.story || 0)) prize += 200; save.story = Math.max(save.story || 0, ui.chapter + 1); note = tell(tale.outro); }   // 200 coins the first time a chapter is finished
   if (rank().name !== was) note = `Promoted to ${rank().name}. ` + note;
+  const mark = won && !tale ? score.grade(campaign ? medal : 0) : null, key = mission.def.id + mission.era; let top = '';
+  if (mark) { prize += Math.round(score.total / 25); const before = save.tops[key] || 0; save.grades[key] = Math.max(save.grades[key] || 0, GRADES.length - GRADES.findIndex(g => g[0] === mark)); if (score.total > before) { save.tops[key] = score.total; top = before ? `   Best before ${before.toLocaleString('en')}` : ''; if (before) note = 'New best score. ' + note; } else top = `   Best ${before.toLocaleString('en')}`; }
   save.coins += prize; save.pat = Date.now(); keep(); push();
-  const stats = [`Time ${clockText(t)}${mission.par ? `   Silver ${clockText(mission.par[0])}   Gold ${clockText(mission.par[1])}` : ''}`, `Air kills ${p.kills}   Ground kills ${p.groundKills || 0}`,
+  const feats = Object.entries(score.counts).filter(([k]) => k !== 'Gate').sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, n]) => k[0].toUpperCase() + k.slice(1) + (n > 1 ? ' ×' + n : ''));
+  const stats = [mark ? `Score ${score.total.toLocaleString('en')}${score.top > 1 ? `   Longest chain ×${+score.top.toFixed(1)}` : ''}${top}` : '', mark && feats.length ? feats.join(', ') : '', `Time ${clockText(t)}${mission.par ? `   Silver ${clockText(mission.par[0])}   Gold ${clockText(mission.par[1])}` : ''}`, `Air kills ${p.kills}   Ground kills ${p.groundKills || 0}`,
     L ? `Touchdown ${(L.sink * FT * 60).toFixed(0)} ft/min at ${(L.speed * KT).toFixed(0)} kts: ${L.sink < 1.5 ? 'greased it' : L.sink < 3 ? 'good' : 'firm'}` : '', prize ? `+${prize} coins` : ''].filter(Boolean).join('\n');
   const ev = EVENTS[ui.event], next = won && (tale ? ui.chapter + 1 < STORY.length : campaign && (ui.level + 1 < ev.levels.length || ui.event + 1 < EVENTS.length));
-  won ? audio.good() : audio.bad();
+  won ? tale ? audio.good() : audio.won() : audio.bad();
   card(won ? (tale ? (next ? `Chapter ${ui.chapter + 1} complete` : 'Northlight is over') : 'Mission complete') : 'Mission failed', won ? note || `Good work${save.name ? ', ' + save.name : ''}.` : mission.why, stats,
-    [...(tale && won && !next ? [['Go home', () => visit(ACTS[11]), true]] : next ? [[tale ? 'Next chapter' : 'Next level', () => { if (tale) ui.chapter++; else if (++ui.level >= ev.levels.length) { ui.level = 0; ui.event++; } fly(); lockPointer(); }, true]] : []), [won ? 'Fly again' : 'Try again', () => { fly(); lockPointer(); }, !next && !(tale && won)], ['Menu', toMenu]], !won, medal);
+    [...(tale && won && !next ? [['Go home', () => visit(ACTS[11]), true]] : next ? [[tale ? 'Next chapter' : 'Next level', () => { if (tale) ui.chapter++; else if (++ui.level >= ev.levels.length) { ui.level = 0; ui.event++; } fly(); lockPointer(); }, true]] : []), [won ? 'Fly again' : 'Try again', () => { fly(); lockPointer(); }, !next && !(tale && won)], ['Menu', toMenu]], !won, medal, mark);
 }
 
 // ---------------------------------------------------------------- menu (DOM)
@@ -531,7 +540,7 @@ function prefs(page, sub, redraw, flying) {
   } else if (sub === 'sound') {
     stepper('Volume', () => save.volume, v => { save.volume = v; }, 0, 12); chips('Sound', () => !!save.mute, v => { save.mute = v; }, [[false, 'On'], [true, 'Muted']]);
     chips('Voices', () => save.voice === 'off' ? 'off' : 'all', v => { save.voice = v; }, [['all', 'Spoken'], ['off', 'Subtitles only']]);
-    note('Radio calls are recorded. The instructor and the opening are read by your browser\'s own voice, so they sound different from one computer to the next: pick Radio only to leave them out.');
+    chips('Music in flight', () => save.music || 'on', v => { save.music = v; }, [['on', 'On'], ['quiet', 'Quiet'], ['off', 'Off']]);
     press(group('Check'), 'Play a test sound', () => { audio.wake(); audio.launch(); setTimeout(() => audio.say('Splash one!'), 900); });
     note('Sound comes out of whatever your device is using. For Bluetooth headphones or a speaker, connect them in the device\'s own Bluetooth settings and the game follows. <b>M</b> mutes at any time.');
   } else if (sub === 'devices') {
@@ -591,7 +600,7 @@ function drawMenu() {
   if (heroKey !== ui.tab + save.aircraft) { heroKey = ui.tab + save.aircraft; heroAt = performance.now(); }                              // a new page or aircraft: the camera starts wide and pushes in
   const heading = (a, b = '') => { const key = ui.tab + a + b, h = el('h2', key !== lastTitle ? 'ttl play' : 'ttl', `<span class="l"><span>${a}</span></span>${b ? `<span class="l" style="--i:1"><span><em>${b}</em></span></span>` : ''}`); lastTitle = key; page.append(h); }, split = name => { const w = name.split(' '); return w.length > 1 ? [w.slice(0, -1).join(' '), w.at(-1)] : [name]; };
   const reads = rows => `<dl class="read">${rows.map(([k, v, u = '']) => `<dt>${k}</dt><dd>${v}${u ? `<small>${u}</small>` : ''}</dd>`).join('')}</dl>`, flown = key => reads([['Top speed', FLOWN[key][0].toLocaleString('en'), 'kt'], ['Turn', FLOWN[key][1].toFixed(1), '°/s'], ['Roll', FLOWN[key][2], '°/s']]);
-  const again = () => { attract(); drawMenu(); }, parHtml = s => s.par ? reads([['Bronze', 'Finish'], ['Silver', clockText(s.par[0])], ['Gold', clockText(s.par[1])]]) : '';
+  const again = () => { attract(); drawMenu(); }, parHtml = s => s.par ? reads([['Bronze', 'Finish'], ['Silver', clockText(s.par[0])], ['Gold', clockText(s.par[1])], ...(save.tops[s.def.id + s.era] ? [['Best score', save.tops[s.def.id + s.era].toLocaleString('en')]] : [])]) : '';
   const chips = (label, get, set, vals) => { const row = el('div', 'opts'); row.append(el('span', 'label', label)); for (const [val, text] of vals) { const bt = el('button', 'chip', text); bt.setAttribute('aria-pressed', get() === val); bt.onclick = () => { set(val); keep(); applySettings(); again(); }; row.append(bt); } page.append(row); };
   const stepper = (label, get, set, lo, hi, by = 1, show = v => v) => { const s = el('span', 'step', `<span class="label">${label}</span><button aria-label="less ${label}">−</button><b>${show(get())}</b><button aria-label="more ${label}">+</button>`); const [m, pl] = s.querySelectorAll('button'); m.onclick = () => { set(Math.max(lo, +(get() - by).toFixed(2))); keep(); applySettings(); drawMenu(); }; pl.onclick = () => { set(Math.min(hi, +(get() + by).toFixed(2))); keep(); applySettings(); drawMenu(); }; page.append(s); };
   const field = (label, value, set, max, hint) => { const f = el('label', 'field', `<span class="label">${label}</span>`), i = el('input'); i.value = value; i.maxLength = max; i.placeholder = hint; i.spellcheck = false; i.oninput = () => { set(i.value); keep(); }; f.append(i); page.append(f); return i; };
@@ -609,7 +618,7 @@ function drawMenu() {
     heading(...split(EVENTS[ui.event].name)); const row = el('div', 'opts'); EVENTS.forEach((ev, i) => { const got = ev.levels.reduce((n, l) => n + (save.medals[l.id] || 0), 0), bt = el('button', 'chip', `<span class="jersey" style="--j:${JERSEY[ev.id]}"></span>${ev.name} <small>${got}/${ev.levels.length * 3}</small>`); bt.setAttribute('aria-pressed', i === ui.event); bt.onclick = () => { ui.event = i; ui.level = 0; again(); }; row.append(bt); }); page.append(row);
     const ev = EVENTS[ui.event], era = SPECS[save.aircraft].era, list = el('div', 'list'); page.append(el('p', 'note', ev.blurb));
     ev.levels.forEach((l, i) => { const bt = el('button', 'item'), best = save.best[l.id + era]; bt.setAttribute('aria-pressed', i === ui.level);
-      bt.innerHTML = `<b>${i + 1}</b><span>${l.title}</span><i>${best ? clockText(best) : ''}</i><span class="medal m${save.medals[l.id] || 0}" title="${MEDAL[save.medals[l.id] || 0] || 'no medal yet'}"></span>`; bt.onclick = () => { ui.level = i; again(); };
+      bt.innerHTML = `<b>${i + 1}</b><span>${l.title}</span><i>${best ? clockText(best) : ''}</i>${gradeOf(l.id + era)}<span class="medal m${save.medals[l.id] || 0}" title="${MEDAL[save.medals[l.id] || 0] || 'no medal yet'}"></span>`; bt.onclick = () => { ui.level = i; again(); };
       bt.onmouseenter = bt.onfocus = () => { if (i !== ui.level) peek(l); }; bt.onmouseleave = bt.onblur = () => peek(level()); list.append(bt); });   // pointing at a sortie shows its briefing and map before you choose it
     page.append(list); planes(); const def = level(), s = drawMap(def); title = def.title; brief = def.brief; parText = parHtml(s);
   } else if (ui.tab === 'free') {
@@ -660,6 +669,7 @@ function drawMenu() {
   if (save.name && save.rel !== RELEASE && $('panel').hidden && $('enlist').hidden && !TEST) { card('What is new', `Release ${RELEASE}`, NEWS.join('\n'), [['Carry on', () => { $('panel').hidden = true; }, true]]); } if (save.name && save.rel !== RELEASE) { save.rel = RELEASE; keep(); }
 }
 function peek(def) { const s = drawMap(def), on = def !== level(); $('briefTitle').textContent = def.title; $('brief').textContent = def.brief; $('pars').innerHTML = s.par ? `<dl class="read"><dt>Bronze</dt><dd>Finish</dd><dt>Silver</dt><dd>${clockText(s.par[0])}</dd><dt>Gold</dt><dd>${clockText(s.par[1])}</dd></dl>` : ''; $('kick').textContent = on ? 'Preview' : 'Briefing'; $('side').classList.toggle('peek', on); }
+const gradeOf = k => { const g = GRADES[GRADES.length - save.grades[k]]?.[0]; return `<em class="grade g${g || ''}"${g ? ` title="best grade ${g}"` : ''}>${g || ''}</em>`; };
 const FLOWN = { peregrine: [1076, 18.8, 269], condor: [1070, 21.2, 211], swift: [330, 23.8, 108], marlin: [371, 18.7, 128] };   // top speed (knots, at height), sustained turn and roll rate (degrees a second), as measured by tests/flight.mjs
 const odo = v => `<span aria-hidden="true">${String(v).replace(/\d/g, d => `<span class="od"><i style="--d:${d}">0<br>1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9</i></span>`)}</span>`;   // digits that roll up to their value when the page opens
 function record() { const S = save.stats, r = rank(), n = medals(), row = (k, v) => `<div><dt>${k}</dt><dd aria-label="${v}">${odo(v)}</dd></div>`;
@@ -672,10 +682,11 @@ const AREA = { bridge: { x: -1500, y: 150, z: -7800, heading: -Math.PI / 2 }, pe
 const EYE = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>', EYES = { show: EYE + '</svg>', hide: EYE + '<path d="M4 4l16 16"/></svg>' };
 const GIFT = 'arctic'; let acct = null, user, acctErr = '', welcome = false, WHY = {};   // acct: null while loading, false when unavailable. user: undefined until the service has answered, null when signed out
 // Progress follows the account: after sign-in the record kept with the account is merged into this device's (best medal, best time, every paint owned), and this device's is sent back whenever it has changed.
-const PARTS = ['medals', 'best', 'coins', 'owned', 'skins', 'stats', 'name', 'gift', 'aircraft', 'pilot', 'pat', 'story'];   // pat: when coins or paint last changed on a device
+const PARTS = ['medals', 'best', 'tops', 'grades', 'coins', 'owned', 'skins', 'stats', 'name', 'gift', 'aircraft', 'pilot', 'pat', 'story'];   // pat: when coins or paint last changed on a device
 function merge(c) { if (!c || typeof c !== 'object') return; const num = v => (typeof v === 'number' && isFinite(v) ? v : 0), obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   for (const [k, v] of Object.entries(obj(c.medals))) save.medals[k] = Math.max(save.medals[k] || 0, Math.min(3, num(v)));
   for (const [k, v] of Object.entries(obj(c.best))) if (num(v) > 0) save.best[k] = save.best[k] ? Math.min(save.best[k], v) : v;
+  for (const k of ['tops', 'grades']) for (const [id, v] of Object.entries(obj(c[k]))) save[k][id] = Math.max(save[k][id] || 0, Math.min(k === 'grades' ? GRADES.length : 1e7, num(v)));
   for (const k of Array.isArray(c.owned) ? c.owned : []) if (SCHEMES[k] && !save.owned.includes(k)) save.owned.push(k);
   for (const [k, v] of Object.entries(obj(c.stats))) save.stats[k] = Math.max(save.stats[k] || 0, num(v)); Object.assign(save.gift ||= {}, obj(c.gift)); save.story = Math.min(STORY.length, Math.max(save.story || 0, Math.round(num(c.story)))); save.acts = (save.acts || 0) | num(c.acts);
   if (num(c.pat) > num(save.pat) || !save.name) { if (typeof c.name === 'string' && c.name) save.name = c.name.slice(0, 16); if (num(c.pat) > num(save.pat)) { save.pat = num(c.pat); save.coins = Math.max(0, Math.round(num(c.coins))); for (const [k, v] of Object.entries(obj(c.skins))) if (SCHEMES[v]) save.skins[k] = v; if (c.pilot) { save.pilot = look(c.pilot); dress(SUITS[save.pilot.suit][1]); } } } }   // coins and current paint: whichever record was written last
@@ -717,15 +728,22 @@ $('full').onclick = () => { const d = document; (d.fullscreenElement ? d.exitFul
 // ---------------------------------------------------------------- the loop
 const movers = [];   // the aircraft in the picture, for the motion blur
 let topText = '', bars = false;
+// How hot it is, for the music: 0 with nobody about, a third with enemies on their way, 1 with one of them behind you.
+function heat() {
+  const p = player, R = p?.spec.jet ? 1 : 0.5; if (mode !== 'fly' || !p.alive || cine || p.onGround) return 0; if (mission.def.race) return mission.gate ? 0.8 : 0.4; if (p.threat > 0) return 1; let h = 0;
+  for (const a of battle.aircraft) if (a.alive && a.team !== p.team && a.tag !== 'drone') { const d = a.pos.distanceTo(p.pos) / R; if (d < 9000) h = Math.max(h, a.target === p && d < 3000 ? 1 : 0.35 + 0.5 * Math.max(0, Math.min(1, (5000 - d) / 3000))); }
+  for (const g of battle.ground) if (g.alive && g.team !== p.team && g.tag && h < 0.7) { const d = g.pos.distanceTo(p.pos) / R; if (d < 7000) h = Math.max(h, d < 3000 ? 0.7 : 0.35); }
+  return h;
+}
 function advance(dt) {
-  clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= 0.3; } // the kill camera runs the world at a third speed
+  clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= slow; } // the kill camera runs the world at a third speed
   if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (act && !paused) homeStep(dt); if (intro) introStep(dt); if (capT > 0 && !paused && (capT -= dt) <= 0) capOff(); if (mode === 'fly' && !paused && !cine) switches();
   const running = (mode === 'fly' && !paused && !cine) || mode === 'menu' || mode === 'result';
-  if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else updateMission(mission, STEP); } acc -= STEP; } }
+  if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else { updateMission(mission, STEP); score.step(player, battle, STEP); } } acc -= STEP; } }
   if (net && mode === 'fly') netStep(dt);
   if (mode === 'fly' && lines.length && !paused && !cine) script(dt);
   if (mode === 'fly' && mission.status !== 'running' && !(mission.status === 'won' && mission.def.story && player.alive && (capT > 0.5 || lines.some(l => l[0] <= mission.time)))) finish();   // a chapter lets the last words be said
-  if ((slowmo > 0) !== bars) document.body.classList.toggle('bars', bars = slowmo > 0);   // the kill camera plays between black bars
+  if ((slowmo > 0 && !!killCam) !== bars) document.body.classList.toggle('bars', bars = slowmo > 0 && !!killCam);   // the kill camera plays between black bars
   if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
   pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();
   const alpha = running ? acc : 0, p = player;
@@ -739,11 +757,11 @@ function advance(dt) {
     else if (o && o.type === 'land' && p.alive && !p.onGround && p.agl < 600) hint = `Gear ${p.gearDown ? 'down ✓' : tp ? 'UP: tap Gear' : 'UP: press G'}   flaps ${p.flapsDown ? '✓' : tp ? ': tap Flaps' : ': press F'}   aim for ${(p.spec.vStall * 1.3 * KT).toFixed(0)} knots, sink under ${(p.spec.sinkLimit * 0.6 * FT * 60).toFixed(0)} ft/min`;
     else if (o && o.type === 'land' && p.onGround && p.vel.length() > 6) hint = tp ? 'Hold Brake' : 'Hold B to brake';
     else if (p.realistic && p.alive && p.fuel <= 0) hint = 'Out of fuel';
-    hud.draw(dt, { metric: save.units === 'metric', color: HUDC[save.hud] || '', player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock, lift: padLift });
-    audio.update(p, { paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
+    hud.draw(dt, { metric: save.units === 'metric', color: HUDC[save.hud] || '', player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock, lift: padLift, score: net ? null : score });
+    audio.fight(paused ? 0 : heat()); audio.update(p, { paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
     const t = mission.doneAt || mission.time, top = (net ? '' : clockText(t) + (mission.par ? `<small>${t <= mission.par[1] ? 'gold ' + clockText(mission.par[1]) : t <= mission.par[0] ? 'silver ' + clockText(mission.par[0]) : 'bronze'}</small>` : '')) + (p.realistic ? `<small>fuel ${Math.round(p.fuel)} kg</small>` : '');
     if (top !== topText) $('top').innerHTML = topText = top;
-  } else audio.update(null, { paused: true });
+  } else { audio.fight(0); audio.update(null, { paused: true }); }
   if (drawing) { movers.length = 0; for (const c of crafts) if (c.group.visible) { const m = c.move ||= { key: c, pos: c.group.position, r: 0, ground: 0 }; m.r = (c.group.userData.len ?? 12) * c.group.scale.x * 0.62; m.ground = c.ac.agl < 40 ? c.ac.pos.y - c.ac.agl : -1e4; movers.push(m); } stage.near = p?.alive ? { at: p.pos, high: p.agl, group: crafts.find(c => c.ac === p)?.group } : null; stage.render(dt, p.pos, movers); }
   lead(0, false);
 }
