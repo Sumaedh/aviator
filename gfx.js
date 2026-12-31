@@ -267,12 +267,12 @@ void main() {
 // Glass and mist seen from both sides are drawn once, not back and front one after the other: that took two programs each, and three.js worked out which ones again every frame.
 Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { get: () => true, set() {} });
 export function createStage(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); renderer.debug.checkShaderErrors = /[?&]test/.test(location.search);   // asking after errors waits for the driver, once for every program
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // Shaders are translated by the graphics driver, a third of a second each on Intel graphics under Windows. three.js waits for each one where it is first used: on a first visit the page stood still for half a minute.
   // Handed over together the driver does them side by side in the background. So while `stage.eager` is on, whatever needs a program that is not done yet is left out of the picture until it is.
   const WAIT = {}, programs = renderer.info.programs, direct = renderer.renderBufferDirect; let open = false;
-  programs.push = function (p) { const get = p.getUniforms; p.getUniforms = () => { if (open && !p.isReady()) throw WAIT; p.getUniforms = get; return get(); }; return Array.prototype.push.call(this, p); };   // the first thing three.js asks of a program it is about to use, before it has changed anything
+  programs.push = function (p) { const get = p.getUniforms; p.getUniforms = () => { if (open && !p.isReady()) throw WAIT; p.getUniforms = get; return get.call(p); }; return Array.prototype.push.call(this, p); };   // the first thing three.js asks of a program it is about to use, before it has changed anything
   renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => { try { direct(camera, scene, geometry, material, object, group); } catch (e) { if (e !== WAIT) throw e; } };
   /** Hands over every program the given things will need, seen or not, without waiting for any. */
   function warm(root, eye = camera, all = scene) { const seen = new Set(), list = []; root.traverse(o => { const m = o.material; if (m) for (const x of Array.isArray(m) ? m : [m]) { const k = [x.id, o.isInstancedMesh, !!o.instanceColor, o.isBatchedMesh, o.isSkinnedMesh, o.geometry?.attributes.color?.itemSize].join(); if (!seen.has(k)) { seen.add(k); list.push(o); } } });

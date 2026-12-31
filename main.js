@@ -47,7 +47,7 @@ let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock
 const crafts = [], parked = [], objects = new THREE.Group(); scene.add(objects);
 // What the world is made of comes in side by side; the loading screen's bar counts it in megabytes. Whatever fails is left out and said in the console.
 let here = 0, all = 0; const loads = [], part = (mb, what, p) => { all += mb; loads.push(p = p.catch(e => console.warn(what + ' did not load:', e)).then(() => { here += mb; })); return p; };
-stage.renderer.debug.checkShaderErrors = TEST; stage.eager = !TEST;
+stage.eager = !TEST;
 part(4, 'relief (flying over the plain formula)', params.get('relief') !== '0' ? loadRelief() : Promise.resolve()).then(chart);   // the jets' map is drawn from the land as it is then
 part(4, 'the people', loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }));
 part(23, 'the town', loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); return pictures; }).then(() => { window.__stock = true; }));
