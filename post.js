@@ -58,7 +58,7 @@ void main() {
   ivec2 fp = ivec2(gl_FragCoord.xy) * int(uD) + int(uD) / 2; vec3 rv = ray((vec2(fp) + 0.5) / uSize); float len = length(rv), far = zAt(fp) * len; vec3 rd = mat3(uCamWorld) * rv / len;
   if (far < 400.0 && (cameraPosition.y < CLOUD_LO || cameraPosition.y > CLOUD_HI)) far = 1e9;   // clouds are worked out behind an aircraft too, so its outline has cloud to stand against: LAY keeps them off it
   float ta = (CLOUD_LO - cameraPosition.y) / rd.y, tb = (CLOUD_HI - cameraPosition.y) / rd.y, t0 = max(min(ta, tb), 0.0), t1 = min(min(max(ta, tb), far), 60000.0);
-  oDist.gb = vec2(t0, far < 1e8 ? 1.0 : 0.0); if (abs(rd.y) < 1e-5 || t1 <= t0) return;
+  oDist.gb = vec2(min(t0, 60000.0), far < 1e8 ? 1.0 : 0.0); if (abs(rd.y) < 1e-5 || t1 <= t0) return;   // kept in range: a distance too great for a half float is stored as not-a-number on some graphics, and LAY then drew far cloud as a pale line over whatever stood near
   float span = min(t1 - t0, 26000.0), T = 1.0, tm = 0.0, N = float(uSteps), j = fract(ign(gl_FragCoord.xy) + uFrame * 0.61803), mu = dot(rd, uSunDir); vec3 acc = vec3(0.0);
   float hg = 0.35 * 0.64 / pow(1.36 - 1.2 * mu, 1.5) + 0.65 * 0.96 / pow(1.04 + 0.4 * mu, 1.5), dusk = smoothstep(0.02, 0.35, uSunDir.y);   // light goes mostly forward through a cloud: bright rims toward the sun
   for (int i = 0; i < 48; i++) {
@@ -73,7 +73,7 @@ void main() {
       float a = 1.0 - exp(-d * min(dt, 900.0) * 0.0085); acc += T * a * c; tm += T * a * t; T *= 1.0 - a;
     }
   }
-  float w = 1.0 - T; if (w > 0.001) { tm /= w; acc = applyAir(acc / w, cameraPosition + rd * tm) * w; } gl_FragColor = vec4(acc, T); oDist = vec4(w > 0.001 ? tm : t0 + span * 0.3, t0, oDist.b, 0.0);
+  float w = 1.0 - T; if (w > 0.001) { tm /= w; acc = applyAir(acc / w, cameraPosition + rd * tm) * w; } gl_FragColor = vec4(acc, T); oDist = vec4(clamp(w > 0.001 ? tm : t0 + span * 0.3, 0.0, 60000.0), min(t0, 60000.0), oDist.b, 0.0);
 }`;
 // This frame's rough clouds are laid into the ones already gathered, each moved to where it was a frame ago: a few frames together are as smooth as four times the work.
 const GATHER = `varying vec2 vUv; uniform sampler2D tNow, tDist, tOld; uniform mat4 uBack; uniform float uKeep;\n${DEPTH}

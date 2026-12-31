@@ -4,14 +4,16 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR, AIR_GLSL, air } from './gfx.js';
 import { buildCarrier } from './carrier.js';
 import { createTargets } from './targets.js';
-import { buildTown, buildStation } from './town.js';
+import { buildTown, buildStation, seeOff } from './town.js';
 import { createStock, wash } from './stock.js';
+import { createCrowd } from './crowd.js';
 import { createGrass } from './grass.js';
 import { FIELD, PLAN, markings } from './field.js';
 import { createTrees } from './trees.js';
 export { loadTrees } from './trees.js';
 import { createSkerry, HEAD } from './skerry.js';
 export { loadStock } from './stock.js';
+export { loadCrowd } from './crowd.js';
 import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, RELIEF, dotPixels, DOTS_GLSL } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
@@ -304,15 +306,17 @@ export const CLIMATES = {
   winter: { mix: [1, 0, 0, 0], shoal: [0.03, 0.11, 0.14, 20], deep: [0.006, 0.016, 0.026], ice: 1 }, spring: { mix: [0, 0, 0, 1], shoal: [0.03, 0.24, 0.2, 30], deep: [0.006, 0.034, 0.05] },
   desert: { mix: [0, 1, 0, 0], shoal: [0.05, 0.34, 0.3, 45], deep: [0.005, 0.045, 0.07], town: [1.05, 0.8, 0.55] }, tropic: { mix: [0, 0, 0, 0], hot: 1, shoal: [0.07, 0.52, 0.46, 75], deep: [0.003, 0.055, 0.09], town: [1.15, 1.12, 1.05] } };
 export function createWorld(scene, renderer) {
-  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), hit = createTargets(stock), skerry = createSkerry(holes), bridge = buildBridge();
-  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge, stock.root, skerry.root);
-  let land, traffic = null, ground = [], was = 0;
+  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), crowd = createCrowd(), hit = createTargets(stock), skerry = createSkerry(holes), bridge = buildBridge();
+  const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge, stock.root, crowd.root, skerry.root);
+  let land, traffic = null, ground = [], was = 0, folkT = 0, farewell = null, chill = 0;
   const grass = terrain.near && createGrass(scene, terrain.near, N / 2, { uDots: DOTS, uClimate: CLIMATE, uTropic: TROPIC });
   /** The mission's ground targets and ships. */
   const targets = list => { ground = list; if (traffic) hit.set(list); };
-  return { stock, trees, bridge, skerry, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on), update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); was = clock; grass?.update(agl, lite ? -1 : quality); skerry.update(camera, clock, AIR.uLamps.value); if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } },
+  return { get chill() { return chill; }, stock, crowd, trees, bridge, skerry, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on),
+    /** Everyone outdoors, moved on by dt (0 while the game is paused). me: the player's aircraft; the launch crew waits on it when it stands on the catapult. */
+    people(cam, dt, aircraft, me, flying, lite, quality) { folkT += dt; carrier.launch(me, folkT, flying); farewell?.(me); crowd.tick(cam, folkT, dt, aircraft, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality]); }, update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); was = clock; grass?.update(agl, lite ? -1 : quality); skerry.update(camera, clock, AIR.uLamps.value); if (traffic) { traffic(clock); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } },
     /** Once the stock has loaded: the town, the airbases and their vehicles are put up. */
-    furnish() { traffic = buildTown(stock); buildStation(stock, HOME, 'home'); buildStation(stock, ENEMY_BASE, 'enemy'); carrier.furnish(stock); stock.weld(); targets(ground); trees.grow(land, true); }, forest: () => trees.ready(),
-    climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };
+    furnish() { traffic = buildTown(stock, crowd); buildStation(stock, HOME, 'home', crowd); buildStation(stock, ENEMY_BASE, 'enemy', crowd); farewell = seeOff(crowd); carrier.furnish(stock, crowd); stock.weld(); targets(ground); trees.grow(land, true); }, forest: () => trees.ready(),
+    climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; chill = c.mix[0] || c.mix[2] || c.mix[3] * 0.6; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };
 }
 export { MATS, box, cyl, fuse };

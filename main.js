@@ -2,7 +2,7 @@
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
 import { createStage, loadRelief, air } from './gfx.js';
-import { createWorld, loadGround, loadStock, loadTrees, holed } from './world.js';
+import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed } from './world.js';
 import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
 import { portrait, loadPilot, look, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
@@ -42,7 +42,7 @@ const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls'
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], parked = [], gateMeshes = [], objects = new THREE.Group(); scene.add(objects);
 if (new URLSearchParams(location.search).get('relief') !== '0') loadRelief().catch(e => console.warn('relief not loaded, flying over the plain formula:', e));
-loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); pictures.then(() => { window.__stock = true; }); }).catch(e => console.warn('the town did not load:', e)); loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }).catch(e => console.warn('the trees did not load:', e)); loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
+loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }).catch(e => console.warn('the people did not load:', e)); loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); pictures.then(() => { window.__stock = true; }); }).catch(e => console.warn('the town did not load:', e)); loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }).catch(e => console.warn('the trees did not load:', e)); loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024); loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); });   // photographs for the land, sculpted models for the fighters: the game starts without waiting for them
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, killCam = null, radioT = 0;
 const radio = (who, text, color = '#7cc4ff') => { if (radioT > 0) return; radioT = 2.2; if (mode === 'fly' && !cine && capT <= 0) caption(who, text, 2.6); else hud.say(`${who}: ${text}`, color, 4); };
@@ -83,7 +83,7 @@ function populate() {
   objects.clear(); crafts.length = 0; gateMeshes.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac);
   flightLine();
-  world.targets(battle.ground); world.trees.regrow(); holed(); world.skerry.down = false; solid.set(lined, hull);
+  world.targets(battle.ground); world.trees.regrow(); holed(); world.skerry.down = false; solid.set(lined, hull); world.crowd.reset(world.chill, stage.time === 'night' ? 0.4 : sky() === 'clear' ? 1 : 0.6);
   if (mission) mission.gates.forEach((g, i) => { // gates: glowing rings facing along the course
     const ring = new THREE.Mesh(new THREE.TorusGeometry(g.r * 0.88, g.r * 0.02, 8, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 0.6), fog: false, transparent: true, opacity: 0.9 }));
     ring.position.set(g.x, g.y, g.z); const prev = i ? mission.gates[i - 1] : { x: player.pos.x, y: g.y, z: player.pos.z }; ring.lookAt(prev.x, g.y, prev.z); objects.add(ring); gateMeshes.push(ring); });
@@ -342,7 +342,7 @@ function switches() { // key and button presses that toggle something: handled o
 function events() {
   for (const e of battle.events) {
     const d = e.pos ? e.pos.distanceTo(camera.position) : 0;
-    if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground); audio.explosion(d); solid.blast(e.pos, e.size); const w = e.wreck; if (w && !e.water) fx.shatter(w.spec.model, w.spec.scale || 1, w.pos, w.quat, w.fling || w.vel.multiplyScalar(2), !!w.inside); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
+    if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground); audio.explosion(d); solid.blast(e.pos, e.size); world.crowd.blast(e.pos, e.size); const w = e.wreck; if (w && !e.water) fx.shatter(w.spec.model, w.spec.scale || 1, w.pos, w.quat, w.fling || w.vel.multiplyScalar(2), !!w.inside); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
     else if (e.type === 'gun') { const far = e.ac.pos.distanceTo(camera.position); if (far < 2500) fx.guns(e.ac, e.n || 1, far); if (e.ac === player) shake = Math.max(shake, 0.12); }
     else if (e.type === 'spark') { fx.spark(e.pos, e.on); if (e.on && e.on !== player && mode === 'fly' && d < 1500) audio.hit(); }
     else if (e.type === 'puff') fx.puff(e.pos, e.water);
@@ -371,7 +371,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 29, NEWS = ['Whatever you fly into breaks, and so does your aircraft: walls cave in and show their burning rooms, masts and trees come down, parked jets blow up', 'A new aircraft carrier with two escorting destroyers', 'Every ground target is a real model, before and after you hit it: fuel tanks, bunkers, guns, missile and radar trucks, hangars and ships', 'Fires burn with real flames, smoke costs half as much to draw, and the sea no longer turns dark after an explosion', 'Pilots steer clear of a collision, friend or foe'];
+const RELEASE = 30, NEWS = ['People: the town walks its pavements, talks at the shops and sits out in the parks; coats come out in the cold and the streets thin at night and in rain', 'A launch crew works the carrier\'s deck: the catapult fires on the yellow shirt\'s signal', 'Ground crew at every stand, firemen, a guard at the gate, and four who see you off from the runway', 'Everyone looks up as you pass, waves, and runs or drops flat if you come too low', 'A pale line that lay across buildings at the height of the horizon is gone', 'On a very wide screen the instruments keep to the middle'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -708,12 +708,12 @@ function advance(dt) {
   if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
   pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();
   const alpha = running ? acc : 0, p = player;
-  lead(alpha, true); events(); sync(alpha, dt); updateCamera(dt, alpha); Object.assign(world.skerry, { indoors: !!stage.room, lit: act && ACTS.includes(act.A) ? ACTS.indexOf(act.A) > 7 : mode === 'fly' && ui.tab === 'story' ? ui.chapter > 6 : save.owner || (save.story || 0) > 7 }); /* the light on Skerry Point burns from the eighth chapter on */ world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock, stage.lite, stage.quality); fx.update(running ? dt : 0, battle, crafts); stage.weather.nav(crafts, p);
+  lead(alpha, true); events(); sync(alpha, dt); updateCamera(dt, alpha); Object.assign(world.skerry, { indoors: !!stage.room, lit: act && ACTS.includes(act.A) ? ACTS.indexOf(act.A) > 7 : mode === 'fly' && ui.tab === 'story' ? ui.chapter > 6 : save.owner || (save.story || 0) > 7 }); /* the light on Skerry Point burns from the eighth chapter on */ world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock, stage.lite, stage.quality); world.people(camera.position, paused ? 0 : dt, battle.aircraft, mode === 'fly' ? p : null, running, stage.lite, stage.quality); fx.update(running ? dt : 0, battle, crafts); stage.weather.nav(crafts, p);
   if (mode === 'fly' || mode === 'result') {
     const pullUp = p.alive && !p.onGround && !p.gearDown && p.pos.y + p.vel.y * 4 < Math.max(0, terrainHeight(p.pos.x + p.vel.x * 4, p.pos.z + p.vel.z * 4)) + 25;
     const stall = p.alive && !p.onGround && (p.ias < p.spec.vStall * 1.08 || p.alpha > p.spec.alphaStall * 0.93);
     let hint = ''; const o = mission.objectives[mission.current], tp = onScreen(); if (!$('pad').hidden) $('thrK').style.bottom = p.input.throttle * 100 + '%';
-    if (p.alive && p.onGround && p.vel.length() < 3 && mission.time < 40) hint = `${tp ? 'Slide the throttle to the top' : 'Hold SHIFT for full power'}${p.cat ? ': the catapult does the rest' : ''}. Ease the nose up at ${(p.spec.vStall * 1.2 * KT).toFixed(0)} knots.`;
+    if (p.alive && p.onGround && p.vel.length() < 3 && mission.time < 40) hint = `${tp ? 'Slide the throttle to the top' : 'Hold SHIFT for full power'}${p.cat ? ': the catapult fires on the yellow shirt\'s signal' : ''}. Ease the nose up at ${(p.spec.vStall * 1.2 * KT).toFixed(0)} knots.`;
     else if (p.alive && !p.onGround && p.gearDown && p.agl > 120 && mission.time < 90 && o?.type !== 'land') hint = tp ? 'Tap Gear to raise the wheels' : 'G: gear up';
     else if (o && o.type === 'land' && p.alive && !p.onGround && p.agl < 600) hint = `Gear ${p.gearDown ? 'down ✓' : tp ? 'UP: tap Gear' : 'UP: press G'}   flaps ${p.flapsDown ? '✓' : tp ? ': tap Flaps' : ': press F'}   aim for ${(p.spec.vStall * 1.3 * KT).toFixed(0)} knots, sink under ${(p.spec.sinkLimit * 0.6 * FT * 60).toFixed(0)} ft/min`;
     else if (o && o.type === 'land' && p.onGround && p.vel.length() > 6) hint = tp ? 'Hold Brake' : 'Hold B to brake';
