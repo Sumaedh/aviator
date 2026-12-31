@@ -393,11 +393,10 @@ function events() {
     else if (e.type === 'flak') { if (d < 2500) audio.flak(); }
     else if (e.type === 'taunt') { if (mode === 'fly' && !mission.def.story && e.ac.alive) lines.push([0, e.ac.name, ACES[e.ac.name][e.what]]); }   // the named ones talk (in the story they have their own words)
     else if (e.type === 'turn') { if (!e.run) score?.size(mission); else hud.say(mission.objectives[0].text, '#ffe14a', 5); lineT = 0; lines.push([0, ...e.says], ...(e.also ? [[0, ...e.also]] : []), ...e.aces.map(a => [mission.time + 5, a.name, ACES[a.name].in])); audio.notice(); }
-    else if (e.type === 'seen') hud.say('They can see you: get lower', '#ff9a4a', 3);
+    else if (e.type === 'seen') { hud.say('They can see you: get lower', '#ff9a4a', 3); cue('seen', true); }
     else if (e.type === 'wave') audio.good();
     else if (e.type === 'missed') { hud.say('✗ ' + e.text, '#ff9a4a', 5); audio.bad(); }
     else if (e.type === 'warn') hud.say('MISSILE LAUNCH', '#ff5a4a', 3);
-    else if (e.type === 'seen') { hud.say('THEY CAN SEE YOU. GET LOW', '#ff9a4a', 3); cue('seen', true); }
     else if (e.type === 'cue') cue(e.key, true);
     else if (e.type === 'gate') audio.gate(e.last);
     else if (e.type === 'objective') { hud.say('✓ ' + e.text, '#7dff9c', 5); audio.good(); cue('o' + mission.objectives.findIndex(o => o.text === e.text)); }
