@@ -130,6 +130,8 @@
 ["w_06", "hale", "That’s every horse she has. Use them to climb, and never waste height you paid for. Bring her back to idle.", "proud, impressed, then firm", "walk"],
 ["w_07", "hale", "When the missile warning sounds, drop flares and turn hard across it. Wheels up after take-off. Wheels and flaps down to land.", "serious, warning, experienced", "walk"],
 ["w_08", "hale", "That’s all of her. I’ve walked a lot of pilots round this aircraft, and I’ve stood out here and counted them back. I’d like to go on being right. Climb aboard.", "quiet, moved, remembering the ones who did not come back, then gruff and kind", "walk"],
+["w_09", "hale", "The wing. The guns are inside it, the rockets and bombs hang under it. Get in close, aim ahead of him, and don’t waste a round.", "instructing, serious, precise, a hint of pride", "walk"],
+["w_10", "hale", "Nothing in this one warns you but your own eyes. Keep looking behind you, and when he’s there, turn hard. Wheels up after take-off. Wheels and flaps down to land.", "serious, warning, experienced", "walk"],
 ["i_00", "hale", "The north coast. Forty miles of rock, cold water and weather, and one airfield holding all of it.", "grave, cinematic narrator, slow", "intro"],
 ["i_01", "hale", "For three winters the raiders have come down the strait at first light. For three winters the pilots of Kestrel Field have gone up to meet them.", "grave, weary, proud, slow", "intro"],
 ["i_02", "hale", "The best of those pilots are taught here, by the ones who came back. Most who start the course don’t finish it.", "serious, slow, honest", "intro"],

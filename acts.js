@@ -77,7 +77,7 @@ export const ACTS = [
       ['nell', 'That’s the first thing you’ve said that sounded like him.', { as: 'sad', cam: [[0.7, 1.48, 0.55], [-0.55, 1.44, -0.55], 28], act: { nell: 'stand' } }],
       ['nell', 'Go on, then. It’ll keep.', { as: 'hurt', cam: 'wide', act: { pilot: [1.62, 2.35, 0, 'stand'] } }],
       [null, '', { cam: 'table', to: [[0.3, 1.4, 0.3], [0.3, 0.8, -2.2], 40], secs: 3.4 }]] },
-  { id: 'h6', before: 'n6', title: 'From the South', place: 'Skerry Point. Three weeks later', sky: ['autumn', 'day', 'storm'], light: { sky: [0.6, 0.67, 0.8], lamp: [0.8, 0.7, 0.56], fire: [0.5, 0.21, 0.07] }, lay: [['cup', -0.3, 0.745, -1.3, 20], ['sheet', -0.42, 0.75, -1.5, 80], letter],
+  { id: 'h6', before: 'n6', title: 'From the South', place: 'Skerry Point. Three weeks later', sky: ['autumn', 'storm'], light: { sky: [0.6, 0.67, 0.8], lamp: [0.8, 0.7, 0.56], fire: [0.5, 0.21, 0.07] }, lay: [['cup', -0.3, 0.745, -1.3, 20], ['sheet', -0.42, 0.75, -1.5, 80], letter],
     cast: { nell: [-0.86, -1.42, 90, 'sit_think', 15], corrie: [1.46, -1.42, -90, 'chair', 15] }, beats: [
       [null, '', { cam: 'glass', to: [[0.75, 1.45, -0.8], [-0.1, 1.42, -2.9], 38], secs: 3 }],
       ['corrie', 'It came over with the flour. I put it on top.', { as: 'warm', cam: 'b' }],
@@ -135,7 +135,7 @@ export const ACTS = [
       ['hale', 'You turned back for Rook. There’ll be ten names on my board in the morning. I thought you should hear it in this house first.', { tune: 'lit', as: 'warm', cam: [[-0.4, 1.52, -0.4], [-1.0, 1.62, 0.35], 29], act: { hale: 'stand' } }],
       ['nell', 'And how many of the ten come back?', { as: 'afraid', cam: 'a' }],
       ['hale', 'All of them, Miss, if they can see where they’re going. I’m told Mister Tully has finished.', { as: 'warm', cam: 'hearth' }]] },
-  { id: 'h10', before: 'n10', title: 'Somebody Else', place: 'Skerry Point. 18:20', sky: ['spring', 'dusk', 'clear'], light: { sky: [0.3, 0.27, 0.36], lamp: [1.35, 1.18, 0.94], fire: [0.5, 0.21, 0.07] }, lay: [['cup', -0.3, 0.745, -1.3, 20], ['cup', 0.52, 0.745, -1.16, 200], ['cup', 0.95, 0.745, -1.35, 130], ['pot', 0.42, 0.745, -1.6, 40], letter],
+  { id: 'h10', before: 'n10', title: 'Somebody Else', place: 'Skerry Point. 18:20', sky: ['temperate', 'dusk', 'clear'], light: { sky: [0.3, 0.27, 0.36], lamp: [1.35, 1.18, 0.94], fire: [0.5, 0.21, 0.07] }, lay: [['cup', -0.3, 0.745, -1.3, 20], ['cup', 0.52, 0.745, -1.16, 200], ['cup', 0.95, 0.745, -1.35, 130], ['pot', 0.42, 0.745, -1.6, 40], letter],
     cast: { nell: [-0.86, -1.42, 90, 'sit', 15], pilot: [0.3, -0.7, 180, 'sit_think'], ines: [1.46, -1.42, -90, 'chair', 15], sabre: [-1.9, 0.5, 100, 'hold'] }, beats: [
       [null, '', { cam: 'table', to: [[0.3, 1.45, 0.8], [0.3, 0.95, -2.4], 44], secs: 3 }],
       ['ines', 'So that’s what you look like. I had you taller.', { as: 'warm', cam: 'b' }],
