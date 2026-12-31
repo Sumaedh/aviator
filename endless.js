@@ -31,14 +31,15 @@ export const TAKE = {
 };
 const pick = list => list.splice(Math.floor(Math.random() * list.length), 1)[0];
 /** Who comes in wave n: how many and how well they fly. */
-export const strength = n => ({ many: Math.min(5, 1 + Math.ceil(n * 0.45)), skill: n < 3 ? 'rookie' : n < 8 ? 'veteran' : 'ace', tough: n < 10 ? 1 : Math.max(0.35, 1 - (n - 9) * 0.06) });
+export const strength = n => ({ many: Math.min(5, 1 + Math.ceil(n * 0.45)), skill: n < 4 ? 'rookie' : n < 9 ? 'veteran' : 'ace', tough: n < 10 ? Math.max(1, 1.9 - n * 0.15) : Math.max(0.35, 1 - (n - 9) * 0.06) });
+const TIRED = { pull: 0.4, aim: 0.04, react: 2, burst: 0.4 };   // whoever has fought for minutes: an even duel must not circle for ever
 
 export class Run {
   constructor(s, api) {
     Object.assign(this, { s, api, p: s.player, battle: s.battle, era: s.era, n: 0, done: 0, gain: 1, had: {}, bag: [[], []], on: [], foes: [], phase: 'calm', t: 5, offer: null, left: 0, high: 0 });
     const hold = (kind, many, o) => Array.from({ length: many }, () => api.hold(kind, o)), names = Object.keys(ACES);
     this.pool = { light: hold('light', 6), heavy: hold('heavy', 2), bomber: hold('bomber', 2), ace: hold('light', 2).map(a => christen(a, pick(names))) };
-    this.wing = hold('wing', 2); this.wing.forEach((a, i) => { a.ai.leader = this.p; a.ai.slot = i + 1; });
+    this.p.tough = 0.75; this.wing = hold('wing', 2); this.wing.forEach((a, i) => { a.ai.leader = this.p; a.ai.slot = i + 1; });
     this.o = api.then('endless', ''); this.air = null; this.next(); this.friend();
   }
   idle(a) { return a.waiting || (!a.alive && !!a.crashed); }
@@ -56,18 +57,18 @@ export class Run {
   label() { const h = CEILING[this.era]; this.o.text = `Wave ${this.n}: ${this.on.map(k => WAVES[k].name + (k === 'low' ? `, under ${h} m (${Math.round(h * 3.28 / 100) * 100} ft)` : k === 'clock' && this.phase === 'fight' ? `, ${Math.max(0, Math.ceil(this.left))} s` : '')).join('. ')}`; }
   has(k) { return this.on.includes(k); }
   start() {
-    const { battle, api, p, n } = this, K = this.era === 'jet' ? 1 : 0.5, q = strength(n), foes = this.foes = [], add = (kind, skill = q.skill) => { const a = this.up(kind, skill, q.tough); if (a) { a.tag = 'run'; foes.push(a); } return a; };
+    const { battle, api, p, n } = this, K = this.era === 'jet' ? 1 : 0.5, q = strength(n), foes = this.foes = [], add = (kind, skill = q.skill) => { const a = this.up(kind, skill, q.tough); if (a) { a.tag = 'run'; if (n < 4 && a.stores.aam) a.stores.aam = 1; foes.push(a); } return a; };
     let many = q.many; const far = 9500 * K, bearing = (Math.random() - 0.5) * 1.6;
     if (this.has('bombers')) { const h = p.heading + bearing, x = p.pos.x + Math.sin(h) * far, z = p.pos.z - Math.cos(h) * far, across = h + Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1);
       for (let i = 0; i < (n < 7 ? 1 : 2); i++) { const a = add('bomber'), bx = x + i * 160, bz = z + i * 160, up = Math.max(900, p.pos.y - Math.max(0, terrainHeight(bx, bz))); if (a) api.raider(a, bx, bz, { x: bx + Math.sin(across) * 60000, z: bz - Math.cos(across) * 60000 }, Math.min(up, 3000)); } many = Math.max(1, many - 2); }
     if (this.has('ace')) { for (let i = 0; i < (n < 15 ? 1 : 2); i++) { const a = add('ace', 'ace'); if (a) api.near(a, far + i * 900, bearing + i * 0.4, 500); } many = Math.min(3, Math.floor(n / 5) - 1); }
-    if (this.has('swarm')) many = Math.min(8, many + 3);
+    if (this.has('swarm')) many = Math.min(8, many + (n < 5 ? 2 : 3));
     for (let i = 0; i < many; i++) { const weak = this.has('swarm') ? n < 8 ? 'rookie' : 'veteran' : undefined, a = (i % 3 === 2 && add('heavy', weak)) || add('light', weak); if (!a) break;
       if (this.has('ambush')) { api.behind(a, p, (2600 + i * 450) * K); a.pos.x += (i % 2 ? 1 : -1) * 140 * i; } else api.near(a, far + (i % 2) * 700, bearing + (i - many / 2) * 0.09, this.has('low') ? 0 : (i % 3) * 220); }
     if (this.has('guns')) { this.kept = p.stores.aam; for (const a of battle.aircraft) a.stores.aam = 0; }
     if (this.has('glass')) battle.harm = 2.5;
     if (this.has('storm')) { this.air = { ...battle.air }; Object.assign(battle.air, { x: 9, z: 4, gust: 1.5 }); }
-    this.left = this.has('clock') ? Math.round((45 + foes.length * 25) / Math.sqrt(K)) : 0; this.high = 0; this.phase = 'fight'; this.label();
+    this.left = this.has('clock') ? Math.round((45 + foes.length * 25) / Math.sqrt(K)) : 0; this.high = this.since = 0; this.phase = 'fight'; this.label();
   }
   /** Seen from the ground: a missile from below for a jet, flak for a propeller fighter. */
   seen(dt) {
@@ -80,6 +81,7 @@ export class Run {
     if (this.phase === 'calm') { const was = this.t; this.t -= dt; if (was > 3.5 && this.t <= 3.5) this.tell(); if (this.t <= 0) this.start(); return; }
     if (this.phase === 'fight') {
       for (const a of this.foes) if (a.alive && a.spec.bomber && a.pos.distanceTo(p.pos) > 22000) { a.alive = false; a.crashed = 'gone'; a.wreckDone = true; battle.events.push({ type: 'missed', text: 'A bomber got away' }); }
+      const s = this.since; this.since += dt; if (Math.floor(s / 80) !== Math.floor(this.since / 80)) for (const a of this.foes) if (a.alive && !a.spec.bomber) a.ai.skill = s > 100 ? TIRED : SKILL.rookie;
       if (this.has('low')) this.seen(dt);
       if (this.has('clock') && Math.ceil(this.left) !== Math.ceil(this.left -= dt)) this.label();
       if (this.foes.some(a => a.alive)) return;

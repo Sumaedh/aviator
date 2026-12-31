@@ -344,7 +344,7 @@ function control(dt) { // the player's hands on the aircraft, once per rules ste
   if (!p.target || !p.target.alive) { if ((hintT += dt) > 0.5) { hintT = 0; battle.cycleTarget(p, false); } }
 }
 const BUILD = (v => v ? `Version of ${new Date(v * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : '')(+new URL(import.meta.url).searchParams.get('v'));   // deploy.sh stamps the release time into the address this file is loaded from
-const WEAPON = { aam: 'Missiles', rocket: 'Rockets', bomb: 'Bombs' }, weaponBtn = document.querySelector('#pad [data-key="KeyR"]');
+const WEAPON = { aam: 'Missiles', rocket: 'Rockets', bomb: 'Bombs' }, OBEY = { '': 'Wingmen', attack: 'Attack', cover: 'Cover me' }, weaponBtn = document.querySelector('#pad [data-key="KeyR"]'), orderBtn = document.querySelector('#pad [data-key="KeyH"]');
 // What your wingmen are told: go for whatever aircraft you have chosen, stay with you and keep others off you, or fight as they like. battle.js (chooseTarget) does it.
 const ORDER = { '': ['Wingmen: fight as you like', 'Free hunting. My favourite.'], attack: ['Wingmen: attack my target', 'Your target. I’m on him.'], cover: ['Wingmen: cover me', 'Right beside you. Nobody gets near.'] };
 function orders() { const p = player, w = battle.aircraft.find(a => a.alive && a.ai.leader === p); if (!w) return hud.say('Nobody is flying with you', '#9fe0ff', 2.5);
@@ -361,6 +361,7 @@ function switches() { // key and button presses that toggle something: handled o
     const list = ['aam', 'rocket', 'bomb'].filter(k => p.spec.stores[k]); let pick = hit('KeyR') || tap(B.weapon) ? list[(list.indexOf(p.weapon) + 1) % list.length] : null;
     list.forEach((k, i) => { if (hit('Digit' + (i + 1))) pick = k; });                                // R steps through the weapons, the number keys pick one outright
     if (pick) { p.weapon = pick; hud.say(`${WEAPON[pick]}: ${p.stores[pick]} left. ${scheme() === 'touch' ? 'Fire' : 'Right mouse button or Enter'} launches, ${onScreen() ? 'Guns' : 'Space'} is the cannon`, '#9fe0ff', 3.5); }
+    if (orderBtn.textContent !== OBEY[p.order || '']) orderBtn.textContent = OBEY[p.order || ''];   // and this one what the wingmen have been told
     if (weaponBtn.textContent !== WEAPON[p.weapon]) weaponBtn.textContent = WEAPON[p.weapon];           // the on-screen button always names what Fire will launch
     if (hit('KeyT', 'Tab') || tap(B.target)) battle.cycleTarget(p, true);
     if (hit('KeyC') || tap(B.view)) { viewMode = { chase: 'cockpit', cockpit: 'flyby', flyby: 'chase' }[viewMode] || 'chase'; if (viewMode !== 'flyby') { save.view = viewMode; keep(); }   // the fly-by camera is for watching: a flight never starts in it
@@ -417,7 +418,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 45, NEWS = ['The story scenes at home are back: on many graphics chips they stayed black while the voices ran on', 'Six enemy aces with their own paint, their own way of flying and something to say: Magpie, Heron, Red Kite, Petrel, Nightjar and Jackdaw. Your service record counts the ones you have beaten', 'Fourteen levels change halfway: an escort home, a counter-attack, a general who runs for it', 'Wingmen no longer give up a chase just short of gun range', 'Since the last card: the game no longer freezes when you open it'];
+const RELEASE = 46, NEWS = ['Endless, in Free flight: every wave has a rule of its own, an ace comes every fifth, and after each you choose one thing to take with you', 'Your wingmen take orders: H tells them to attack your target, to cover you, or to fight as they like (a Wingmen button on touch screens)', 'The picture no longer stops when a ground missile is fired at a jet', 'The story scenes at home are back: on many graphics chips they stayed black while the voices ran on', 'Six enemy aces with their own paint, their own way of flying and something to say: Magpie, Heron, Red Kite, Petrel, Nightjar and Jackdaw. Your service record counts the ones you have beaten'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -780,7 +781,7 @@ function advance(dt) {
     else if (o && o.type === 'land' && p.alive && !p.onGround && p.agl < 600) hint = `Gear ${p.gearDown ? 'down ✓' : tp ? 'UP: tap Gear' : 'UP: press G'}   flaps ${p.flapsDown ? '✓' : tp ? ': tap Flaps' : ': press F'}   aim for ${(p.spec.vStall * 1.3 * KT).toFixed(0)} knots, sink under ${(p.spec.sinkLimit * 0.6 * FT * 60).toFixed(0)} ft/min`;
     else if (o && o.type === 'land' && p.onGround && p.vel.length() > 6) hint = tp ? 'Hold Brake' : 'Hold B to brake';
     else if (p.realistic && p.alive && p.fuel <= 0) hint = 'Out of fuel';
-    hud.draw(dt, { metric: save.units === 'metric', color: HUDC[save.hud] || '', player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock, lift: padLift, score: net ? null : score });
+    hud.draw(dt, { metric: save.units === 'metric', color: HUDC[save.hud] || '', player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock, lift: padLift, wait: padLift && capT > 0, score: net ? null : score });
     audio.fight(paused ? 0 : heat()); audio.update(p, { paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
     const t = mission.doneAt || mission.time, top = (net ? '' : clockText(t) + (mission.par ? `<small>${t <= mission.par[1] ? 'gold ' + clockText(mission.par[1]) : t <= mission.par[0] ? 'silver ' + clockText(mission.par[0]) : 'bronze'}</small>` : '')) + (p.realistic ? `<small>fuel ${Math.round(p.fuel)} kg</small>` : '');
     if (top !== topText) $('top').innerHTML = topText = top;
