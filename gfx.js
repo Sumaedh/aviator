@@ -136,14 +136,14 @@ export function air(material, extra, key) {
 }
 
 export const TIMES = { // sun elevation and azimuth in degrees, haze, cloud cover
-  golden: { elev: 8, az: 318, turbidity: 8, rayleigh: 3, haze: 0.000028, cover: 0.4, exposure: 0.55, sun: 7, warm: 0.45, mie: 0.005 },
-  day: { elev: 42, az: 200, turbidity: 3, rayleigh: 1.1, haze: 0.000014, cover: 0.36, exposure: 0.42, sun: 6 },
-  dusk: { elev: 3, az: 300, turbidity: 10, rayleigh: 3.4, haze: 0.000034, cover: 0.46, exposure: 0.8, sun: 6, warm: 0.6, mie: 0.006, lamps: 0.6 },
-  storm: { elev: 24, az: 160, turbidity: 14, rayleigh: 0.7, haze: 0.00007, cover: 0.66, exposure: 0.45, sun: 2.2, lamps: 0.7, bolts: true, grey: 0.6 },
-  night: { elev: 34, az: 215, turbidity: 3, rayleigh: 1, haze: 0.000016, cover: 0.34, exposure: 1.7, sun: 0.5, moon: true, lamps: 1 }
+  golden: { elev: 8, az: 318, turbidity: 8, rayleigh: 3, haze: 0.000028, cover: 0.4, exposure: 0.52, sun: 12, warm: 0.42, mie: 0.005 },
+  day: { elev: 42, az: 200, turbidity: 3, rayleigh: 1.1, haze: 0.000014, cover: 0.36, exposure: 0.31, sun: 12 },
+  dusk: { elev: 3, az: 300, turbidity: 10, rayleigh: 3.4, haze: 0.000034, cover: 0.46, exposure: 0.74, sun: 12, warm: 0.38, mie: 0.006, lamps: 0.6 },
+  storm: { elev: 24, az: 160, turbidity: 14, rayleigh: 0.7, haze: 0.00007, cover: 0.66, exposure: 0.45, sun: 1.8, lamps: 0.7, bolts: true, grey: 0.6 },
+  night: { elev: 34, az: 215, turbidity: 3, rayleigh: 1, haze: 0.000016, cover: 0.34, exposure: 1.7, sun: 0.42, moon: true, lamps: 1 }
 };
 // Weather on top of the hour: cloud closes in, the sun goes, the air thickens. A storm brings its own rain, or snow where the land is winter.
-const WEATHER = { rain: { cover: 0.72, sun: 0.25, haze: 2.6, warm: 0.3, lamps: 0.7, light: 1.15, grey: 0.85 }, snow: { cover: 0.68, sun: 0.32, haze: 4.2, warm: 0.3, lamps: 0.6, light: 1.1, grey: 0.75 } };
+const WEATHER = { rain: { cover: 0.72, sun: 0.11, haze: 2.6, warm: 0.3, lamps: 0.7, grey: 0.85 }, snow: { cover: 0.68, sun: 0.14, haze: 4.2, warm: 0.3, lamps: 0.6, grey: 0.75 } };
 
 const GROUND = { temperate: [0.1, 0.13, 0.1], autumn: [0.18, 0.12, 0.06], winter: [0.62, 0.66, 0.72], spring: [0.12, 0.18, 0.08], desert: [0.36, 0.27, 0.16], tropic: [0.08, 0.15, 0.09] };   // how much light the land sends back up, by climate
 // The air of each season and place, laid over the hour: how high the sun climbs, haze and its tint, cloud, warmth, and what lies on roofs and boughs.
@@ -190,7 +190,7 @@ void main() {
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, col * col * (3.0 - 2.0 * col), 0.6);   // the film curve rolls off softly toward white; this gives the middle its punch back
   col = mix(vec3(l), col, 1.4) * mix(vec3(0.95, 1.0, 1.07), vec3(1.05, 1.0, 0.93), smoothstep(0.1, 0.8, l));
-  col *= mix(vec3(1.0), vec3(1.13, 1.0, 0.8), uWarm * (0.35 + 0.65 * smoothstep(0.05, 0.6, l)));   // golden hour: the light itself is orange
+  col = max(col + (col.r - col.b + 0.02) * uWarm * vec3(0.55, 0.05, -0.55), 0.0);   // golden hour: what the low sun lights leans further to orange, what only the sky lights leans further to blue
   col *= 1.0 - uVig * r2 * 1.7;
   // High g: vision greys and tunnels; negative g: red. Hits flash.
   float tunnel = smoothstep(0.75 - uG * 0.7, 0.95 - uG * 0.5, sqrt(r2) * 1.6) * step(0.001, uG);
@@ -249,7 +249,7 @@ export function createStage(canvas) {
   new ResizeObserver(resize).observe(canvas); resize();
 
   function setTime(name, land = 'temperate', weather = 'clear', sunAt) {   // sunAt { az, elev }: the sun somewhere else than the hour puts it
-    time = { ...(TIMES[name] || TIMES.golden), ...sunAt }; if (time.bolts) weather = land === 'winter' ? 'snow' : 'rain'; else if (WEATHER[weather]) { const W = WEATHER[weather]; time.cover = W.cover; time.sun *= W.sun; time.haze *= W.haze; time.warm = (time.warm || 0) * W.warm; time.lamps = Math.max(time.lamps || 0, W.lamps); time.exposure *= W.light; time.grey = W.grey; } grey.value = time.grey || 0;
+    time = { ...(TIMES[name] || TIMES.golden), ...sunAt }; if (time.bolts) weather = land === 'winter' ? 'snow' : 'rain'; else if (WEATHER[weather]) { const W = WEATHER[weather]; time.cover = W.cover; time.sun *= W.sun; time.haze *= W.haze; time.warm = (time.warm || 0) * W.warm; time.lamps = Math.max(time.lamps || 0, W.lamps); time.exposure *= time.elev > 12 && !time.moon ? 1.5 : 1.15;   /* the hour's own exposure counts on the sun */ time.grey = W.grey; } grey.value = time.grey || 0;
     const P = PLACE[land] || {}, cap = P.cap || (weather === 'snow' ? [0.8, 0.84, 0.9, 0.6] : [0, 0, 0, 0]); time.haze *= P.haze || 1; if (time.elev > 12) time.elev *= P.sun || 1; if (weather === 'clear') { time.cover += P.cover || 0; time.warm = (time.warm || 0) + (P.warm || 0) * (time.moon ? 0 : 1); } AIR.uCap.value.fromArray(cap); { const k = Object.keys(GROUND).indexOf(land) * 5 + Object.keys(TIMES).indexOf(name); AIR.uDrift.value.set((k * 17300) % 47000, (k * 29900) % 53000); }   // no two skies the same
     falling = weather; AIR.uWet.value = weather === 'rain' ? 1 : 0; AIR.uFlakes.value = weather === 'snow' ? 1 : 0; AIR.uLamps.value = time.lamps || 0; AIR.uNight.value = time.moon ? 1 : 0;
     const el = time.elev * Math.PI / 180, az = time.az * Math.PI / 180, dir = AIR.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)); castShadows(dir);
@@ -264,13 +264,14 @@ export function createStage(canvas) {
     scene.add(sky);
     if (P.tint) { const t = new THREE.Color(...P.tint); away.multiply(t); toward.multiply(t); } AIR.uHaze.value.copy(away); AIR.uGlow.value.copy(toward).sub(away).multiplyScalar(0.9); AIR.uGlow.value.r = Math.max(0, AIR.uGlow.value.r); AIR.uGlow.value.g = Math.max(0, AIR.uGlow.value.g); AIR.uGlow.value.b = Math.max(0, AIR.uGlow.value.b);
     AIR.uHazeK.value = time.haze; AIR.uCover.value = time.cover;
-    // Sunlight reddens and dims as it sinks: longer path through the air.
-    const low = Math.exp(-0.22 / Math.max(Math.sin(el), 0.03));
-    if (time.moon) sun.color.setRGB(0.62, 0.76, 1); else sun.color.setRGB(1, 0.55 + 0.45 * low, 0.25 + 0.75 * low * low); sun.intensity = time.sun * (0.35 + 0.65 * low);
+    // Sunlight reddens and dims as it sinks: it comes through more air (so many times the thickness overhead), and the air takes blue first, then green.
+    // On a clear day a face turned to the sun gets three to five times the light of the whole sky (tests: light.js numbers in CLAUDE.md): that is what makes a shadow read as one.
+    const deep = 1 / (Math.sin(el) + 0.03);
+    if (time.moon) sun.color.setRGB(0.62, 0.76, 1); else sun.color.setRGB(1, Math.exp(-0.055 * deep), Math.exp(-0.18 * deep)); sun.intensity = time.sun * Math.exp(-0.05 * deep);
     AIR.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity * 0.32);
     scene.environmentIntensity = 0.9;
     floor.material.color.setRGB(...(GROUND[land] || GROUND.temperate)).multiply(new THREE.Color().copy(sun.color).multiplyScalar(sun.intensity * Math.sin(el) / Math.PI).add(AIR.uZenith.value));
-    { const Z = AIR.uZenith.value, w = (Z.r * 0.3 + Z.g * 0.6 + Z.b * 0.1) * 1.5; veil.material.color.setRGB(w * 1.04, w, w * 0.96); veil.material.opacity = Math.min(0.85, time.cover * 1.2); }
+    { const Z = AIR.uZenith.value, w = (Z.r * 0.3 + Z.g * 0.6 + Z.b * 0.1) * 1.5; veil.material.color.setRGB(w * 1.04, w, w * 0.96); veil.material.opacity = Math.min(0.85, time.cover * 0.8); }
     skyScene.add(sky, veil, floor); envRT?.dispose(); envRT = pmrem.fromScene(skyScene, 0, 1, 400000); scene.environment = envRT.texture; skyScene.remove(floor, veil); scene.add(sky);
   }
 
