@@ -1,14 +1,14 @@
-# The lines said at home, read aloud: node -e "import('./acts.js').then(m => console.log(JSON.stringify(m.ACTS)))" | python3 tools/voices.py <folder with kokoro.onnx and voices.bin> <out folder>
-# Kokoro (Apache 2.0) runs here, no service involved. Eleven speakers out of its eight British voices and a few American ones: a speaker is a mix of voices. Writes voice.wav and voice.json { words: [start, seconds] }.
-import sys, json, numpy as np, soundfile as sf
-from kokoro_onnx import Kokoro
-WHO = {'pilot': ({'bm_george': .7, 'am_michael': .3}, 1.0), 'nell': ({'bf_emma': 1}, .98), 'rook': ({'bm_lewis': .75, 'bm_daniel': .25}, 1.0), 'hale': ({'bm_daniel': .6, 'bm_lewis': .4}, .9), 'pike': ({'bm_fable': .6, 'am_puck': .4}, 1.06), 'tully': ({'bm_fable': .5, 'am_fenrir': .5}, .95),
-  'corrie': ({'bm_lewis': .5, 'am_onyx': .5}, .88), 'father': ({'bm_george': .4, 'am_onyx': .3, 'bm_lewis': .3}, .82), 'sabre': ({'bf_lily': .6, 'bf_isabella': .4}, 1.04), 'ines': ({'bf_isabella': 1}, 1.0), 'irena': ({'bf_alice': .6, 'ff_siwis': .4}, .86)}
-k = Kokoro(sys.argv[1] + '/kokoro.onnx', sys.argv[1] + '/voices.bin'); out, at, spots = [], 0.0, {}
-for act in json.load(sys.stdin):
-    for who, text, *_ in act['beats']:
-        if not text or text in spots: continue
-        mix, speed = WHO[who]; a, sr = k.create(text, voice=sum(k.get_voice_style(v) * w for v, w in mix.items()), speed=speed, lang='en-gb')
-        loud = np.flatnonzero(np.abs(a) > .012); a = a[max(0, loud[0] - 900):loud[-1] + 2600]; a = a * (.09 / np.sqrt(np.mean(a[np.abs(a) > .02] ** 2))); a = np.tanh(a * 1.1) / 1.1   # every speaker as loud as the next
-        a[-1200:] *= np.linspace(1, 0, 1200); spots[text] = [round(at, 3), round(len(a) / sr, 3)]; gap = np.zeros(int(sr * .25)); out += [a, gap]; at += (len(a) + len(gap)) / sr; print(act['id'], who, spots[text][1], flush=True)
-sf.write(sys.argv[2] + '/voice.wav', np.concatenate(out), sr); json.dump(spots, open(sys.argv[2] + '/voice.json', 'w'), ensure_ascii=False)
+# The spoken lines, from single recordings to the three files the game reads: python3 tools/voices.py <lines.json> <out folder> <folder of recordings> [<folder that wins> ...]
+# lines.json (tools/lines.json): [key, who, words exactly as the game shows them, how it is acted, home|walk|intro|radio]; a recording is <key>.wav or .mp3. Writes voice.wav, hale.wav and radio.wav with { words: [start, seconds] } beside each.
+# The recordings: first set by VoxCPM2 (Apache 2.0, run on our own machine), voices invented from a description; second set by ElevenLabs through vidIQ. Nobody's real voice is copied.
+import sys, json, os, numpy as np, soundfile as sf, librosa
+SR = 44100; L = json.load(open(sys.argv[1])); out = sys.argv[2]; dirs = sys.argv[3:][::-1]; books = {'voice': ([], {}, [0.0]), 'hale': ([], {}, [0.0]), 'radio': ([], {}, [0.0])}; missing = []
+for key, who, words, _, kind in L:
+    f = next((p for d in dirs for x in ('.mp3', '.wav') if os.path.exists(p := f'{d}/{key}{x}')), None)
+    if not f: missing.append(key); continue
+    a, _ = librosa.load(f, sr=SR, mono=True); a = librosa.effects.trim(a, top_db=38, frame_length=1024, hop_length=256)[1]; b, _ = librosa.load(f, sr=SR, mono=True); a = b[max(0, a[0] - 900):a[1] + 2600]
+    loud = np.sqrt(np.mean(a[np.abs(a) > .02 * np.abs(a).max() + 1e-4] ** 2)); a = np.tanh(a * (.09 / loud) * 1.1) / 1.1; a[:300] *= np.linspace(0, 1, 300); a[-1200:] *= np.linspace(1, 0, 1200)   # every speaker as loud as the next
+    tape, spots, at = books[{'home': 'voice', 'radio': 'radio'}.get(kind, 'hale')]; spots[words] = [round(at[0], 3), round(len(a) / SR, 3)]; gap = np.zeros(int(SR * .25)); tape += [a, gap]; at[0] += (len(a) + len(gap)) / SR
+for n, (tape, spots, at) in books.items():
+    if tape: sf.write(f'{out}/{n}.wav', np.concatenate(tape), SR); json.dump(spots, open(f'{out}/{n}.json', 'w'), ensure_ascii=False); print(n, len(spots), 'lines', round(at[0]), 's')
+print('missing:', ' '.join(missing) or 'none')
