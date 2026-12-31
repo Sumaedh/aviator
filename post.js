@@ -77,7 +77,7 @@ void main() {
       float a = 1.0 - exp(-d * dt * 0.0085); acc += T * a * c; tm += T * a * (t - dt); T *= 1.0 - a;
     } else in_ -= 1.0;
   }
-  float w = 1.0 - T; if (w > 0.001) { tm /= w; acc = applyAir(acc / w, cameraPosition + rd * tm) * w; } else tm = sky ? t0 + span * 0.3 : min(far, 60000.0);
+  float w = 1.0 - T; if (w > 0.001) { tm /= w; float f = 1.0 - smoothstep(38000.0, 57000.0, tm); acc = applyAir(acc / w, cameraPosition + rd * tm) * w * f; w *= f; T = 1.0 - w; } else tm = sky ? t0 + span * 0.3 : min(far, 60000.0);
   if (uMistK > 0.0) {   // mist: cold air that has run down into the valleys and lies there, level on top, thin at its edges (uMist: how high it reaches at each place)
     float ma = (MIST_HI - cameraPosition.y) / rd.y, mb = (-5.0 - cameraPosition.y) / rd.y, m0 = max(min(ma, mb), 400.0), m1 = min(min(max(ma, mb), far), 24000.0);
     if (m1 > m0 && abs(rd.y) > 1e-5) { float ms = min(m1 - m0, 12000.0), Tm = 1.0, mt = 0.0; vec3 mc = vec3(0.0);
@@ -94,11 +94,12 @@ void main() {
 const GATHER = `varying vec2 vUv; uniform sampler2D tNow, tDist, tOld; uniform mat4 uBack; uniform float uKeep; uniform ivec2 uOff;\n${DEPTH}
 void main() {
   ivec2 P = ivec2(gl_FragCoord.xy), top = textureSize(tNow, 0) - 1, p = min(P >> 1, top); vec2 at = spot(P); float z = zAt(ivec2(at)), kind = z > 1e8 ? 0.0 : z >= 400.0 ? 1.0 : texelFetch(tDist, p, 0).g >= z ? 0.0 : 2.0, W = 0.0, t = texelFetch(tDist, p, 0).r; vec4 lo = vec4(1e9), hi = vec4(-1e9), sum = vec4(0.0);
-  for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { ivec2 o = clamp(p + ivec2(x, y), ivec2(0), top); vec4 d = texelFetch(tDist, o, 0), n = texelFetch(tNow, o, 0); if (abs(d.b - kind) > 0.5 && (n.a > 0.1 || d.r > z * 0.95)) continue;   // open sky is not mixed with the land in front of it, or a ridge wears a pale rim; a cloud that hides both is one cloud
-    vec2 e = max(2.3 - abs(vec2(P - (p + ivec2(x, y)) * 2 - uOff)), 0.0); float k = e.x * e.y + 1e-4; lo = min(lo, n); hi = max(hi, n); sum += n * k; W += k; }
+  float many = 0.0;   // along a ridge only a few of the nine belong to the sky, and one frame in which those few missed the cloud showed as a dark dash: there the next ring is asked too
+  for (int i = 0; i < 25; i++) { if (i == 9 && many > 3.5) break; ivec2 g = i < 9 ? ivec2(i % 3, i / 3) - 1 : i < 14 ? ivec2(i - 11, -2) : i < 19 ? ivec2(i - 16, 2) : i < 22 ? ivec2(-2, i - 20) : ivec2(2, i - 23), o = clamp(p + g, ivec2(0), top); vec4 d = texelFetch(tDist, o, 0), n = texelFetch(tNow, o, 0); if (abs(d.b - kind) > 0.5 && (n.a > 0.1 || d.r > z * 0.95)) continue;   // open sky is not mixed with the land in front of it, or a ridge wears a pale rim; a cloud that hides both is one cloud
+    vec2 e = max(2.3 - abs(vec2(P - (p + g) * 2 - uOff)), 0.0); float k = e.x * e.y + (i < 9 ? 1e-4 : 0.3); if (i < 9) many += 1.0; lo = min(lo, n); hi = max(hi, n); sum += n * k; W += k; }
   vec4 c = kind > 1.5 ? vec4(0.0, 0.0, 0.0, 1.0) : texelFetch(tNow, p, 0); if (W == 0.0) { lo = hi = sum = c; W = 1.0; } sum /= W; bool mine = (P & 1) == uOff && abs(texelFetch(tDist, p, 0).b - kind) < 0.5;
   vec3 rv = normalize(ray(at / uSize)); vec4 q = uBack * vec4(rv * max(t, 200.0), 1.0); vec2 uv = q.xy / q.w * 0.5 + 0.5; float ok = uKeep * step(0.0, q.w) * step(abs(uv.x - 0.5), 0.5) * step(abs(uv.y - 0.5), 0.5); uv = uv * uSize / (uD * 0.5) / vec2(textureSize(tOld, 0));
-  vec4 r = (hi - lo) * 0.25; gl_FragColor = mix(mine ? mix(c, sum, 0.35) : sum, clamp(texture2D(tOld, uv), lo - r, hi + r), ok * (mine ? 0.72 : 0.96));
+  vec4 r = (hi - lo) * 0.25; gl_FragColor = mix(mine ? mix(c, sum, 0.35) : sum, clamp(texture2D(tOld, uv), lo - r, hi + r), ok * (many < 3.5 ? 0.5 : mine ? 0.72 : 0.96));
 }`;
 // Contact shade: how much of the sky nearby surfaces hide from each spot: under a wing, in a wheel well, where a hangar meets the ground. Never black: light bounces into every corner.
 const SHADE = `varying vec2 vUv;\n${DEPTH}
@@ -172,7 +173,7 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
   const HALF = { type: THREE.HalfFloatType, depthBuffer: false }, rt = (o = HALF) => new THREE.WebGLRenderTarget(4, 4, o), quad = new FullScreenQuad(), size = new THREE.Vector2(), sizeOut = new THREE.Vector2();
   const D = { tDepth: { value: null }, uProj: { value: new THREE.Vector4() }, uNF: V2(), uSize: { value: size }, uD: { value: 2 }, uPit: { value: 0 } };
   const pass = (frag, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: frag, depthTest: false, depthWrite: false, toneMapped: false });
-  let world, samples = 4; const lit = rt(), now = new THREE.WebGLRenderTarget(4, 4, { ...HALF, count: 2 }), old = [rt(), rt()], shade = [rt({ depthBuffer: false }), rt({ depthBuffer: false })], down = [0, 1, 2, 3, 4].map(() => rt()), up = [0, 1, 2, 3].map(() => rt()), beam = rt(), flat = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, count: 2 }), whole = [0, 1].map(() => rt({ depthBuffer: false, type: 'UNSIGNED_INT_2_10_10_10_REV', internalFormat: 'RGB10_A2' })), puff = rt(); scene.add(blanket); blanket.material.uniforms.tPuff.value = puff.texture;
+  let world, samples = 4, many = 4; const lit = rt(), now = new THREE.WebGLRenderTarget(4, 4, { ...HALF, count: 2 }), old = [rt(), rt()], shade = [rt({ depthBuffer: false }), rt({ depthBuffer: false })], down = [0, 1, 2, 3, 4].map(() => rt()), up = [0, 1, 2, 3].map(() => rt()), beam = rt(), flat = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, count: 2 }), whole = [0, 1].map(() => rt({ depthBuffer: false, type: 'UNSIGNED_INT_2_10_10_10_REV', internalFormat: 'RGB10_A2' })), puff = rt(); scene.add(blanket); blanket.material.uniforms.tPuff.value = puff.texture;
   Object.assign(flat.textures[1], { type: THREE.HalfFloatType, format: THREE.RGBAFormat }); for (const t of [...now.textures, ...flat.textures, ...shade.map(t => t.texture)]) t.minFilter = t.magFilter = t === flat.textures[1] ? THREE.LinearFilter : THREE.NearestFilter;
   const cloudU = { ...AIR, ...D, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() }, uFrame: { value: 0 }, uSteps: { value: 24 }, uOff: { value: new THREE.Vector2() }, uMist: { value: null }, uMistK: { value: 0 } }, back = { value: new THREE.Matrix4() }, keep = { value: 0 }, jit = { value: new THREE.Vector2() };   // jit: how far to one side this frame is drawn, in shares of the picture
   const still = { value: new THREE.Vector4() }; cloudU.uProj = still; const M = { cloud: pass(CLOUD(airGlsl), cloudU), gather: pass(GATHER, { ...D, uProj: still, tNow: { value: now.textures[0] }, tDist: { value: now.textures[1] }, tOld: { value: null }, uBack: back, uKeep: keep, uOff: cloudU.uOff }), shade: pass(SHADE, D), soften: pass(SOFTEN, { ...D, tNow: { value: shade[0].texture } }),
@@ -195,20 +196,21 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
   const square = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   let hole0 = [1, 1, 0, 0];   // through a window only the window's part of the world is drawn, with a rim for the blurs
   const only = h => { for (const t of [world, lit, now, ...old, ...shade, puff]) { t.scissorTest = !!h; if (!h) continue; const x = Math.max(0, Math.floor((h[0] - 0.02) * t.width)), y = Math.max(0, Math.floor((h[1] - 0.03) * t.height)); t.scissor.set(x, y, Math.max(1, Math.ceil((h[2] + 0.02) * t.width) - x), Math.max(1, Math.ceil((h[3] + 0.03) * t.height) - y)); } };
+  const sampled = (w, h, s) => { if (world && s === samples) return; world?.dispose(); samples = s; world = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }); M.lay.uniforms.tDiffuse.value = world.texture; D.tDepth.value = world.depthTexture; };
   return {
     /** Hands over every pass's program at once, each for the kind of picture it is drawn into. */
     warm() { const flatCam = new THREE.OrthographicCamera(), was = renderer.getRenderTarget(); for (const k in M) { const to = { lens: flat, join: whole[0], show: null }[k]; square.material = M[k]; renderer.setRenderTarget(to === undefined ? lit : to); renderer.compile(square, flatCam); } renderer.setRenderTarget(was); },
     cloudU, get samples() { return samples; },
     setSize(w, h, outW, outH, q, lite) {   // w, h: pixels the world is drawn at; outW, outH: pixels on the screen
       const s = [0, 2, 4, 4][q], d = lite ? 5 : [4, 4, 4, 3][q]; plain = lite;   // measured on Intel graphics: clouds at a half size cost more than everything else together, at a quarter they look the same
-      if (!world || s !== samples) { world?.dispose(); samples = s; world = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }); M.lay.uniforms.tDiffuse.value = world.texture; D.tDepth.value = world.depthTexture; }
+      many = s; sampled(w, h, indoors ? Math.max(2, s) : s);
       if (sizeOut.x !== outW || sizeOut.y !== outH) { for (const t of whole) t.setSize(outW, outH); cut = true; } size.set(w, h); sizeOut.set(outW, outH); D.uD.value = d; cloudU.uSteps.value = lite ? 12 : [16, 18, 20, 32][q]; world.setSize(w, h); lit.setSize(w, h); puff.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); flat.setSize(w, h); const lw = Math.ceil(w / d), lh = Math.ceil(h / d); for (const t of [now, ...shade]) t.setSize(lw, lh); for (const t of old) t.setSize(lw * 2, lh * 2);
       down.forEach((t, i) => t.setSize(Math.max(2, w >> i + 1), Math.max(2, h >> i + 1))); up.forEach((t, i) => t.setSize(down[i].width, down[i].height)); beam.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); fresh = true;
     },
     render(dt, list, room) {   // room: a scene of its own that stands over the finished world (home.js), which then shows only through its windows
       const inside = !!room?.on, hole = inside ? room.sees() : null, blind = inside && !hole; if (hole && !hole.every((x, i) => (i < 2 ? hole0[i] - x : x - hole0[i]) < 0.01)) fresh = true; only(hole); if (hole) hole0 = hole;
       const steps = Math.min(64, Math.ceil(8 * (sizeOut.x / size.x) ** 2)), J = jit.value; turn = turn % steps + 1; J.set((halton(turn, 2) - 0.5) / size.x, (halton(turn, 3) - 0.5) / size.y); const aside = (c, k) => { const e = c.projectionMatrix.elements; e[8] -= 2 * J.x * k; e[9] -= 2 * J.y * k; };
-      { const e = camera.projectionMatrix.elements; still.value.set(1 / e[0], 1 / e[5], e[8], e[9]); } aside(camera, 1); if (inside) aside(room.camera, 1); if (inside !== indoors) { indoors = inside; cut = true; }
+      { const e = camera.projectionMatrix.elements; still.value.set(1 / e[0], 1 / e[5], e[8], e[9]); } aside(camera, 1); if (inside) aside(room.camera, 1); if (inside !== indoors) { indoors = inside; cut = true; sampled(size.x, size.y, inside ? Math.max(2, many) : many); }   // a room is all edges close by, and hair needs the samples
       const e = camera.projectionMatrix.elements; D.uProj.value.set(1 / e[0], 1 / e[5], e[8], e[9]); D.uNF.value.set(camera.near, camera.far); D.uPit.value = pit.on ? 1 : 0;
       if (blind) { fresh = true; for (const a of lensU.uMov.value) a.w = -1; lensU.uShutter.value = 0; } else {
       AIR.uFine.value = Math.min(1, size.x / sizeOut.x); renderer.setRenderTarget(world); renderer.clear(); renderer.render(scene, camera); if (pit.on) { renderer.autoClear = false; pit.before(); aside(pit.camera, 1); renderer.render(scene, pit.camera); pit.after(); renderer.autoClear = true; } AIR.uFine.value = 1;
