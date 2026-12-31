@@ -43,7 +43,7 @@ const save = Object.assign({ medals: {}, best: {}, coins: 0, owned: ['standard']
 let dirty = false;
 const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
-stage.onPace = (k, s, l) => { try { localStorage.setItem('aviator.pace', JSON.stringify([k, s, l])); } catch { } };   // what Auto has settled on for this computer, so the next visit starts there instead of stuttering its way down again
+stage.onPace = (k, s, l) => { try { localStorage.setItem('aviator.pace', JSON.stringify([k, s, l])); } catch { } const b = $('foot').querySelector('button b'); if (b) b.textContent = graphics(); };   // what Auto has settled on for this computer, so the next visit starts there instead of stuttering its way down again
 if (save.quality === 'ultra' && !save.ultra) save.quality = 'auto';   // Ultra saved before release 48 does not say whether anyone meant it, and it is far too much for most computers: ask again. save.ultra is set when it is chosen by hand
 function settle() { try { stage.quality = PHONE ? 0 : 1; stage.lite = PHONE; const [k, s, l] = JSON.parse(localStorage.getItem('aviator.pace')); if ([0, 1, 2].includes(k) && s >= 0.5 && s <= 1.2) { stage.quality = k; stage.scale = s; stage.lite = !!l; } } catch { } }   // a first visit starts in the middle, on a phone at the bottom, and works its way up
 if (!TEST) settle();
