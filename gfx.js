@@ -12,6 +12,7 @@ export const AIR = {
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uHaze: { value: new THREE.Color(0.6, 0.7, 0.8) }, uGlow: { value: new THREE.Color(1, 0.7, 0.4) },
   uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uNoise: { value: null }, uVol: { value: null }, uCover: { value: 0.4 },
   uShade: { value: null }, uShadeBox: { value: new THREE.Vector4() },
+  uFar: { value: null }, uFarM: { value: new THREE.Matrix4() }, uFarAt: { value: new THREE.Vector4(1e9, 1e9, 1, 1) }, uFarNear: { value: new THREE.Vector3() }, uFarLift: { value: new THREE.Vector3(1, 1, 1) },   // the far shadows (shade.js): the picture, world to picture, its middle (x, z) with reach and a margin in depth; the middle of the sun's own shadow map; a texel and a half in metres, each way
   uReflect: { value: null }, uReflectM: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uMirrorY: { value: 0 },   // the mirror picture of land, ships and aircraft, and the height of the water it was made for: the sea, or a wet runway
   uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
   uBeamP: { value: new THREE.Vector3() }, uBeamD: { value: new THREE.Vector4(0, 0, -1, 0) },   // wet ground, rain and snow falling, lamps lit (0 to 1), stars; the landing light: where it is, where it points, how bright
@@ -52,6 +53,13 @@ export const AIR_GLSL = `
 uniform vec3 uSunDir, uSunCol, uHaze, uGlow, uZenith; uniform float uHazeK, uTime, uCover; uniform sampler2D uNoise, uShade, uReflect; uniform sampler3D uVol; uniform vec4 uShadeBox; uniform mat4 uReflectM; uniform float uReflectOn, uMirrorY, uWet, uRainOn, uFlakes, uLamps, uNight; uniform vec3 uBeamP; uniform vec4 uBeamD, uCap; uniform vec2 uDrift;
 // 1 in sunlight, 0 where a mountain stands between this point and the sun.
 float sunlit(vec3 wp) { return smoothstep(-14.0, 30.0, wp.y - texture2D(uShade, (wp.xz - uShadeBox.xy) * uShadeBox.zw).r); }
+// 1 in sunlight, 0 in the shadow of a building or a tree up to a kilometre off (shade.js). n: which way the surface faces. Near the aircraft the sun's own, finer shadow map does the work.
+uniform highp sampler2DShadow uFar; uniform mat4 uFarM; uniform vec4 uFarAt; uniform vec3 uFarNear, uFarLift;
+float farlit(vec3 wp, vec3 n) {
+  float k = (1.0 - smoothstep(0.8, 1.0, distance(wp.xz, uFarAt.xy) / uFarAt.z)) * smoothstep(45.0, 66.0, distance(wp, uFarNear)); if (k <= 0.0) return 1.0;
+  vec3 q = (uFarM * vec4(wp + n * uFarLift, 1.0)).xyz;   // read a texel off the surface, so that a roof does not shade itself
+  return 1.0 - k * (1.0 - texture(uFar, vec3(q.xy, q.z - uFarAt.w)));
+}
 float noise3(vec3 x) { vec3 p = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); vec2 uv = (p.xy + vec2(37.0, 17.0) * p.z) + f.xy; vec2 rg = textureLod(uNoise, (uv + 0.5) / 256.0, 0.0).yx; return mix(rg.x, rg.y, f.z); }
 const float CLOUD_LO = 1900.0, CLOUD_HI = 3900.0;
 // How thick the cloud is at a point: banks a few kilometres across, heaped into towers with flat bases, their edges eaten into wisps (fine 1; 0 leaves the wisps out).
@@ -96,6 +104,11 @@ vec3 applyAir(vec3 col, vec3 wp) {
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogWorld;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogWorld = transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition;\n#endif';
 THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n varying vec3 vFogWorld;\n' + AIR_GLSL + '\n#endif';
+// The far shadows take the sun's light away exactly as its own shadow map does, so the two meet without a seam.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );
+		#if defined( USE_FOG ) && UNROLLED_LOOP_INDEX == 0
+		directLight.color *= farlit( vFogWorld, inverseTransformDirection( geometryNormal, viewMatrix ) );
+		#endif`);
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   float lit_ = sunlit(vFogWorld);                                                                      // in a mountain's shadow only the blue light of the sky is left
   #if defined(STANDARD) && NUM_DIR_LIGHTS > 0
@@ -285,7 +298,7 @@ export function createStage(canvas) {
     lens.uSunVis.value += ((inFront ? Math.min(1, time.sun / 5) * (1 - 0.6 * Math.max(0, time.cover - 0.45) / 0.25) : 0) - lens.uSunVis.value) * (dt ? Math.min(1, dt * 6) : 1); if (inFront) lens.uSunUv.value.set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5); // a still frame (dt 0) shows the glare a moving one would have settled to
     lens.uDrops.value += ((falling === 'rain' && pit.on && camera.position.y < 1900 ? 1 : 0) - lens.uDrops.value) * (dt ? Math.min(1, dt * 2) : 1); weather.update(dt, camera, falling, drawnH);
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
-    sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300);
+    sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
     const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; timed(() => { if (!room?.on || room.sees()) reflect(); post.render(dt, movers, room); }); pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
