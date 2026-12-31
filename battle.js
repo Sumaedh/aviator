@@ -24,6 +24,7 @@ const hidden = (g, p) => { const n = Math.ceil(Math.hypot(p.x - g.x, p.z - g.z) 
 const rnd = (s = 1) => (Math.random() * 2 - 1) * s, ZERO = new Vector3();
 
 // Where to point so that rounds fired now meet the target: bullets keep the shooter's velocity and drop with gravity.
+const RELOAD = 12, CATCH = Math.cos(0.13), HOLD = Math.cos(0.2), REACH = 0.35;   // seconds; radians off the nose where sight() takes hold and lets go; radians a second it follows
 export function leadDirection(from, fromVel, to, toVel, muzzle, out) {
   let t = from.distanceTo(to) / muzzle;
   for (let i = 0; i < 3; i++) { out.copy(to).sub(from).addScaledVector(toVel, t).addScaledVector(fromVel, -t); out.y += 0.5 * G * t * t; t = out.length() / muzzle; }
@@ -115,18 +116,18 @@ export class Battle {
       muzzle(T, S, S.side, a, d); a.applyQuaternion(ac.quat).add(ac.pos); qi.copy(ac.quat).invert();
       if (!ac.ai.noGuns) for (const o of this.aircraft) { if (!o.alive || o.team === ac.team) continue; const r = o.pos.distanceTo(a); if (r > near) continue;
         leadDirection(a, ac.vel, o.pos, o.vel, g.speed, b).applyQuaternion(qi); const y = T.aft ? Math.atan2(b.x, b.z) : Math.atan2(-b.x, -b.z), u = Math.asin(clamp(b.y, -1, 1)); if (Math.abs(y) > F[0] || u < F[1] || u > F[2]) continue; near = r; yaw = y; up = u; }
-      const seen = near < g.reach, w = this.time + k * 2.1 + ac.idx; if (seen) { yaw += 0.013 * Math.sin(w * 1.7); up += 0.011 * Math.sin(w * 2.3); }
+      const seen = near < g.reach, w = this.time + k * 2.1 + ac.idx; if (seen) { yaw += 0.024 * Math.sin(w * 1.7); up += 0.02 * Math.sin(w * 2.3); }
       let dy = yaw - S.yaw; if (F[0] > 3) dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const du = up - S.up, turn = 1.6 * dt; S.yaw += clamp(dy, -turn, turn); S.up += clamp(du, -turn, turn);
       S.t -= dt; if (!seen) continue; if (S.t < -0.9) S.t = 1.3; if (S.t <= 0 || Math.abs(dy) + Math.abs(du) > 0.06 || (S.acc += g.rate * dt) < 1) continue;
       S.acc -= 1; S.side = -S.side; muzzle(T, S, S.side, a, d); this.shoot(ac, a.applyQuaternion(ac.quat).add(ac.pos), d.applyQuaternion(ac.quat), g, ac.idx); this.events.push({ type: 'gun', ac, n: 1, turret: S }); }
   }
   weapons(ac, dt) {
     const s = ac.spec, tr = ac.trigger;
-    ac.fireT -= dt; ac.flareT -= dt;
+    ac.fireT -= dt; ac.flareT -= dt; if (ac.reload > 0 && (ac.reload -= dt) <= 0 && !ac.ammo) { ac.ammo = Math.round(s.gun.ammo * 0.35); this.events.push({ type: 'loaded' }); }   // the player's guns come back: without this a long fight could be neither won nor lost
     if (tr.gun && ac.ammo > 0) {
       ac.gunAcc += s.gun.rate * dt; let n = 0;
       while (ac.gunAcc >= 1 && ac.ammo > 0) { ac.gunAcc -= 1; ac.ammo--; n++; const p = s.gun.ports[ac.port++ % s.gun.ports.length]; this.shoot(ac, a.set(p[0], p[1], p[2]).multiplyScalar(s.scale || 1).applyQuaternion(ac.quat).add(ac.pos), this.gunLine(ac, b), s.gun, ac.idx); }
-      if (n) this.events.push({ type: 'gun', ac, n });
+      if (n) this.events.push({ type: 'gun', ac, n }); if (!ac.ammo && ac.player && !ac.realistic && !this.net) { ac.reload = RELOAD; this.events.push({ type: 'empty', secs: RELOAD }); }
     } else ac.gunAcc = Math.min(ac.gunAcc, 1);
     // Missile lock: hold the target inside the seeker cone.
     const t = ac.target;
@@ -159,6 +160,29 @@ export class Battle {
     leadDirection(ac.pos, ac.vel, t.pos, t.vel, ac.spec.gun.speed, e); const off = Math.acos(clamp(e.dot(out), -1, 1));
     return off < help ? out.lerp(e, off < help * 0.6 ? 1 : (help - off) / (help * 0.4)).normalize() : out;
   }
+  /** Assisted on keys, a gamepad, a thumb or a free pointer: once the nose is within seven degrees of the firing solution on the chosen aircraft, `out` is where to point to keep it there, and the guns can be brought on
+   *  without a mouse. sx, climb: what the stick asks for (right, up). Pushed on past the solution for half a second it lets go; so it does when the target turns faster than it follows (REACH), near the ground and beyond gun range. */
+  sight(ac, sx, climb, dt, out) {
+    const t = ac.target, S = ac.sightD ??= new Vector3(); ac.forward(f); if (!ac.sighted) S.copy(f);
+    if (!t?.alive || !t.spec || t.team === ac.team || ac.onGround || ac.gearDown || ac.agl < 150 || t.pos.distanceTo(ac.pos) > 1300) return ac.sighted = false;
+    leadDirection(ac.pos, ac.vel, t.pos, t.vel, ac.spec.gun.speed, e); if (e.dot(f) < (ac.sighted ? HOLD : CATCH) || t.forward(d).dot(e) < -0.35) return ac.sighted = false;   // not head-on: that pass would be a gift
+    const dy = Math.atan2(e.x, -e.z) - Math.atan2(f.x, -f.z), side = Math.atan2(Math.sin(dy), Math.cos(dy)), up = Math.asin(e.y) - Math.asin(f.y), past = (Math.abs(sx) > 0.3 && side * Math.sign(sx) < 0.02) || (Math.abs(climb) > 0.3 && up * Math.sign(climb) < 0.02);
+    ac.pastT = past ? (ac.pastT || 0) + dt : 0; if (ac.pastT > 0.5) return ac.sighted = false;
+    const off = Math.acos(clamp(S.dot(e), -1, 1)), k = off < 1e-4 ? 1 : Math.min(1, REACH * dt / off); S.lerp(e, k).normalize(); ac.sighted = true; return out.copy(S) && true;
+  }
+  /** Assisted, wheels up: is this the last moment to pull up? Follows the path of a pull that begins once the wings are level, half a second at a time, against the ground under it; until the wings are level the lift goes on pulling where it pulls now (`fall`). */
+  late(ac) {
+    if (ac.onGround || ac.gearDown || !ac.alive) { ac.saving = 0; return false; }
+    const s = ac.spec, v = ac.vel, V = Math.max(1, v.length()), n = clamp(0.6 * (ac.ias / s.vStall) ** 2, 1.3, s.gMax * 0.52), up = clamp(a.set(0, 1, 0).applyQuaternion(ac.quat).y, -1, 1), wait = 0.9 + Math.acos(up) / s.pMax * 1.2, fall = Math.min(0, ac.g * up - 1) * G, room = ac.saving ? 40 : clamp(ac.agl * 0.5, 3, 15), flat = Math.max(1, Math.hypot(v.x, v.z));   // once it has hold it climbs to 40 m before it lets go
+    if (ac.saving && v.y < 3) return true;
+    for (let t = 0.5, y = ac.pos.y, x = ac.pos.x, z = ac.pos.z, path = Math.asin(clamp(v.y / V, -1, 1)); t <= 10; t += 0.5) {
+      const c = Math.cos(path), on = clamp(t - wait, 0, 0.5); path = Math.min(1.1, path + (fall * c * (0.5 - on) + (n - c) * G * on) / V); y += Math.sin(path) * V * 0.5; const k = Math.cos(path) * V / flat * 0.5; x += v.x * k; z += v.z * k;
+      if (y < surface(x, z, y).h + room) { ac.saving = 1; return true; } if (path > 0.5 && y > ac.pos.y + 200 && !ac.saving) break;
+    }
+    return ac.saving > 0 && (ac.saving -= 1 / 60) > 0;   // the way is clear: another second, or somebody still pushing brings it straight back
+  }
+  /** Where the nose goes while late() holds: up and ahead, and steeper than the path it is already on when a hillside is in the way. shortcut: it never turns, so a propeller fighter low and slow against a cliff still hits it; look to both sides if that turns out to happen to people. */
+  haul(ac, out) { const v = ac.vel, h = Math.atan2(v.x, -v.z), e = clamp(Math.asin(v.y / Math.max(1, v.length())) + 0.35, 0.45, 1.2); return out.set(Math.sin(h) * Math.cos(e), Math.sin(e), -Math.cos(h) * Math.cos(e)); }
   shoot(owner, pos, dir, gun, ownerIdx) {
     if (this.nb >= MAXB) return;
     const i = this.nb++, B = this.b, vel = owner.vel || ZERO;
@@ -332,7 +356,7 @@ export class Battle {
     if (ai.mode === 'cruise') {
       const wp = ai.waypoint;
       if (wp) { d.set(wp.x - ac.pos.x, 0, wp.z - ac.pos.z); ai.wpDist = d.length(); d.normalize(); d.y = clamp((wp.y - ac.pos.y) / 1500, -0.2, 0.2); steer(ac, d.normalize(), 0.6); }
-      inp.throttle = (ai.pace || 0.8) - 0.1 * (ac.dead || 0);
+      inp.throttle = (ai.pace ? clamp(0.3 + (ai.pace - speed) * 0.02, 0.05, 0.8) : 0.8) - 0.1 * (ac.dead || 0);   // pace: the speed he holds, m/s
       return;
     }
     // 6. Attack.

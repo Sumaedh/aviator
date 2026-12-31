@@ -1,6 +1,6 @@
-// Sound made on the spot with Web Audio: engine, wind, guns, missiles, explosions and cockpit warning tones. Speech and music are recordings.
+// Sound with Web Audio. Engines, wind, guns, missiles, explosions, speech and music are recordings; warning tones and small things are made on the spot, and so is the rest until its recording has come.
 export function createAudio() {
-  let ctx = null, master, duck, radioIn, radioOut, voiceOut, line = null, voices = 'all', noiseBuf, n = {}, muted = false, vol = 0.5;
+  let ctx = null, master, duck, radioIn, radioOut, voiceOut, line = null, voices = 'all', noiseBuf, n = {}, muted = false, vol = 0.5; const STAMP = new URL(import.meta.url).search;
   const noise = () => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(); return s; };
   const chain = (...nodes) => { for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]); return nodes; };
   const gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
@@ -22,10 +22,17 @@ export function createAudio() {
     n.p1 = osc('sawtooth', 70); n.p2 = osc('sawtooth', 71.5); n.propF = filter('lowpass', 520); n.propG = gain(0); n.p1.connect(n.propF); chain(n.p2, n.propF, n.propG, master);
     n.windF = filter('bandpass', 900, 0.5); n.windG = gain(0); chain(noise(), n.windF, n.windG, master);
     n.gunLfo = osc('square', 30); n.gunAm = gain(0); n.gunG = gain(0); n.gunLfo.connect(n.gunAm.gain); chain(noise(), filter('bandpass', 900, 0.8), n.gunAm, n.gunG, master);
-    n.tone = osc('square', 900); n.toneG = gain(0); chain(n.tone, filter('lowpass', 3000), n.toneG, master); room(); read('radio'); read('hale'); if (want) tune(want);
+    n.tone = osc('square', 900); n.toneG = gain(0); chain(n.tone, filter('lowpass', 3000), n.toneG, master); real(); room(); read('radio'); read('hale'); if (want) tune(want);
   }
+  // Engines, guns, explosions and hits (tools/sounds.py): one tape, and where on it each piece starts and how long it is. Loops run all the time and are only turned up and down, all through `shell`, which is the canopy when you sit under it.
+  const tape = Promise.all([fetch(`assets/sounds.mp3${STAMP}`).then(r => { if (!r.ok) throw Error(r.status); return r.arrayBuffer(); }), fetch(`assets/sounds.json${STAMP}`).then(r => r.json())]).catch(e => { console.warn('sounds not loaded, made-up ones instead:', e); }); let R = null, laid = null, fired = false;
+  function real() { laid = tape.then(async got => { if (!got) return; const b = await ctx.decodeAudioData(got[0]), shell = filter('lowpass', 20000, 0.5), g = {}, s = {}; shell.connect(master);
+    for (const [k, [at, secs, round]] of Object.entries(got[1])) if (round) { const o = s[k] = ctx.createBufferSource(); o.buffer = b; o.loop = true; o.loopStart = at; o.loopEnd = at + secs; g[k] = gain(0); chain(o, g[k], shell); o.start(0, at + Math.random() * secs); } R = { b, spots: got[1], shell, g, s }; }).catch(e => console.warn('sounds not loaded, made-up ones instead:', e)); }
+  // Plays one piece, never twice quite alike. False when there is no recording to play.
+  function play(k, v, rate = 1, dull = 0) { if (!R || muted) return !!R; const [at, secs] = R.spots[k], s = ctx.createBufferSource(), g = gain(v); s.buffer = R.b; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); dull ? chain(s, filter('lowpass', dull, 0.5), g, R.shell) : chain(s, g, R.shell); s.start(0, at, secs); return true; }
+  const any = (k, n) => k + (1 + Math.floor(Math.random() * n));
   // Every spoken line is a recording (tools/voices.py) in one of six books, each a file and where every line starts in it and how long it runs. The words are the key, so a caption and its voice cannot drift apart. `radio` is what is said in flight, `hale` his walk round the aircraft and the opening, both there from the start; `aces` is the six enemy aces, fetched when a level has one; `voice` is fetched the first time the pilot goes home, `pub` the first time he goes to the pub, both heard in a small room.
-  const STAMP = new URL(import.meta.url).search, told = [], tales = {};   // a book and its list have to be of one release
+  const told = [], tales = {};   // a book and its list have to be of one release
   const read = name => tales[name] ||= Promise.all([fetch(`assets/home/${name}.mp3${STAMP}`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)), fetch(`assets/home/${name}.json${STAMP}`).then(r => r.json())]).then(([tape, spots]) => { told.push({ tape, spots, air: /radio|aces|calls/.test(name), open: name === 'hale' }); }).catch(e => { tales[name] = null; console.warn('voices not loaded, subtitles only:', name, e); });
   let voiceIn = null, wet = null, ear = null, spread = null, told_ = 0, tick = 0, tock = false, spit = 0.4, hum = null;
   function room() { const b = ctx.createBuffer(2, ctx.sampleRate * 0.32, ctx.sampleRate), echo = ctx.createConvolver(); wet = gain(0.1); for (const ear of [0, 1]) { const d = b.getChannelData(ear); for (let i = Math.round(ctx.sampleRate * 0.012); i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / d.length * 7); } echo.buffer = b; voiceIn = gain(1.7); voiceIn.connect(voiceOut); ear = ctx.createAnalyser(); ear.fftSize = 1024; ear.smoothingTimeConstant = 0.3; spread = new Uint8Array(ear.frequencyBinCount); voiceIn.connect(ear); chain(voiceIn, echo, filter('lowpass', 3800), wet, voiceOut); hum = gain(0); chain(noise(), filter('lowpass', 240), hum, master); }
@@ -54,7 +61,7 @@ export function createAudio() {
   function hearth(dt, fire) { if ((tick -= dt) < 0) { tick += 1; burst((tock = !tock) ? 2600 : 2300, 9, 0.05, 0.03); } if (fire && (spit -= dt) < 0) { spit = 0.04 + Math.random() * 0.5; burst(900 + Math.random() * 2600, 2, 0.03 + Math.random() * 0.08, 0.02 + Math.random() * 0.04); } }   // the clock and the fire
   function glide(type, notes, cut, vol) { if (!ctx || muted) return; const t = ctx.currentTime, o = ctx.createOscillator(), g = gain(0), end = notes[notes.length - 1][0]; o.type = type; for (const [at, f] of notes) at ? o.frequency.linearRampToValueAtTime(f, t + at) : o.frequency.setValueAtTime(f, t); g.gain.linearRampToValueAtTime(vol, t + end * 0.3); g.gain.setValueAtTime(vol, t + end * 0.7); g.gain.linearRampToValueAtTime(0, t + end); chain(o, filter('lowpass', cut), g, master); o.start(t); o.stop(t + end + 0.1); }
   const effect = name => ({ siren: () => glide('sawtooth', [[0, 210], [1.6, 480], [2.6, 480], [4.4, 230]], 700, 0.1), engines: () => { for (const f of [54, 57, 61.5]) glide('sawtooth', [[0, f], [1.5, f * 1.03], [3.4, f * 0.98]], 190, 0.3); },
-    blast: () => { burst(70, 0.3, 1.5, 3, 0.4); burst(420, 0.5, 0.7, 0.9, 0.2); for (let i = 0; i < 9; i++) beep(2400 + Math.random() * 3800, 0.25 + Math.random() * 0.4, 0.03, 0.05 + Math.random() * 0.8); }, set: () => ctx && click(),
+    blast: () => { if (!play('far1', 1)) { burst(70, 0.3, 1.5, 3, 0.4); burst(420, 0.5, 0.7, 0.9, 0.2); } for (let i = 0; i < 9; i++) beep(2400 + Math.random() * 3800, 0.25 + Math.random() * 0.4, 0.03, 0.05 + Math.random() * 0.8); }, set: () => ctx && click(),
     murmur: () => ctx && crowd(0.34), low: () => ctx && crowd(0.12, 0.6), quiet: () => ctx && crowd(0, 0.5), cheer: () => ctx && cheer(0.55), toast: () => ctx && cheer(0.3), storm: () => storm(0.16), gust: () => { storm(0.5); burst(300, 0.6, 0.5, 2.4, 0.5); }, calm: () => storm(0.16),
     hook: () => { beep(3100, 0.09, 0.05); beep(4700, 0.16, 0.03, 0.02); burst(1900, 4, 0.16, 0.05); }, down: () => { burst(190, 1.4, 0.5, 0.09, 0.6); beep(2350, 0.12, 0.03, 0.01); }, clink: () => { for (let i = 0; i < 5; i++) { const f = 2100 + Math.random() * 2300; beep(f, 0.35, 0.035, i * 0.045); beep(f * 2.31, 0.2, 0.02, i * 0.045); } }, pour: () => { burst(700, 1.5, 0.14, 2.2, 2.4); burst(2400, 1, 0.05, 2, 0.7); },
     door: () => { burst(95, 0.7, 1.3, 0.28, 0.5); burst(700, 0.8, 0.5, 0.12, 0.5); for (let i = 0; i < 4; i++) burst(1500 + 400 * i, 5, 0.12, 0.05 + 0.03 * i); }, shut: () => { burst(110, 0.8, 0.7, 0.2, 0.5); burst(1400, 4, 0.14, 0.05); } })[name]?.();
@@ -70,26 +77,32 @@ export function createAudio() {
   function hush() { due = null; if (line) { const l = line; line = null; l.s.stop(); swell(); duck.gain.setTargetAtTime(1, ctx.currentTime, 0.1); } }
   function hold(on) { if (line) for (const s of [line.s, line.hiss]) if (s) s.playbackRate.value = on ? 0 : 1; }   // a paused flight stops the radio mid-word
   const level = () => { if (master) master.gain.value = radioOut.gain.value = voiceOut.gain.value = muted ? 0 : vol; if (muted) hush(); };
-  return { wake, say, lips, fight, music(v) { score = { off: 0, quiet: 0.45 }[v] ?? 1; }, won() { if (score) { fight(0); band?.on?.forEach(({ g }) => g.gain.setTargetAtTime(0, ctx.currentTime, 0.12)); tune('won', 0.3); } else this.good(); }, atHome, bring: name => ctx && read(name), notice: () => { beep(740, 0.16, 0.1); beep(740, 0.16, 0.1, 0.24); beep(988, 0.3, 0.12, 0.48); }, tune, hearth, effect, hush, hold, talking: () => !!line, voice(v) { voices = v; if (v === 'off') hush(); },
+  return { wake, tape, ready: () => laid, say, lips, fight, music(v) { score = { off: 0, quiet: 0.45 }[v] ?? 1; }, won() { if (score) { fight(0); band?.on?.forEach(({ g }) => g.gain.setTargetAtTime(0, ctx.currentTime, 0.12)); tune('won', 0.3); } else this.good(); }, atHome, bring: name => ctx && read(name), notice: () => { beep(740, 0.16, 0.1); beep(740, 0.16, 0.1, 0.24); beep(988, 0.3, 0.12, 0.48); }, tune, hearth, effect, hush, hold, talking: () => !!line, voice(v) { voices = v; if (v === 'off') hush(); },
     mute(on) { muted = on; level(); },
     // Called every frame with what the player's aircraft is doing.
     update(ac, f) {
       if (!ctx) return; const t = ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, 0.08), live = ac && ac.alive && !f.paused ? 1 : 0, jet = ac && !ac.spec.power, cock = f.cockpit ? 0.7 : 1;
       const thr = ac ? ac.thr : 0, ab = ac ? ac.ab : 0, V = ac ? ac.vel.length() : 0;
-      set(n.jetG.gain, live && jet ? (0.05 + 0.14 * thr + 0.2 * ab) * cock : 0); set(n.jetF.frequency, 350 + 900 * thr + 500 * ab);
+      if (R) { const on = live && jet ? 1 : 0, off = live && !jet ? 1 : 0, w = V / 320, S = R.s; set(R.shell.frequency, live && f.cockpit ? 1500 : 20000);
+        set(R.g.idle.gain, on * (0.5 + 0.25 * thr)); set(S.idle.playbackRate, 0.85 + 0.5 * thr); set(R.g.roar.gain, on * 0.8 * thr ** 1.5); set(S.roar.playbackRate, 0.85 + 0.25 * thr); set(R.g.reheat.gain, on * 1.25 * ab);
+        set(R.g.tick.gain, off * 0.7 * Math.max(0, 1 - thr * 1.6)); set(S.tick.playbackRate, 0.9 + 0.8 * thr); set(R.g.drone.gain, off * 1.1 * Math.min(1, 0.12 + thr)); set(S.drone.playbackRate, 0.72 + 0.28 * thr + V * 0.0009);
+        set(R.g.wind.gain, live ? Math.min(1.1, w * w * 0.9 + Math.max(0, f.g - 4) * 0.09) : 0); set(S.wind.playbackRate, 0.8 + w * 0.5);
+        const gun = live && f.firing ? jet ? 'gun_jet' : 'gun_prop' : ''; for (const k of ['gun_jet', 'gun_prop']) R.g[k].gain.setTargetAtTime(k === gun ? 0.95 : 0, t, 0.012); if (fired && !gun && live) play('echo', 0.5); fired = gun; }
+      const made = live && !R; if (R && n.jetG) { for (const k of ['jetG', 'rumbleG', 'whineG', 'propG', 'windG', 'gunG']) n[k].disconnect(); n.jetG = null; }   // the made-up engine is switched off for good
+      if (made) { set(n.jetG.gain, live && jet ? (0.05 + 0.14 * thr + 0.2 * ab) * cock : 0); set(n.jetF.frequency, 350 + 900 * thr + 500 * ab);
       set(n.rumbleG.gain, live ? (jet ? 0.15 * thr + 0.6 * ab : 0.25 * thr) * cock : 0); set(n.whineG.gain, live && jet ? 0.012 + 0.02 * thr : 0); set(n.whine.frequency, 1500 + 2400 * thr);
       set(n.propG.gain, live && !jet ? (0.05 + 0.1 * thr) * cock : 0); if (ac) { set(n.p1.frequency, 48 + 62 * thr + V * 0.08); set(n.p2.frequency, 49.5 + 63 * thr + V * 0.08); set(n.propF.frequency, 300 + 700 * thr); }
       set(n.windG.gain, live ? Math.min(0.35, (V / 320) ** 2 * 0.3 + Math.max(0, f.g - 4) * 0.03) : 0); set(n.windF.frequency, 500 + V * 3);
-      const firing = live && f.firing; set(n.gunG.gain, firing ? 0.5 : 0); n.gunAm.gain.value = firing ? 0.5 : 0; if (ac) n.gunLfo.frequency.value = jet ? 55 : 19;
+      const firing = live && f.firing; set(n.gunG.gain, firing ? 0.5 : 0); n.gunAm.gain.value = firing ? 0.5 : 0; if (ac) n.gunLfo.frequency.value = jet ? 55 : 19; } else if (n.jetG) for (const k of ['jetG', 'rumbleG', 'whineG', 'propG', 'windG', 'gunG']) set(n[k].gain, 0);
       // One warning tone at a time, most urgent first.
       const ph = (rate) => Math.floor(t * rate) % 2 === 0; let on = false, freq = 900;
       if (live && f.missile) { on = ph(14); freq = 2300; } else if (live && f.pullUp) { on = true; freq = ph(5) ? 1250 : 850; } else if (live && f.stall) { on = ph(9); freq = 420; } else if (live && f.lock >= 1) { on = true; freq = 1500; } else if (live && f.lock > 0) { on = ph(7); freq = 1100; }
       n.tone.frequency.value = freq; n.toneG.gain.value = on && !muted ? 0.035 : 0;
     },
     volume(v) { vol = v; level(); },
-    launch() { burst(1800, 0.6, 0.5, 1.3, 0.2); }, flare() { burst(3000, 1, 0.12, 0.25, 0.5); }, hit() { burst(240, 1.2, 0.7, 0.14, 0.5); },
-    mark() { const t = ctx?.currentTime || 0; if (t - told_ < 0.05) return; told_ = t; burst(2900, 5, 0.5, 0.05, 0.7); }, kill(big) { burst(62, 0.5, big ? 2.2 : 1.5, big ? 1.1 : 0.6, 0.5); burst(1300, 1.5, 0.5, 0.12, 0.3); beep(1245, 0.09, 0.07, 0.05); beep(1865, big ? 0.5 : 0.28, 0.07, 0.13); },   // a round striking home; and the thump and two notes that say he is finished
-    explosion(dist) { const v = Math.min(1, 900 / Math.max(dist, 60)); if (v > 0.02) { burst(160, 0.4, 1.2 * v, 1.6, 0.25); burst(900, 0.5, 0.35 * v, 0.3, 0.3); } },
-    flak() { burst(500, 0.8, 0.05, 0.12, 0.5); }, thunder() { burst(90, 0.3, 1.1, 2.8, 0.4); }, gear() { burst(300, 2, 0.2, 0.5, 0.6); },
+    launch() { play('launch', 0.7) || burst(1800, 0.6, 0.5, 1.3, 0.2); }, flare() { play('flare', 0.35) || burst(3000, 1, 0.12, 0.25, 0.5); }, hit() { play(any('hit', 3), 0.9) || burst(240, 1.2, 0.7, 0.14, 0.5); },
+    mark() { const t = ctx?.currentTime || 0; if (t - told_ < 0.05) return; told_ = t; burst(2900, 5, 0.5, 0.05, 0.7); }, kill(big) { if (!play('boom2', big ? 0.9 : 0.6, big ? 0.8 : 1)) { burst(62, 0.5, big ? 2.2 : 1.5, big ? 1.1 : 0.6, 0.5); burst(1300, 1.5, 0.5, 0.12, 0.3); } beep(1245, 0.09, 0.07, 0.05); beep(1865, big ? 0.5 : 0.28, 0.07, 0.13); },   // a round striking home; and the thump and two notes that say he is finished
+    explosion(dist) { const v = Math.min(1, 900 / Math.max(dist, 60)); if (v > 0.02 && !(dist < 700 ? play(any('boom', 3), v) : play(any('far', 2), Math.min(1, v * 1.4), 1, 5000 - Math.min(4400, dist * 0.7)))) { burst(160, 0.4, 1.2 * v, 1.6, 0.25); burst(900, 0.5, 0.35 * v, 0.3, 0.3); } },
+    flak() { play(any('far', 2), 0.14, 1.9) || burst(500, 0.8, 0.05, 0.12, 0.5); }, thunder() { play('thunder', 1) || burst(90, 0.3, 1.1, 2.8, 0.4); }, gear() { play('gear', 0.55) || burst(300, 2, 0.2, 0.5, 0.6); },
     gate(last) { beep(880, 0.12); beep(last ? 1760 : 1320, 0.25, 0.12, 0.1); }, good() { beep(660, 0.15); beep(880, 0.15, 0.12, 0.14); beep(1320, 0.4, 0.12, 0.28); }, bad() { beep(300, 0.4, 0.15); beep(220, 0.6, 0.15, 0.3); } };
 }

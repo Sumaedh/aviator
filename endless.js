@@ -57,12 +57,12 @@ export class Run {
   label() { const h = CEILING[this.era]; this.o.text = `Wave ${this.n}: ${this.on.map(k => WAVES[k].name + (k === 'low' ? `, under ${h} m (${Math.round(h * 3.28 / 100) * 100} ft)` : k === 'clock' && this.phase === 'fight' ? `, ${Math.max(0, Math.ceil(this.left))} s` : '')).join('. ')}`; }
   has(k) { return this.on.includes(k); }
   start() {
-    const { battle, api, p, n } = this, K = this.era === 'jet' ? 1 : 0.5, q = strength(n), foes = this.foes = [], add = (kind, skill = q.skill) => { const a = this.up(kind, skill, q.tough); if (a) { a.tag = 'run'; if (n < 4 && a.stores.aam) a.stores.aam = 1; foes.push(a); } return a; };
+    const { battle, api, p, n } = this, K = this.era === 'jet' ? 1 : 0.5, q = strength(n), foes = this.foes = [], add = (kind, skill = q.skill) => { const a = this.up(kind, skill, q.tough); if (a) { a.tag = 'run'; if (n < 6) { if (a.stores.aam) a.stores.aam = foes.length < n ? 1 : 0; if (this.era === 'jet') a.flares = 2; } foes.push(a); } return a; };
     let many = q.many; const far = 9500 * K, bearing = (Math.random() - 0.5) * 1.6;
     if (this.has('bombers')) { const h = p.heading + bearing, x = p.pos.x + Math.sin(h) * far, z = p.pos.z - Math.cos(h) * far, across = h + Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1);
       for (let i = 0; i < (n < 7 ? 1 : 2); i++) { const a = add('bomber'), bx = x + i * 160, bz = z + i * 160, up = Math.max(900, p.pos.y - Math.max(0, terrainHeight(bx, bz))); if (a) api.raider(a, bx, bz, { x: bx + Math.sin(across) * 60000, z: bz - Math.cos(across) * 60000 }, Math.min(up, 3000)); } many = Math.max(1, many - 2); }
     if (this.has('ace')) { for (let i = 0; i < (n < 15 ? 1 : 2); i++) { const a = add('ace', 'ace'); if (a) api.near(a, far + i * 900, bearing + i * 0.4, 500); } many = Math.min(3, Math.floor(n / 5) - 1); }
-    if (this.has('swarm')) many = Math.min(8, many + (n < 5 ? 2 : 3));
+    if (this.has('swarm')) many = Math.min(8, many + (n < 5 ? 1 : 3));
     for (let i = 0; i < many; i++) { const weak = this.has('swarm') ? n < 8 ? 'rookie' : 'veteran' : undefined, a = (i % 3 === 2 && add('heavy', weak)) || add('light', weak); if (!a) break;
       if (this.has('ambush')) { api.behind(a, p, (2600 + i * 450) * K); a.pos.x += (i % 2 ? 1 : -1) * 140 * i; } else api.near(a, far + (i % 2) * 700, bearing + (i - many / 2) * 0.09, this.has('low') ? 0 : (i % 3) * 220); }
     if (this.has('guns')) { this.kept = p.stores.aam; for (const a of battle.aircraft) a.stores.aam = 0; }
@@ -88,7 +88,7 @@ export class Run {
       if (this.has('guns')) p.stores.aam = this.kept; battle.harm = 1; if (this.air) { Object.assign(battle.air, this.air); this.air = null; }
       for (const a of this.wing) if (a.alive) { a.hp = a.spec.hp; a.ammo = a.spec.gun.ammo; a.flares = a.spec.flares; Object.assign(a.stores, a.spec.stores); }
       this.done = this.n; battle.events.push({ type: 'wave', n: this.n, foes: this.foes, left: this.has('clock') ? Math.max(0, Math.floor(this.left)) : 0 }); this.phase = 'rest'; this.t = 2.6;
-      this.fill(0.35); p.hp = Math.min(p.spec.hp, p.hp + p.spec.hp * 0.1); return;
+      this.fill(0.5); p.hp = Math.min(p.spec.hp, p.hp + p.spec.hp * 0.25); return;
     }
     if ((this.t -= dt) <= 0) this.offer = this.choices();
   }
