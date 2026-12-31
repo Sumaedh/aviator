@@ -47,6 +47,7 @@ export function createSolid(world, battle, fx) { const S = world.stock, shapes =
     const fuel = FUEL.test(n), ship = SHIP.test(n), low = !ship && Math.max(...SIZE[n]) < 19 && tall < 9.5, g = it.unit && world.targetOf(it);
     r = n === 'carrier' ? r * 0.7 : low ? Math.min(r, tall * 0.7) : r;
     S.wound(it, at.copy(p).addScaledVector(d, r * 0.35), r, { inside: ship ? 1 : HOLLOW.test(n) ? 2 : 0, black: fuel ? 0.9 : low ? 0.5 : ship ? 0.03 : 0.06, fall: fuel ? 0.6 : low ? 0.5 : 0, storey: ship ? 2.7 : /Office/.test(n) ? 3.7 : 3.3 });
+    for (const q of it.on || []) if (!q.gone && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < r * 1.3 + 2) { S.drop(q); fx.debris(c.set(q.x, q.y + 0.6, q.z), d, 8, 0.3, 'metal'); }   // what stood on the roof there goes with it
     fx.debris(p, d, low ? 26 : 44, r * 0.09, ship || HOLLOW.test(n) ? 'metal' : /Brown|House|house|church|Factory|Industrial_Building/.test(n) ? 'brick' : 'stone');
     if (g && g.alive) battle.hurtGround(g, 1e9, by); else if (fuel) { it.flat = true; boom(p, 40, 0.15, true); } if (fresh) { side.copy(p).addScaledVector(d, HOLLOW.test(n) ? 5 : -0.6).setY(HOLLOW.test(n) ? foot.y + 1 : p.y - r * 0.35); fx.burn(side, r * 0.7, battle.time + 60); } }
 

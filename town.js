@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { air } from './gfx.js';
 import { HOME, ENEMY_BASE, TOWN, LAMP, LANES, built, lampAt, lane as road, district, terrainHeight, sfbm } from './terrain.js';
-import { SIZE } from './stock.js';
+import { SIZE, SHAPES } from './stock.js';
 import { STANDS, HANGARS, SHELTERS, PATH, ground } from './field.js';
 import { facing, beat, round } from './crowd.js';
 
@@ -23,6 +23,19 @@ export function planting() { const out = []; for (const [key, p] of plans) { con
   for (const [i, h] of outside.entries()) for (let k = 0; k < 9; k++) { const n = 9000 + i * 11 + k, a = rnd(n) * 6.283, d = h[2] + h[3] + 1 + 15 * rnd(n + 0.3), x = h[0] + Math.sin(a) * d, z = h[1] + Math.cos(a) * d, s = 0.5 + 0.7 * rnd(n + 0.6) ** 2; if (road(x, z) > 7 && free(outside, x, z, 1.5 + 3 * s) && terrainHeight(x, z) > 4) out.push([x, z, s]); }
   for (const B of [HOME, ENEMY_BASE]) for (let i = 0; i < 300; i++) { const home = i < 150, x = home ? 282 + 312 * rnd(i) : 440 + 152 * rnd(i), z = home ? 250 + 440 * rnd(i + 0.4) : -700 + 940 * rnd(i + 0.4), s = 0.4 + 0.5 * rnd(i + 0.7); if (free(lots, x, z, 1.5 + 4 * s) && ![[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => ground(x + a, z + b))) out.push([B.x + x, B.z + z, s]); }   // the airbases' own: between the buildings and along the fence, never on the field
   return out; }
+
+// What stands on the flat roofs (kind 5 in stock.js): air conditioners, a run of duct, vents, and on the old terraces a water tank on legs.
+const flats = new Map(), plane = (T, x, z) => { for (const [ax, az, bx, bz, cx, cz, y] of T) { const d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax), u = ((x - ax) * (cz - az) - (z - az) * (cx - ax)) / d, v = ((bx - ax) * (z - az) - (bz - az) * (x - ax)) / d; if (u >= 0 && v >= 0 && u + v <= 1) return y; } return NaN; };
+function flat(name) { let f = flats.get(name); if (f) return f; const g = SHAPES.get(name + '_lo'), P = g.attributes.position.array, K = g.attributes.aK.array, I = g.index.array, T = []; let area = 0;
+  for (let i = 0; i < I.length; i += 3) { const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3]; if (K[a / 3 * 4 + 1] !== 5 || Math.abs(P[a + 1] - P[b + 1]) > 0.1 || Math.abs(P[a + 1] - P[c + 1]) > 0.1) continue; const t = [P[a], P[a + 2], P[b], P[b + 2], P[c], P[c + 2], P[a + 1]]; area += t.w = Math.abs((t[2] - t[0]) * (t[5] - t[1]) - (t[3] - t[1]) * (t[4] - t[0])) / 2; T.push(t); }
+  flats.set(name, f = { T, P, area }); return f; }
+/** Furnishes the roof of a building that has just been placed. */
+export function atop(S, it, strip) { const { T, P, area } = flat(it.name), up = it.m.elements, at = new THREE.Vector3(), done = []; let k = 0; const h = () => rnd(it.x * 3.1 + it.z * 7.7 + ++k * 13.3); if (area < 60) return it; it.on = [];
+  for (let n = Math.min(6, Math.round(1 + area / 130 + h())), tries = 0; n && tries < 40; tries++) { let q = h() * area, t = T[0]; for (t of T) if ((q -= t.w) < 0) break; let u = h(), v = h(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+    const x = t[0] + u * (t[2] - t[0]) + v * (t[4] - t[0]), z = t[1] + u * (t[3] - t[1]) + v * (t[5] - t[1]), y = t[6], pick_ = h(), what = pick_ < 0.1 && it.name.startsWith('Brown') && y > 12 && !done.tank ? 'Industrial_Watertower_1' : pick_ < 0.3 && area > 320 ? 'roof_duct' : pick_ < 0.66 ? 'roof_ac' : 'roof_vent', s = what[0] === 'I' ? 0.34 : 1, turn = Math.floor(h() * 4), [w, , d] = SIZE[what], a = (turn & 1 ? d : w) * s / 2 + 0.7, b = (turn & 1 ? w : d) * s / 2 + 0.7;
+    if (![[-a, -b], [a, -b], [-a, b], [a, b], [0, 0]].every(([i, j]) => Math.abs(plane(T, x + i, z + j) - y) < 0.1) || done.some(e => Math.abs(e[0] - x) < e[2] + a && Math.abs(e[1] - z) < e[3] + b)) continue; let clear = true; for (let i = 0; i < P.length && clear; i += 3) if (P[i + 1] > y + 0.2 && Math.abs(P[i] - x) < a && Math.abs(P[i + 2] - z) < b) clear = false; if (!clear) continue;
+    done.push([x, z, a, b]); done.tank ||= s < 1; at.set(x, y, z).applyMatrix4(it.m); it.on.push(S.place(what, at.x, at.y - 0.03, at.z, Math.atan2(up[8], up[0]) + turn * Math.PI / 2, { strip, s, c: s < 1 ? 0x3a2c20 : null })); n--; }
+  return it; }
 
 // Terraces for the middle of town, all about 21 m deep, and what may stand on a block alone.
 const TERRACE = ['Classic_1', 'Commercial_1_C', 'FlatFacade_1', 'FlatFacade_2', 'FlatFacade_3', 'FlatFacade_4', 'FlatFacade_5', 'FlatFacade_6', 'FlatFacade_6_B', 'FlatFacade_7', 'FlatFacade_7_B', 'FlatFacade_8', 'FlatFacade_9', 'FlatFacade_9_B', 'FlatFacade_9_C', 'FlatFacade_12', 'FlatFacade_12_B', 'FlatFacade_12_C', 'ClassicComplex_1', 'ClassicComplex_2', 'Commercial_1'].map(n => 'Brownstone_' + n).concat('Downtown_ModernOffice_2', 'Downtown_ModernOffice_3', 'Downtown_BrownstoneOffice_1'),
@@ -60,7 +73,7 @@ function townsfolk(F) { const y = (x, z) => terrainHeight(x, z) + 0.03, dry = (x
 export function buildTown(S, F) { const cell = (k, r) => 'town' + Math.min(2, k >> 2) + Math.min(4, r >> 2),   // four blocks by four are one mesh
     floor = (x, z, w, d) => Math.max(terrainHeight(x - w, z - d), terrainHeight(x + w, z - d), terrainHeight(x - w, z + d), terrainHeight(x + w, z + d)) + 0.12;
   for (let r = 0; r < TOWN.nz; r++) for (let k = 0; k < TOWN.nx; k++) { const X = TOWN.x + (k + 0.5) * TOWN.px, Z = TOWN.z + (r + 0.5) * TOWN.pz, plan = [], strip = cell(k, r); let n = (k * 41 + r * 7) * 13; if (!built(k, r)) continue; plan.type = district(k, r); plans.set(k + ',' + r, plan);
-    const put = (name, x, z, turn, o = {}) => { const [w, , d] = SIZE[name], q = turn & 1, s = o.s || 1, hw = (q ? d : w * (o.sx || 1)) * s / 2, hd = (q ? w * (o.sx || 1) : d) * s / 2, y = floor(X + x, Z + z, hw, hd); if (y < 3 || terrainHeight(X + x, Z + z) < 2.5) return; plan.push([X + x, Z + z, hw, hd]); S.place(name, X + x, y, Z + z, turn * Math.PI / 2, { strip, ...o }); };
+    const put = (name, x, z, turn, o = {}) => { const [w, , d] = SIZE[name], q = turn & 1, s = o.s || 1, hw = (q ? d : w * (o.sx || 1)) * s / 2, hd = (q ? w * (o.sx || 1) : d) * s / 2, y = floor(X + x, Z + z, hw, hd); if (y < 3 || terrainHeight(X + x, Z + z) < 2.5) return; plan.push([X + x, Z + z, hw, hd]); atop(S, S.place(name, X + x, y, Z + z, turn * Math.PI / 2, { strip, ...o }), strip); };
     // Fill one side of the block (s: 1 east, -1 west) from a list: end to end when `gap` is 0, stretched a little to fit; else spaced out.
     const row = (s, list, gap, back, tint) => { let best = null; for (let t = 0; t < 40; t++) { const got = []; let w = 0; for (let i = 0; i < 9; i++) { const a = pick(list, rnd(++n)); if (got.at(-1) === a || w + SIZE[a][0] + gap * got.length > HALF[1] * 2 * (gap ? 1 : 1.04)) continue; got.push(a); w += SIZE[a][0]; } const rest = HALF[1] * 2 - w; if (!best || Math.abs(rest) < Math.abs(best.rest)) best = { got, rest, w }; if (gap || Math.abs(rest) < 2.4) break; }
       const sx = gap || best.rest > 2.4 ? 1 : HALF[1] * 2 / best.w, space = gap || best.rest > 2.4 ? best.rest / best.got.length : 0; let at = -HALF[1]; for (const a of best.got) { const w = SIZE[a][0] * sx; put(a, s * (HALF[0] - back(a) - SIZE[a][2] / 2), -s * (at + space / 2 + w / 2), s > 0 ? 1 : 3, { sx, c: tint(a) }); at += w + space; } };
