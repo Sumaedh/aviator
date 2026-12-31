@@ -60,7 +60,7 @@ export function createWeather(scene) {
         for (let j = 0; j < 2; j++) { v.copy(T[j]).multiplyScalar(k).applyQuaternion(group.quaternion).add(group.position); pos.setXYZ(fixed + i * 3 + j, v.x, v.y, v.z); } (group.userData.tail ? v.copy(group.userData.tail) : v.set(0, 1.6, (group.userData.len ?? 12) * 0.42)).multiplyScalar(k).applyQuaternion(group.quaternion).add(group.position); pos.setXYZ(fixed + i * 3 + 2, v.x, v.y, v.z);
         if (ac === player) { const D = AIR.uBeamD.value; v.set(0, -0.07, -1).normalize().applyQuaternion(group.quaternion); D.set(v.x, v.y, v.z, ac.gearDown ? 2600 * AIR.uLamps.value : 0); AIR.uBeamP.value.copy(group.position).addScaledVector(v, 4 * k); } i++; }
       for (; i < NAV; i++) for (let j = 0; j < 3; j++) pos.setY(fixed + i * 3 + j, -900); if (!player?.alive) AIR.uBeamD.value.w = 0; pos.needsUpdate = true; if (!boats) return;
-      if (boats !== known) { known = boats; const { aCol, aLamp } = lg.attributes; boats.forEach((l, i) => { aCol.setXYZ(sea + i, ...l.c); aLamp.setXY(sea + i, l.size, l.beat); }); aCol.needsUpdate = aLamp.needsUpdate = true; }
+      if (boats !== known) { known = boats; const { aCol, aLamp } = lg.attributes; boats.forEach((l, i) => { aCol.setXYZ(sea + i, ...l.c); aLamp.setXY(sea + i, l.size, l.beat); }); aCol.needsUpdate = aLamp.needsUpdate = true; for (let i = boats.length; i < SEA; i++) pos.setY(sea + i, -900); }
       boats.forEach(({ b, at }, i) => { v.copy(at).applyMatrix4(b.u.m); pos.setXYZ(sea + i, v.x, b.u.broken ? -900 : v.y, v.z); });
     } };
 }

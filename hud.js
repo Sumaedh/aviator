@@ -74,7 +74,7 @@ export function createHud(canvas, camera, lens) {
       const foe = ac.team !== p.team, s = clamp(1400 / d, 0.5, 1) * 12 * S; x.strokeStyle = x.fillStyle = foe ? red : blue; x.globalAlpha = ac === tgt ? 1 : 0.8;
       if (ac === tgt && p.weapon === 'aam' && p.lock >= 1) continue; if (foe) line(P.x - s, P.y - s, P.x + s, P.y - s, P.x + s, P.y + s, P.x - s, P.y + s, P.x - s, P.y - s - 0.8 * S); else line(P.x - s, P.y + s * 0.6, P.x, P.y - s * 0.6, P.x + s, P.y + s * 0.6);
       if (ac !== tgt) { font(12); text(foe ? (ac.ace ? ac.name + ' ' : '') + (d / 1852).toFixed(1) : ac.name, P.x, P.y + s + 16 * S, 'center'); } }
-    for (const g of battle.ground) { if (!g.alive || g.team === p.team || g.parent) continue; const d = g.pos.distanceTo(p.pos); if (d > 16000 || !project(g.pos, P) || !P.on) continue;
+    for (const g of battle.ground) { if (!g.alive || g.team === p.team || g.parent || g.quiet) continue; const d = g.pos.distanceTo(p.pos); if (d > 16000 || !project(g.pos, P) || !P.on) continue;
       x.strokeStyle = x.fillStyle = g.tag ? red : '#ff9a4a'; x.globalAlpha = g === tgt ? 1 : 0.75; const s = 7 * S; line(P.x, P.y - s, P.x + s, P.y, P.x, P.y + s, P.x - s, P.y, P.x, P.y - s); if (d < 9000) { font(11); text(g.kind.toUpperCase(), P.x, P.y + s + 12 * S, 'center'); } }
     x.globalAlpha = 1;
     // Selected target: range, closing speed, where to aim the guns, missile lock.

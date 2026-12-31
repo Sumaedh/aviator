@@ -20,5 +20,5 @@ for (const def of [...EVENTS.flatMap(e => e.levels), ...Object.values(SANDBOX)])
   fell(); for (clock = 0; clock < 20 && s.status === 'running'; clock += 1 / 60) updateMission(s, 1 / 60); say(s.status === 'won', `${id}: ends ${s.status} ${s.why}`);
 }
 for (const n of Object.keys(ACES)) say(met.has(n), n + ' never turns up');
-for (const def of STORY) say(!startMission(def, new Battle(), 'peregrine').turn, def.id + ': a story chapter must not change');
+for (const def of STORY) say(!startMission(def, new Battle(), 'peregrine').turn === (def.id !== 'n9'), def.id + ': a story chapter must not change, but for the strike of chapter 9 (tests/strike.mjs)');
 console.log(turns, 'turns.', bad ? bad + ' failed' : 'all passed');

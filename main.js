@@ -124,13 +124,13 @@ function fly(o = {}) {
   sceneKey = ''; start = null;
   const first = !save.walked && !TEST_SKIP && ui.tab !== 'online'; if (first) { ui.tab = 'campaign'; ui.event = 0; ui.level = 0; }   // nobody flies before the walk-round: the very first flight is flight school, and it starts on foot
   const def = level(); gen++;
-  mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You' });
+  mission = startMission(def, battle, save.aircraft, { enemies: ui.enemies, wingmen: ui.wingmen, skill: ui.skill, start: ui.tab === 'free' && ui.sub === 'free' ? ui.start : undefined, spawn: o.spawn || (ui.tab === 'free' && ui.sub === 'free' ? AREA[ui.start] : undefined), name: save.name || 'You', from: mission?.def.id === def.id && mission.status === 'lost' ? mission.from : 0 });
   if (def.guns) for (const a of battle.aircraft) a.stores.aam = 0; if (mission.turn || mission.run || battle.aircraft.some(a => a.ace)) audio.bring('aces'); if (mission.run) audio.bring('calls');                                                  // a gun duel: nobody carries missiles
   score = new Score().size(mission); player = mission.player; player.realistic = save.model === 'realistic'; player.assist = !player.realistic; if (player.realistic) player.fuel = player.spec.fuelMax;   // 'pilot' (hands-on) keeps the protections and takes the stick straight to the fly-by-wire: see control()
   const hour = ui.tab === 'free' ? ui.time : def.time; stage.setTime(hour, land(), sky()); world.climate(land()); Object.assign(battle.air, AIRS[hour] || AIRS.day); populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
-  duel = null; capOff(); lines = def.story ? def.story.radio.map(r => [...r]) : []; lineT = 0; photo = null; cine = null; const due = first || !def.story || TEST_SKIP ? [] : ACTS.filter((a, i) => a.before === def.id && !((save.acts || 0) >> i & 1)).sort((a, b) => !!b.set - !!a.set);   // the evening at the pub first, then home
+  duel = null; capOff(); lines = def.story ? def.story.radio.filter(r => !mission.from || isNaN(r[0])).map(r => [...r]) : []; lineT = 0; photo = null; cine = null; const due = first || !def.story || TEST_SKIP ? [] : ACTS.filter((a, i) => a.before === def.id && !((save.acts || 0) >> i & 1)).sort((a, b) => !!b.set - !!a.set);   // the evening at the pub first, then home
   if (due.length) { irisOpen(); if (stage.eager) stage.warm(); const on = () => { if (due.length) return atHome(due.shift(), on); stage.setTime(hour, land(), sky()); world.climate(land()); opening(def); }; on(); }   // while he is at home the flight gets ready
   else curtain('Getting your aircraft ready', () => { irisOpen(); if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); }, { ready: () => !busy() });
   if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
@@ -190,9 +190,10 @@ function subtitle(who, text, rest = '', wireless) { const said = audio.say(text,
   c.style.setProperty('--end', secs.toFixed(2) + 's'); c.classList.add('in'); c.hidden = false; void c.offsetWidth; c.classList.remove('in'); return secs; }
 function caption(who, text, secs) { $('cap').classList.add('radio'); capT = Math.max(secs, subtitle(who, text) + 1); }
 const capOff = () => { audio.hush(); capT = 0; $('cap').hidden = true; $('cap').classList.remove('radio'); };
+const cue = (key, now) => { for (const l of lines) if (l[0] === key) { l[0] = 0; if (now) lineT = 0; } };   // `now`: whoever is talking is cut short
 function script(dt) { // the chapter's radio: whatever is due, one line at a time ('o0' and the like become due when that objective is done)
   if ((lineT -= dt) > 0) return; const i = lines.findIndex(l => l[0] <= mission.time); if (i < 0) return; const [, who, text, hurt] = lines.splice(i, 1)[0], w = battle.aircraft.find(a => a !== player && a.name === who.split(' ')[0]); if (w && !w.alive && (mission.def.story || !w.ace)) return; if (w && hurt) w.hp = Math.min(w.hp, w.spec.hp * 0.3);   // the dead say nothing
-  caption(/ to /.test(who) ? who : who + tell(' to {you}'), text, 3.5 + text.length * 0.055); lineT = capT - 0.5; }
+  caption(tell(/ to /.test(who) ? who : who + ' to {you}'), text, text.length < 8 ? 1.2 : 3.5 + text.length * 0.055); lineT = capT - 0.5; }
 // At home (acts.js holds the scenes, home.js plays them): before a chapter the first time it is flown, once more after the last, and from the story page to see one again or look round the house.
 // The first time a scene runs to its end; Space only hurries a line that has nearly been said. If the house cannot be loaded, the story goes on without it.
 let act = null, home = null; const WHOSE = { nell: 'Nell', rook: 'Rook', hale: 'Wing Commander Hale', sabre: 'Sabre', pike: 'Pike', tully: 'Tully', corrie: 'Corrie', ines: 'Ines', irena: 'Irena Sollen', father: 'His father', bess: 'Bess', crowd: 'Everybody' };
@@ -396,8 +397,10 @@ function events() {
     else if (e.type === 'wave') audio.good();
     else if (e.type === 'missed') { hud.say('✗ ' + e.text, '#ff9a4a', 5); audio.bad(); }
     else if (e.type === 'warn') hud.say('MISSILE LAUNCH', '#ff5a4a', 3);
+    else if (e.type === 'seen') { hud.say('THEY CAN SEE YOU. GET LOW', '#ff9a4a', 3); cue('seen', true); }
+    else if (e.type === 'cue') cue(e.key, true);
     else if (e.type === 'gate') audio.gate(e.last);
-    else if (e.type === 'objective') { hud.say('✓ ' + e.text, '#7dff9c', 5); audio.good(); const k = 'o' + mission.objectives.findIndex(o => o.text === e.text); for (const l of lines) if (l[0] === k) l[0] = 0; }
+    else if (e.type === 'objective') { hud.say('✓ ' + e.text, '#7dff9c', 5); audio.good(); cue('o' + mission.objectives.findIndex(o => o.text === e.text)); }
     else if (e.type === 'kill' && mode === 'fly') { const v = e.victim, who = e.by ? (e.by.player ? 'You' : e.by.name) : null;
       if (v.ace && !mission.def.story && ACES[v.name]) { for (let i = lines.length; i--;) if (lines[i][1] === v.name) lines.splice(i, 1); lines.push([0, v.name, ACES[v.name].out]); lineT = 0; if (e.by === player || feat) (mission.aces ||= []).push(v.name); }
       if (v.player && e.by?.ace && !mission.def.story) lines.push([0, e.by.name, ACES[e.by.name].won]);
@@ -773,7 +776,7 @@ function advance(dt) {
   if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
   pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();
   const alpha = running ? acc : 0, p = player;
-  lead(alpha, true); events(); sync(dt); updateCamera(dt); Object.assign(world.skerry, { indoors: !!stage.room, lit: act && ACTS.includes(act.A) ? act.A.lit ?? ACTS.indexOf(act.A) > 7 : mode === 'fly' && ui.tab === 'story' ? ui.chapter > 6 : save.owner || (save.story || 0) > 7 }); /* the light on Skerry Point burns from the eighth chapter on */ world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock, stage.lite, stage.quality); world.people(camera.position, paused ? 0 : dt, battle.aircraft, mode === 'fly' ? p : null, running, stage.lite, stage.quality); fx.update(running ? dt : 0, battle, crafts, alpha); stage.weather.nav(crafts, p, world.boats?.lights);
+  lead(alpha, true); events(); sync(dt); updateCamera(dt); Object.assign(world.skerry, { indoors: !!stage.room, lit: act && ACTS.includes(act.A) ? act.A.lit ?? ACTS.indexOf(act.A) > 7 : mode === 'fly' && ui.tab === 'story' ? ui.chapter > 6 : save.owner || (save.story || 0) > 7 }); /* the light on Skerry Point burns from the eighth chapter on */ world.update(camera, camera.position.y - Math.max(0, terrainHeight(camera.position.x, camera.position.z)), clock, stage.lite, stage.quality); world.people(camera.position, paused ? 0 : dt, battle.aircraft, mode === 'fly' ? p : null, running, stage.lite, stage.quality); fx.update(running ? dt : 0, battle, crafts, alpha); stage.weather.nav(crafts, p, world.lamps);
   if (mode === 'fly' || mode === 'result') {
     const pullUp = p.alive && !p.onGround && !p.gearDown && p.pos.y + p.vel.y * 4 < Math.max(0, terrainHeight(p.pos.x + p.vel.x * 4, p.pos.z + p.vel.z * 4)) + 25;
     const stall = p.alive && !p.onGround && (p.ias < p.spec.vStall * 1.08 || p.alpha > p.spec.alphaStall * 0.93);

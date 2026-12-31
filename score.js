@@ -2,7 +2,7 @@
 // another multiply each other. No drawing here: main.js hands over the battle's events and a step of time, hud.js draws `pops` and the chain.
 import { BRIDGE } from './terrain.js';
 
-const GROUND = { truck: 100, aaa: 150, sam: 200, bunker: 200, fuel: 200, radar: 200, hangar: 200, ship: 500 };
+const GROUND = { truck: 100, aaa: 150, sam: 200, bunker: 200, fuel: 200, radar: 200, hangar: 200, ship: 500, tunnel: 500 };
 const air = ac => ac.tag === 'drone' ? 150 : ac.spec.bomber ? 400 : ac.ace ? 800 : 300;
 export const GRADES = [['S', 3.4], ['A', 2.4], ['B', 1.6], ['C', 1], ['D', 0]];   // points against what the level is worth when everything is done one by one, with no style at all
 const TOP = 5;
@@ -20,7 +20,7 @@ export class Score {
   }
   /** A thing that happened in the battle. Returns 'kill' when it was the player's kill, so the front end can make a show of it. */
   event(e, p, battle) {
-    if (e.type === 'groundkill' && e.by === p) { this.add({ aaa: 'Flak gun', sam: 'Missile site', truck: 'Truck', fuel: 'Fuel store', radar: 'Radar', hangar: 'Hangar', bunker: 'Bunker', ship: 'Ship' }[e.g.kind] || 'Target', GROUND[e.g.kind] || 100, 0.5); if (p.agl < 60) this.add('low pass', 50, 0, true); return; }
+    if (e.type === 'groundkill' && e.by === p) { this.add({ aaa: 'Flak gun', sam: 'Missile site', truck: 'Truck', fuel: 'Fuel store', radar: 'Radar', hangar: 'Hangar', bunker: 'Bunker', ship: 'Ship', tunnel: 'Tunnel doors' }[e.g.kind] || 'Target', GROUND[e.g.kind] || 100, 0.5); if (p.agl < 60) this.add('low pass', 50, 0, true); return; }
     if (e.type === 'wave') { for (const a of e.foes) this.worth += air(a); this.add(`Wave ${e.n} cleared`, 200 + e.n * 50 + e.left * 10, 0.5); return; }
     if (e.type === 'gate') { this.add('Gate', 60, 0.25); return; }
     if (e.type === 'objective') { this.points += 200; if (e.saved) this.add(`${e.saved} is safe`, 400, 1); const L = e.kind === 'land' && p.touchdown; if (L) { if (p.trapped) this.add('Caught the wire', 200); this.add(L.sink < 1.5 ? 'Greased landing' : L.sink < 3 ? 'Good landing' : 'Down in one piece', L.sink < 1.5 ? 300 : L.sink < 3 ? 200 : 50); } return; }
