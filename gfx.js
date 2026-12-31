@@ -266,6 +266,14 @@ void main() {
 }`;
 // Glass and mist seen from both sides are drawn once, not back and front one after the other: that took two programs each, and three.js worked out which ones again every frame.
 Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { get: () => true, set() {} });
+/** Auto's judgement, a frame at a time: `judge(dt, gpu, was)` returns the share of the screen's width the world should be drawn at, `was` for no change. `gpu` is the graphics chip's own time in seconds, 0 where the browser cannot say.
+ *  Every change of size makes all the pictures anew and costs a frame or two, so it goes down at once to what fits, up only when there is a lot to gain, and more and more slowly the more often going up has not lasted. */
+export function pacer() { let avg = 1 / 60, wait = 0, calm = 0, patience = 4, rose = false;
+  return (dt, gpu, was) => { avg += (dt - avg) * 0.06; wait += dt; if (wait < (gpu > 0.025 ? 0.7 : 1.5)) return was;                    // a new size gets a moment to settle before it is judged
+    const late = avg > 1 / 52 && (!gpu || gpu > avg * 0.55), spare = avg < 1 / 50 && (!gpu || gpu < 0.0095); calm = spare ? calm + dt : 0; let want = was;
+    if (late) { want *= gpu ? Math.min(0.94, Math.max(0.55, Math.sqrt(0.0125 / gpu))) : Math.max(0.78, 0.94 / 60 / avg); if (rose && wait < 25) patience = Math.min(60, patience * 2); }   // timed graphics: straight to the size that fits, not a step at a time
+    else if (calm > (gpu ? patience : patience * 1.5)) want *= gpu ? Math.min(1.4, Math.sqrt(0.0125 / gpu)) : 1.1;
+    want = Math.min(1, Math.max(0.3, want)); if (Math.abs(want - was) < 0.01) return was; rose = want > was; wait = calm = 0; avg = 1 / 58; return want; }; }
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); renderer.debug.checkShaderErrors = /[?&]test/.test(location.search);   // asking after errors waits for the driver, once for every program
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -315,11 +323,12 @@ export function createStage(canvas) {
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
+  const maps = {};   // the sun's shadow map in both sizes, kept
   let quality = 2, scale = 1, drawnH = 1, lite = false; const sunScreen = new THREE.Vector3();
   function resize() {   // the canvas always has the screen's own pixels; the world is drawn at a share of them and enlarged (Ultra: at more of them, and averaged down by the browser)
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = devicePixelRatio || 1, out = quality > 2 ? Math.min(Math.max(dpr, 1.5), 2) : Math.min(dpr, 1.25), k = [0.55, 0.75, 1, 1][quality] * scale;
-    renderer.setPixelRatio(out); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(ms); drawnH = ms.y * k; post.setSize(Math.max(8, Math.round(ms.x * k)), Math.max(8, Math.round(ms.y * k)), ms.x, ms.y, quality, lite);
-    camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { sun.shadow.mapSize.set(px, px); sun.shadow.map?.dispose(); sun.shadow.map = null; } sun.shadow.normalBias = lift = quality ? 0.08 : 0.2;   // the coarser the map, the further off the ground it is read, or level ground shades itself in ripples
+    if (w !== ms.w || h !== ms.h || out !== ms.out) { Object.assign(ms, { w, h, out }); renderer.setPixelRatio(out); renderer.setSize(w, h, false); }   /* the canvas is made anew each time it is given a size, the same one too */ renderer.getDrawingBufferSize(ms); drawnH = ms.y * k; post.setSize(Math.max(8, Math.round(ms.x * k)), Math.max(8, Math.round(ms.y * k)), ms.x, ms.y, quality, lite);
+    camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { maps[sun.shadow.mapSize.x] = sun.shadow.map; sun.shadow.mapSize.set(px, px); sun.shadow.map = maps[px] || null; } sun.shadow.normalBias = lift = quality ? 0.08 : 0.2;   // the coarser the map, the further off the ground it is read, or level ground shades itself in ripples
   }
   new ResizeObserver(resize).observe(canvas); resize();
 
@@ -385,6 +394,10 @@ export function createStage(canvas) {
     const lawn = scene.getObjectByName('grass'), hide = [lawn, N.group, weather.fall].filter(o => o?.visible), mirrored = AIR.uReflectOn.value; for (const o of hide) o.visible = false; AIR.uReflect.value = blank; AIR.uReflectOn.value = 0; AIR.uNear.value = null; renderer.shadowMap.autoUpdate = false; sky.position.copy(N.at); veil.position.copy(N.at); veil.scale.setScalar(40); scene.add(veil);
     for (let n = fresh ? 6 : 1; n--; side = (side + 1) % 6) { cube.texture.generateMipmaps = !n; renderer.setRenderTarget(cube, side); renderer.clear(); renderer.render(scene, eyes.children[side]); }
     renderer.setRenderTarget(null); scene.remove(veil); veil.position.set(0, 0, 0); veil.scale.setScalar(1); sky.position.copy(camera.position); renderer.shadowMap.autoUpdate = true; AIR.uReflect.value = mirror.texture; AIR.uReflectOn.value = mirrored; AIR.uNear.value = cube.texture; for (const o of hide) o.visible = true; }
+  // Everything there is, for one frame behind the loading screen: what is out of the picture, switched off (the afterburner's flame, a missile's smoke, the cockpit) or has nothing to show yet. Left out, it cost its half second the first time it was seen in flight.
+  function bare(root) { const undo = [], set = (o, k, v) => { const was = o[k]; if (was === v) return; o[k] = v; undo.push(() => { o[k] = was; }); }; camera.layers.enable(1); undo.push(() => camera.layers.disable(1));
+    root.traverse(o => { if (o.isLight) return; set(o, 'visible', true); if (!o.material) return; set(o, 'frustumCulled', false); if (o.isInstancedMesh && !o.count) set(o, 'count', 1); const g = o.geometry; if (g.drawRange.count === 0) set(g.drawRange, 'count', 3); if (g.instanceCount === 0) set(g, 'instanceCount', 1); });
+    return undo; }
   function render(dt, focus, movers = []) {
     AIR.uTime.value += dt; lens.uT.value = (lens.uT.value + dt) % 100;
     sky.position.copy(camera.position);
@@ -394,22 +407,18 @@ export function createStage(canvas) {
     lens.uDrops.value += ((falling === 'rain' && pit.on && camera.position.y < 1900 ? 1 : 0) - lens.uDrops.value) * (dt ? Math.min(1, dt * 2) : 1); weather.update(dt, camera, falling, drawnH);
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
-    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; open = stage.eager; const off = []; if (stage.whole) { stage.whole = false; scene.traverse(o => { if (o.frustumCulled && o.material) { o.frustumCulled = false; off.push(o); } }); } timed(() => { if (!room?.on || room.sees()) { reflect(); around(); } post.render(dt, movers, room); }); open = false; for (const o of off) o.frustumCulled = true; pace(dt);
+    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { reflect(); around(); } post.render(dt, movers, room, undo.length > 0); }); open = false; for (const f of undo) f(); pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
   // Where the browser can time the graphics chip, a slow processor is not mistaken for slow graphics.
-  const gl = renderer.getContext(), clock = gl.getExtension('EXT_disjoint_timer_query_webgl2'); let q = null, asked = false, gpu = 0, avg = 1 / 60, wait = 0, calm = 0, patience = 6;
+  const gl = renderer.getContext(), clock = gl.getExtension('EXT_disjoint_timer_query_webgl2'); let q = null, asked = false, gpu = 0;
   function timed(draw) {   // the last answer is read before this frame's work is handed over: asking the chip anything waits until it has taken in all that was sent
     if (asked && gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) { if (!gl.getParameter(clock.GPU_DISJOINT_EXT)) { const s = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e9; gpu = gpu ? gpu + (s - gpu) * 0.2 : s; } gl.deleteQuery(q); q = null; asked = false; }
     const run = clock && !q; if (run) { q = gl.createQuery(); gl.beginQuery(clock.TIME_ELAPSED_EXT, q); } draw(); if (run) { gl.endQuery(clock.TIME_ELAPSED_EXT); asked = true; } }
-  const SHARE = [0.55, 0.75, 1];
+  const SHARE = [0.55, 0.75, 1], judge = pacer();
   function pace(dt) {
-    if (stage.lockQuality || dt <= 0) return; avg += (dt - avg) * 0.06; wait += dt; if (wait < (gpu > 0.025 ? 0.7 : 1.5)) return;                    // a new size gets a moment to settle before it is judged
-    const late = avg > 1 / 52 && (!gpu || gpu > avg * 0.55), spare = avg < 1 / 50 && (gpu ? gpu < 0.0105 : true), was = SHARE[quality] * scale; calm = spare ? calm + dt : 0; let want = was;
-    if (late) { want *= gpu ? Math.min(0.94, Math.max(0.55, Math.sqrt(0.0125 / gpu))) : Math.max(0.78, 0.94 / 60 / avg); if (calm === 0 && wait < 8) patience = Math.min(60, patience * 2); }   // timed graphics: straight to the size that fits, not a step at a time
-    else if (calm > (gpu ? 2 : patience)) { want *= gpu ? Math.min(1.25, Math.sqrt(0.0125 / gpu)) : 1.1; calm = 0; }
-    want = Math.min(1, Math.max(0.3, want)); if (Math.abs(want - was) < 0.01) return;
-    quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); wait = 0; avg = 1 / 58; gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
+    if (stage.lockQuality || dt <= 0) return; const was = SHARE[quality] * scale, want = judge(dt, gpu, was); if (want === was) return;
+    quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
   const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
   setTime('golden');

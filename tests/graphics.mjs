@@ -1,5 +1,5 @@
-// The graphics setting as a player meets it (no ?test=1): an old saved Ultra goes to Auto, one chosen by hand stays, Auto comes back from Ultra to a size it can draw, and the setting is one click from the menu and the pause card. The world is still drawn after the picture has changed size.
-// Needs Playwright and three.js: usage, from a folder with both in node_modules:  node <repository>/tests/graphics.mjs [1|2|3]   (one part; each takes about a minute)
+// The graphics setting as a player meets it (no ?test=1): an old saved Ultra goes to Auto, one chosen by hand stays, Auto comes back from Ultra to a size it can draw, and the setting is one click from the menu and the pause card. The world is still drawn after the picture has changed size. A scene at home can be paused and the setting changed there.
+// Needs Playwright and three.js: usage, from a folder with both in node_modules:  node <repository>/tests/graphics.mjs [1|2|3|4]   (one part; each takes about a minute)
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
 const need = createRequire(process.cwd() + '/'), { chromium } = need('playwright'), three = path.join(path.dirname(need.resolve('three')), '..'), root = process.env.ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), bad = [], RELEASE = +/const RELEASE = (\d+)/.exec(fs.readFileSync(path.join(root, 'main.js'), 'utf8'))[1], part = process.argv[2];
 const check = (name, ok, detail = '') => { console.log((ok ? '  ok   ' : '  FAIL ') + name, detail); if (!ok) bad.push(name); };
@@ -33,6 +33,14 @@ try {
   if (!part || part === '3') await visit({ quality: 'medium' }, async p => {   // on the runway the sea's mirror is drawn before the world: with a depth picture of the old size nothing was drawn at all (caught by `no errors`)
     await p.evaluate("document.getElementById('fly').click()"); await p.waitForFunction("document.body.classList.contains('flying') && document.getElementById('loading').classList.contains('done')");
     for (const s of [[520, 640], [360, 480]]) { await p.setViewportSize({ width: s[0], height: s[1] }); await p.waitForTimeout(6000); if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT }); }
+  });
+  if (!part || part === '4') await visit({ quality: 'medium', tab: 'story', acts: 0 }, async (p, { saved, click }) => {   // the evening at home before chapter 1: seen for the first time it cannot be skipped, but it can be paused
+    const says = () => p.evaluate("document.getElementById('capText').textContent"), home = () => p.waitForFunction("document.getElementById('dip').classList.contains('gone') && document.getElementById('capText').textContent.length > 20"), card = "!document.getElementById('panel').hidden";
+    await p.evaluate("document.getElementById('fly').click()"); await home(); await p.keyboard.press('Escape', { delay: 900 }); await p.waitForFunction(card); const line = await says(); if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+    check('its pause card has no Restart and no Photo', !/Restart|Photo/.test(await p.evaluate("document.getElementById('cardRow').textContent"))); await p.waitForTimeout(12000); check('nobody goes on talking meanwhile', await says() === line, line);
+    await click('#cardRow', 'Graphics'); await click('#sheetBody', 'Low'); await p.evaluate("document.getElementById('sheetBack').click()"); check('the graphics level can be changed there', (await saved()).quality === 'low' || /Graphics: Low/.test(await p.evaluate("document.getElementById('cardStats').textContent")));
+    await click('#cardRow', 'Resume'); await p.waitForFunction(l => document.getElementById('capText').textContent !== l, line); check('and it goes on from there', !(await p.evaluate(card)));
+    await p.evaluate("document.getElementById('hold').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))"); await p.waitForFunction(card); await click('#cardRow', 'Menu'); await p.waitForFunction("!document.getElementById('menu').hidden"); check('left for the menu it does not count as seen', !((await saved()).acts & 1));
   });
 } finally { await b.close(); srv.close(); }
 console.log(bad.length ? bad.length + ' failed' : 'all passed'); process.exit(bad.length ? 1 : 0);

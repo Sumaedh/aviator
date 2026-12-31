@@ -105,7 +105,7 @@ function lineUp() { const c = camera.position; for (const m of parked) { const {
 function populate() {
   objects.clear(); crafts.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac); for (const ac of battle.bench) if (ac.waiting) addCraft(ac);   // the bench: whoever joins later is drawn from the start, out of sight
-  flightLine();
+  flightLine(); fx.ready(new Set([...battle.aircraft, ...battle.bench].map(ac => shape(ac.spec)[0])));
   world.targets(battle.ground, [mission?.gates || [], player?.pos, battle.air]); world.trees.regrow(); holed(); world.skerry.down = false; solid.set(lined, hull); world.crowd.reset(world.chill, stage.time === 'night' ? 0.4 : sky() === 'clear' ? 1 : 0.6);
 }
 let duel = null, duelEnd = 0, sceneKey = '';
@@ -146,6 +146,7 @@ function fromStand() { if (!start) return; player.pos.copy(start.pos); player.qu
 function begin() { if (!cine || cine.act || cine.t < 0.4) return; cine = null; fromStand(); mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
 addEventListener('pointerup', introGo);
 addEventListener('keydown', e => { if (intro) { introGo(); e.preventDefault(); if (intro.again && (e.code === 'Escape' || e.code === 'Space')) introEnd(); return; }
+  if (paused) return;   // the pause card has the keys
   if (cine?.act) { e.preventDefault(); if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) homeNext(); else if (e.code === 'Escape' && act.free) homeEnd(); return; }
   if (cine?.walk) { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); walkNext(); } else if (e.code === 'Escape' && cine.walk.replay) walkEnd(); return; }
   if (cine && !e.repeat && !typing(e)) { e.preventDefault(); begin(); keys.delete(e.code); pressed.delete(e.code); tapped.delete(e.code); } });
@@ -202,8 +203,8 @@ function atHome(A, done, free) { const me = act = { A, done, free, on: false, re
   const slow = new Promise((_, no) => setTimeout(no, 40000, new Error('too slow')));
   Promise.race([slow, (async () => { home = await (await import('./home.js')).loadHome(stage.renderer, A.set); if (act !== me) return; const [where, hour, weather, sun] = A.sky; stage.setTime(hour, where, weather, sun && SKERRY.sun); stage.lens.uWarm.value *= 0.3; world.climate(where);
     await home.open(A, { exposure: stage.lens.uExposure.value, line, sound: n => audio.effect(n), tune: (n, fade = 0.8) => audio.tune(n, fade), me: save.name || 'You', talking: () => audio.talking(), lips: () => audio.lips(), done: homeEnd }, free); if (act !== me) return; stage.room = home; stage.warm(home.scene, home.camera, home.scene); while (stage.pending && act === me) await new Promise(ok => setTimeout(ok, 50)); await heard; me.ready = true; })()]).catch(e => { console.warn('home:', e); if (act === me && !me.on) homeEnd(); }); }
-function homeStep(dt) { act.t += dt; if (!act.on) { if (act.ready && act.t > 2.8) { act.on = true; $('dip').classList.add('gone'); home.begin(); } return; }
-  home.camera.aspect = camera.aspect; home.lean.copy(lean); audio.hearth(dt, act.A.light.fire); const go = act.free ? (onScreen() ? 'Tap to go on' : 'Space goes on, Esc leaves') : ''; if ($('capGo').textContent !== go) $('capGo').textContent = go; home.step(dt); }
+function homeStep(dt) { act.t += dt; if (!act.on) { if (act.ready && act.t > 2.8) { act.on = stage.whole = true; home.begin(); } return; }   // the first picture shows everything in the house once, still behind the title
+  $('dip').classList.add('gone');   home.camera.aspect = camera.aspect; home.lean.copy(lean); audio.hearth(dt, act.A.light.fire); const go = act.free ? (onScreen() ? 'Tap to go on' : 'Space goes on, Esc leaves') : ''; if ($('capGo').textContent !== go) $('capGo').textContent = go; home.step(dt); }
 function homeNext() { if (act?.on) home.next(true); }
 function homeOff() { act = cine = null; home?.leave(); stage.room = null; audio.atHome(false); capOff(); document.body.classList.remove('walk'); $('dip').hidden = true; }
 function homeEnd() { const { A, done } = act, i = ACTS.indexOf(A); homeOff(); if (i >= 0) { save.acts = (save.acts || 0) | 1 << i; keep(); } done(); }
@@ -279,7 +280,7 @@ function netStep(dt) {
 // ---------------------------------------------------------------- input
 const keys = new Set(), pressed = new Set(), tapped = new Set(), mouse = { l: false, r: false, wheel: 0 }; let padWas = [], stickLever = null;
 const typing = e => e.target instanceof HTMLInputElement;
-addEventListener('keydown', e => { if (typing(e)) return; if (!e.repeat) { keys.add(e.code); pressed.add(e.code); tapped.add(e.code); } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.code) && mode === 'fly') e.preventDefault(); audio.wake(); });
+addEventListener('keydown', e => { if (typing(e)) return; if (!e.repeat) { keys.add(e.code); pressed.add(e.code); tapped.add(e.code); } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.code) && mode === 'fly' && !paused) e.preventDefault(); audio.wake(); });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.l = mouse.r = false; });
 view.addEventListener('mousedown', e => { if (e.button === 0) { mouse.l = true; tapped.add('Mouse0'); } if (e.button === 2) { mouse.r = true; tapped.add('Mouse2'); } if (mode === 'fly' && !paused && !mouseAim && scheme() === 'mouse') lockPointer(); });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
@@ -295,7 +296,7 @@ document.addEventListener('pointerlockchange', () => { const was = mouseAim; mou
 const down = (...k) => k.some(x => keys.has(x) || tapped.has(x)) ? 1 : 0,   // tapped: a click or key press that began and ended between two frames still counts once (a quick right-click used to launch nothing)
   hit = (...k) => k.some(x => pressed.has(x));
 // On-screen buttons press the same keys the keyboard does, so everything behind them is one code path.
-for (const bt of document.querySelectorAll('#pad [data-key]')) { const code = bt.dataset.key, hold = bt.hasAttribute('data-hold'), up = () => { keys.delete(code); bt.classList.remove('on'); };
+for (const bt of document.querySelectorAll('#pad [data-key], #hold')) { const code = bt.dataset.key, hold = bt.hasAttribute('data-hold'), up = () => { keys.delete(code); bt.classList.remove('on'); };
   bt.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); pressed.add(code); tapped.add(code); if (hold) { keys.add(code); bt.classList.add('on'); try { bt.setPointerCapture(e.pointerId); } catch { /* a synthetic press has no pointer to capture */ } } });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) bt.addEventListener(t, up); }
 const drag = (box, move, end) => { box.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); box.setPointerCapture(e.pointerId); move(e); }); box.addEventListener('pointermove', e => { if (box.hasPointerCapture(e.pointerId)) move(e); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(t, end); };
@@ -311,7 +312,7 @@ function wingGuard(p) { // Assisted, close to the ground: no more bank than keep
   if (bank > cap) p.input.roll = Math.min(p.input.roll, (cap - bank) * 4); else if (bank < -cap) p.input.roll = Math.max(p.input.roll, (-cap - bank) * 4); }
 // A flight stick (a Logitech Extreme 3D Pro or any other stick the browser does not lay out as a standard gamepad): stick, twist rudder, throttle lever, trigger.
 // Axis numbers differ between browsers, so the twist and the throttle are looked for where each browser puts them.
-const getPad = () => [...(navigator.getGamepads?.() ?? [])].find(g => g) || null;
+const getPad = () => [...(navigator.getGamepads?.() ?? [])].find(g => g) || null, padPause = () => { const pad = getPad(); return !!pad?.buttons[BTN[isStick(pad) ? 'stick' : 'pad'].pause]?.pressed; };
 const isStick = pad => !!pad && (save.stick.kind === 'stick' || (save.stick.kind === 'auto' && (pad.mapping !== 'standard' || /stick|extreme 3d|hotas|flight|t\.16000|x5[26]/i.test(pad.id))));
 const stickAxes = pad => ({ twist: save.stick.twist === 'auto' ? (pad.axes.length > 5 ? 5 : 2) : save.stick.twist, lever: save.stick.lever === 'auto' ? (pad.axes.length > 6 ? 6 : 3) : save.stick.lever });   // Settings can name the axes when a browser numbers them differently
 const curve = v => { const a = Math.abs(v); return a < 0.04 ? 0 : Math.sign(v) * (a - 0.04) / 0.96 * (0.4 + 0.6 * a * a); };   // fine near the middle, full travel at the stops
@@ -487,7 +488,7 @@ function updateCamera(dt) {
 }
 
 // ---------------------------------------------------------------- flow: pause, results
-function pause(on) { paused = on && !net; audio.hold(paused); if (on) { document.exitPointerLock?.(); card(net ? 'Room ' + ui.room : 'Paused', net ? 'The fight goes on while this is open.' : mission.def.brief, settingsNow(), [['Resume', () => { pause(false); lockPointer(); }, true], ...(net ? [] : [['Restart', () => { fly(); lockPointer(); }]]), ['Settings', () => openSheet('controls')], ['Graphics', () => openSheet('display')], ['Sound', () => openSheet('sound')], ['Controllers', () => openSheet('devices')], ...(net ? [] : [['Photo', () => shoot(true)]]), [net ? 'Leave room' : 'Menu', () => net || mission.time < 15 || mission.status !== 'running' ? toMenu() : mission.run ? card('End the run here?', 'What you have scored counts.', '', [['Keep flying', () => pause(true), true], ['End the run', () => { mission.why = 'You called it a day.'; finish(); }]]) : card('Leave this flight?', 'The sortie ends here and nothing from it is kept.', '', [['Keep flying', () => pause(true), true], ['Leave', toMenu]])]]); } else { $('panel').hidden = true; $('sheet').hidden = true; } }
+function pause(on) { paused = on && !net; audio.hold(paused); if (on) { document.exitPointerLock?.(); card(net ? 'Room ' + ui.room : 'Paused', net ? 'The fight goes on while this is open.' : act ? act.A.title : mission.def.brief, settingsNow(), [['Resume', () => { pause(false); if (!cine) lockPointer(); }, true], ...(net || cine ? [] : [['Restart', () => { fly(); lockPointer(); }]]), ['Settings', () => openSheet('controls')], ['Graphics', () => openSheet('display')], ['Sound', () => openSheet('sound')], ['Controllers', () => openSheet('devices')], ...(net || cine ? [] : [['Photo', () => shoot(true)]]), [net ? 'Leave room' : 'Menu', () => net || cine || mission.time < 15 || mission.status !== 'running' ? toMenu() : mission.run ? card('End the run here?', 'What you have scored counts.', '', [['Keep flying', () => pause(true), true], ['End the run', () => { mission.why = 'You called it a day.'; finish(); }]]) : card('Leave this flight?', 'The sortie ends here and nothing from it is kept.', '', [['Keep flying', () => pause(true), true], ['Leave', toMenu]])]]); } else { $('panel').hidden = true; $('sheet').hidden = true; } }
 const quality = () => stage.lite ? 'Performance' : QUAL[stage.quality], graphics = () => (save.quality === 'auto' ? 'Auto, now ' : '') + quality();
 const MODELS = { assisted: 'Assisted', pilot: 'Hands-on', realistic: 'Realistic' }, QUAL = ['Low', 'Medium', 'High', 'Ultra'];
 const settingsNow = () => `Controls: ${{ auto: 'Auto', mouse: 'Mouse aim', pointer: 'Point to fly', keys: 'Keyboard', touch: 'Touch' }[save.controls]} · Flight model: ${MODELS[save.model] || 'Assisted'}\nGraphics: ${graphics()} · Sound: ${save.mute ? 'muted' : save.volume + ' of 12'} · Push forward: ${save.invert ? 'nose down' : 'nose up'}`;   // what the pause card shows of your settings
@@ -763,7 +764,7 @@ function heat() {
 }
 function advance(dt) {
   clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= slow; } // the kill camera runs the world at a third speed
-  if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (act && !paused) homeStep(dt); if (intro) introStep(dt); if (capT > 0 && !paused && (capT -= dt) <= 0) capOff(); if (mode === 'fly' && !paused && !cine) switches(); if (mode === 'fly' && mission.run?.offer) paused ? choosing(dt) : slowmo > 0 || offer();
+  if ((cine?.walk || act?.on) && !paused && (hit('KeyP', 'Escape') || padPause())) pause(true); if (cine && !paused) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (act && !paused) homeStep(dt); if (intro) introStep(dt); if (capT > 0 && !paused && (capT -= dt) <= 0) capOff(); if (mode === 'fly' && !paused && !cine) switches(); if (mode === 'fly' && mission.run?.offer) paused ? choosing(dt) : slowmo > 0 || offer();
   const running = (mode === 'fly' && !paused && !cine) || mode === 'menu' || mode === 'result';
   if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else { updateMission(mission, STEP); score.step(player, battle, STEP); } } acc -= STEP; } }
   if (net && mode === 'fly') netStep(dt);
