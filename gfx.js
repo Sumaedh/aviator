@@ -74,7 +74,7 @@ float patchy(vec2 x) { vec2 i = floor(x), f = x - i; return textureLod(uNoise, (
 float blown(vec2 p, float much, float px) { vec2 w = vec2(p.x * 0.94 + p.y * 0.34, p.y * 0.94 - p.x * 0.34) + (patchy(p * 0.05) - 0.5) * 5.0;
   float n = patchy(w * vec2(0.05, 0.3)) * 0.46 + patchy(w * vec2(0.2, 1.1) + 31.0) * 0.32 * (1.0 - smoothstep(0.6, 2.0, px)) + patchy(p * 5.0) * 0.14 * (1.0 - smoothstep(0.08, 0.3, px)) + 0.04; float t = 0.86 - much * 0.8; return max(smoothstep(t - 0.05, t + 0.05 + 0.1 * smoothstep(0.3, 3.0, px), n), 0.4 * smoothstep(t - 0.2, t, n)); }   // and a thin veil round each
 // What the season leaves on things (uCap): snow in clumps with a clear edge, sand as a film. up: which way the surface faces. need: how level it must be to hold. foot: how much has gathered against the thing's foot.
-float lain(vec3 p, vec3 up, float need, float foot) { vec2 q = p.xz + p.y * 0.37; float soft = uCap.b > 0.5 ? 0.05 : 0.2;
+float lain(vec3 p, vec3 up, float need, float foot) { vec2 q = p.xz + p.y * 0.37; float soft = uCap.b > 0.5 ? 0.05 : 0.2; if (foot <= 0.0 && up.y < need - soft - 0.3) return 0.0;   // too steep for any of it: most of a street is walls
   float t = up.y + (patchy(q * 0.8) - 0.5) * 0.4 + (patchy(q * 3.7) - 0.5) * 0.14 + (patchy(q * 15.0) - 0.5) * 0.05; return uCap.w * max(smoothstep(need - soft, need + soft, t), uCap.b > 0.5 ? foot : 0.0); }
 const float CLOUD_LO = 1900.0, CLOUD_HI = 3900.0;
 float vol(vec3 u) { vec3 x = u * 64.0 + 0.5, i = floor(x), f = x - i; return textureLod(uVol, (i + f * f * (3.0 - 2.0 * f) - 0.5) / 64.0, 0.0).r; }   // rounded between the block's points: straight lines from one to the next gave big clouds flat, square sides
@@ -249,8 +249,8 @@ export function createStage(canvas) {
       float disc = smoothstep(0.99990, 0.99993, m); vec2 s = vec2(dot(d, normalize(cross(vec3(0.0, 1.0, 0.0), vSunDirection))), d.y - vSunDirection.y) * 90.0; c += vec3(0.35, 0.42, 0.55) * (pow(max(m, 0.0), 900.0) * 0.16 + pow(max(m, 0.0), 40.0) * 0.02) + disc * vec3(1.0, 0.97, 0.9) * (1.15 - 0.45 * smoothstep(0.2, 0.7, sin(s.x * 5.0 + 1.0) * sin(s.y * 6.0 + s.x * 2.0) * 0.5 + 0.5));
       gl_FragColor.rgb = mix(gl_FragColor.rgb, c, uNight); }
     gl_FragColor.a = 0.0; }`); sky.material.uniforms.uNight = AIR.uNight; const grey = sky.material.uniforms.uGrey = { value: 0 }; scene.add(sky);   // last of the solid things: only where nothing covers it
-  const sun = new THREE.DirectionalLight(0xffffff, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 700 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.08;
+  let lift = 0.08; const sun = new THREE.DirectionalLight(0xffffff, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 700 }); sun.shadow.bias = -0.0005;
   scene.add(sun, sun.target);
   const pmrem = new THREE.PMREMGenerator(renderer), probe = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType }), probeCam = new THREE.PerspectiveCamera(20, 1, 1, 400000), px = new Float32Array(64);
   const skyScene = new THREE.Scene(), floor = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 12, 0, 6.2832, 1.63, 1.52), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false })), veil = new THREE.Mesh(new THREE.SphereGeometry(1100, 24, 12), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, transparent: true }));   // veil: the clouds' share of the skylight, which is white, not blue; floor: the land and sea as the sky's lower half, so light comes up off the ground onto bellies and under wings
@@ -269,7 +269,7 @@ export function createStage(canvas) {
   const pit = { enabled: false, get on() { return this.enabled; }, camera: pitCam, before() { const e = pitCam.projectionMatrix.elements;
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
-    sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.updateProjectionMatrix(); sh.normalBias = 0.08; } };
+    sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.updateProjectionMatrix(); sh.normalBias = lift; } };
   const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uCA: { value: 0.035 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
@@ -278,7 +278,7 @@ export function createStage(canvas) {
   function resize() {   // the canvas always has the screen's own pixels; the world is drawn at a share of them and enlarged (Ultra: at more of them, and averaged down by the browser)
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = devicePixelRatio || 1, out = quality > 2 ? Math.min(Math.max(dpr, 1.5), 2) : Math.min(dpr, 1.25), k = [0.55, 0.75, 1, 1][quality] * scale;
     renderer.setPixelRatio(out); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(ms); drawnH = ms.y * k; post.setSize(Math.max(8, Math.round(ms.x * k)), Math.max(8, Math.round(ms.y * k)), ms.x, ms.y, quality, lite);
-    camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { sun.shadow.mapSize.set(px, px); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { sun.shadow.mapSize.set(px, px); sun.shadow.map?.dispose(); sun.shadow.map = null; } sun.shadow.normalBias = lift = quality ? 0.08 : 0.2;   // the coarser the map, the further off the ground it is read, or level ground shades itself in ripples
   }
   new ResizeObserver(resize).observe(canvas); resize();
 

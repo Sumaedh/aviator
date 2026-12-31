@@ -148,14 +148,15 @@ void edge(inout vec2 d, inout float n, float w, float a, float b, float c, float
 vec3 F(ivec2 p) { return texelFetch(tDiffuse, clamp(p, ivec2(0), ivec2(uIn) - 1), 0).rgb; } float L(vec3 c) { return c.g + 0.5 * (c.r + c.b); }
 void main() {
   vec2 pp = gl_FragCoord.xy * uIn / uOut - 0.5, fp = floor(pp); pp -= fp; ivec2 q = ivec2(fp);
-  vec3 b = F(q + ivec2(0, -1)), c = F(q + ivec2(1, -1)), e = F(q + ivec2(-1, 0)), f = F(q), g = F(q + ivec2(1, 0)), h = F(q + ivec2(2, 0)), i = F(q + ivec2(-1, 1)), j = F(q + ivec2(0, 1)), k = F(q + ivec2(1, 1)), l = F(q + ivec2(2, 1)), n = F(q + ivec2(0, 2)), o = F(q + ivec2(1, 2));
+  vec3 f = F(q), g = F(q + ivec2(1, 0)), j = F(q + ivec2(0, 1)), k = F(q + ivec2(1, 1)), lo_ = min(min(f, g), min(j, k)), hi_ = max(max(f, g), max(j, k)), gap = hi_ - lo_; float grit = (fract(sin(dot(gl_FragCoord.xy + uT * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain;
+  if (max(gap.r, max(gap.g, gap.b)) < 0.008) { gl_FragColor = vec4(mix(mix(f, g, pp.x), mix(j, k, pp.x), pp.y) + grit, 1.0); return; }   // clear sky and haze have no edge to keep
+  vec3 b = F(q + ivec2(0, -1)), c = F(q + ivec2(1, -1)), e = F(q + ivec2(-1, 0)), h = F(q + ivec2(2, 0)), i = F(q + ivec2(-1, 1)), l = F(q + ivec2(2, 1)), n = F(q + ivec2(0, 2)), o = F(q + ivec2(1, 2));
   float lb = L(b), lc = L(c), le = L(e), lf = L(f), lg = L(g), lh = L(h), li = L(i), lj = L(j), lk = L(k), ll = L(l), ln = L(n), lo = L(o); vec2 d = vec2(0.0); float len = 0.0;
   edge(d, len, (1.0 - pp.x) * (1.0 - pp.y), lb, le, lf, lg, lj); edge(d, len, pp.x * (1.0 - pp.y), lc, lf, lg, lh, lk); edge(d, len, (1.0 - pp.x) * pp.y, lf, li, lj, lk, ln); edge(d, len, pp.x * pp.y, lg, lj, lk, ll, lo);
   float r = dot(d, d); d = r < 3e-5 ? vec2(1.0, 0.0) : d / sqrt(r); len *= 0.5; len *= len; float st = 1.0 / max(abs(d.x), abs(d.y)), lob = 0.5 - 0.29 * len, clp = 1.0 / lob, W = 0.0; vec2 l2 = vec2(1.0 + (st - 1.0) * len, 1.0 - 0.5 * len); vec3 C = vec3(0.0);
   tap(C, W, vec2(0.0, -1.0) - pp, d, l2, lob, clp, b); tap(C, W, vec2(1.0, -1.0) - pp, d, l2, lob, clp, c); tap(C, W, vec2(-1.0, 1.0) - pp, d, l2, lob, clp, i); tap(C, W, vec2(0.0, 1.0) - pp, d, l2, lob, clp, j); tap(C, W, -pp, d, l2, lob, clp, f); tap(C, W, vec2(-1.0, 0.0) - pp, d, l2, lob, clp, e);
   tap(C, W, vec2(1.0, 1.0) - pp, d, l2, lob, clp, k); tap(C, W, vec2(2.0, 1.0) - pp, d, l2, lob, clp, l); tap(C, W, vec2(2.0, 0.0) - pp, d, l2, lob, clp, h); tap(C, W, vec2(1.0, 0.0) - pp, d, l2, lob, clp, g); tap(C, W, vec2(1.0, 2.0) - pp, d, l2, lob, clp, o); tap(C, W, vec2(0.0, 2.0) - pp, d, l2, lob, clp, n);
-  vec3 col = clamp(C / W, min(min(f, g), min(j, k)), max(max(f, g), max(j, k))); col += (fract(sin(dot(gl_FragCoord.xy + uT * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain;
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(clamp(C / W, lo_, hi_) + grit, 1.0);
 }`;
 
 /** air: the shared air uniforms, airGlsl: their shader text, lensFrag and lensU: the last pass, pit: the cockpit's camera and the hooks round its draw. */
