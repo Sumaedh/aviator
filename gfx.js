@@ -263,7 +263,7 @@ void main() {
       vec2 d = (f - (h.xy - 0.5) * 0.6) * vec2(1.0, k == 0 ? 0.45 : 1.0); float r = 0.07 + 0.13 * h.z, a = smoothstep(r, r * 0.55, length(d)) * step(0.62, h.x) * (k == 0 ? 1.0 : smoothstep(0.0, 0.2, fract(uT * 0.35 + h.y)) * smoothstep(1.0, 0.7, fract(uT * 0.35 + h.y))); c -= d * a * uDrops * (k == 0 ? 0.35 : 0.2); }
     if (zAt(ivec2((0.5 + c) * uSize)) < 1.0) c = c0; }   // never a picture of the cockpit's own frame
   vec2 uv = 0.5 + c; ivec2 P = ivec2(gl_FragCoord.xy), B = P; float z = zAt(ivec2(uv * uSize)), nearest = raw(P); vec4 all_ = texture2D(tDiffuse, uv); vec3 col = all_.rgb; vec2 move = went(vUv, P);
-  for (int i = 0; i < 8; i++) { ivec2 o = ivec2(i & 1, i >> 1 & 1) * 2 - 1, q = P + (i < 4 ? o : o.x == o.y ? o * ivec2(2, 1) : o * ivec2(1, 2)); float d = raw(q); if (d < nearest) { nearest = d; B = q; } } vec2 with = move; if (B != P) with = went(vUv + vec2(B - P) / uSize, B); oGo = vec4(with, length((with - move) * uSize), 0.0);   // along an outline the nearer thing's movement counts, or its smoothed edge is left behind; third: how fast what lies behind it slips past
+  for (int i = 0; i < 8; i++) { ivec2 o = ivec2(i & 1, i >> 1 & 1) * 2 - 1, q = P + (i < 4 ? o : o.x == o.y ? o * ivec2(2, 1) : o * ivec2(1, 2)); float d = raw(q); if (d < nearest) { nearest = d; B = q; } } vec2 with = move; if (B != P) with = went(vUv + vec2(B - P) / uSize, B); float self = texelFetch(tDiffuse, clamp(B, ivec2(0), ivec2(uSize) - 1), 0).a; oGo = vec4(with, length((with - move) * uSize), uOwn > 0.0 && self >= 2.0 ? step(0.4, length(own(self) * uSize)) : 0.0);   // along an outline the nearer thing's movement counts, or its smoothed edge is left behind; third: how fast what lies behind it slips past
   if (uBlur * uShutter > 0.0 && !(uPit > 0.0 && z < 1.0)) { // motion blur: the light a point left on its way while the shutter was open
     vec2 go = move * uShutter * uBlur; float far = length(go * vec2(uAspect, 1.0)); go *= min(1.0, 0.045 / max(far, 1e-5));
     if (far * uSize.y > 1.0) { float j = fract(ign(gl_FragCoord.xy) + uT * 37.0), W = 1.0;
@@ -290,7 +290,7 @@ void main() {
   float tunnel = smoothstep(0.75 - uG * 0.7, 0.95 - uG * 0.5, sqrt(r2) * 1.6) * step(0.001, uG);
   col = mix(col, vec3(dot(col, vec3(0.33))) * 0.75, uG * 0.6) * (1.0 - tunnel * 0.7);
   col = mix(col, vec3(0.5, 0.02, 0.0), uRed * 0.6) + vec3(1.0, 0.35, 0.1) * uFlash * (0.25 + r2);
-  float hot = texelFetch(tDiffuse, ivec2(uv * uSize), 0).a; if (uOwn < 1.0) hot = max(hot, texelFetch(tDiffuse, clamp(B, ivec2(0), ivec2(uSize) - 1), 0).a);   // with several samples a pixel two of those numbers may have been averaged into a third: then it says only that something moves
+  float hot = texelFetch(tDiffuse, ivec2(uv * uSize), 0).a; if (uOwn < 1.0) hot = max(hot, self);   // with several samples a pixel two of those numbers may have been averaged into a third: then it says only that something moves
   gl_FragColor = vec4(col, hot < 2.0 ? min(hot * 1.6, 0.85) : uOwn > 0.0 ? 0.0 : smoothstep(0.3, 1.5, length(own(hot) * uSize)));
 }`;
 // Glass and mist seen from both sides are drawn once, not back and front one after the other: that took two programs each, and three.js worked out which ones again every frame.

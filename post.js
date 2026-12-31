@@ -151,16 +151,17 @@ void main() {
   vec3 wx = exp(-1.9 * dx * dx), wy = exp(-1.9 * dy * dy), fx = exp(-1.3 * k.x * k.x * dx * dx), fy = exp(-1.3 * k.y * k.y * dy * dy), m = vec3(0.0), v = m, wide = m, fine = m; float W = 0.0, N = 0.0, hot = 0.0;   // wide: how one frame alone would be enlarged; fine: only what was drawn right here
   for (int i = 0; i < 5; i++) { int x = i == 1 ? 0 : i == 2 ? 2 : 1, y = i == 3 ? 0 : i == 4 ? 2 : 1; vec4 t = texelFetch(tNow, clamp(p + ivec2(x - 1, y - 1), ivec2(0), top), 0); vec3 c = yc(t.rgb); float w = wx[x] * wy[y], f = fx[x] * fy[y]; m += c; v += c * c; wide += c * w; W += w; fine += c * f; N += f; hot += t.a * w; }
   m /= 5.0; v = sqrt(max(v / 5.0 - m * m, 0.0)); wide /= W; hot /= W; vec3 c = mix((fine + wide * 0.02) / (N + 0.02), wide, hot);
-  vec3 g = texelFetch(tGo, clamp(p, ivec2(0), top), 0).xyz; vec2 go = g.xy; { vec2 h = texture2D(tGo, s / uIn).xy; if (distance(h, go) < 0.2 * length(go)) go = h; } vec2 uv = at - go;   // the movement runs smoothly over one surface and jumps at its edge
+  vec4 g = texelFetch(tGo, clamp(p, ivec2(0), top), 0); bool self = g.w > 0.5; vec2 go = g.xy; { vec2 h = texture2D(tGo, s / uIn).xy; if (distance(h, go) < 0.2 * length(go)) go = h; } vec2 uv = at - go;   // the movement runs smoothly over one surface and jumps at its edge
   float seen = 0.0;
-  if (uCut < 0.5 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) { vec2 q = uv * uOut, o = floor(q - 0.5) + 0.5, f = q - o; seen = texelFetch(tOld, ivec2(q), 0).a * 3.0;
+  if (uCut < 0.5 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) { vec2 q = uv * uOut, o = floor(q - 0.5) + 0.5, f = q - o; seen = texelFetch(tOld, ivec2(q), 0).a * 3.0; if (self) seen = 3.0; else if (seen < 0.5) { c = wide; hot = 1.0; }   // something that moves by itself stood here a frame ago: what is seen now lay behind it
+   
     vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w3 = f * f * (-0.5 + 0.5 * f), w12 = 1.0 - w0 - w3, h0 = (o - 1.0) / uOut, h3 = (o + 2.0) / uOut, h1 = (o + 1.0 - w1 / w12) / uOut;   // a curve through four points each way, in five reads: read straight, the picture would go soft a little more with every move
     vec4 e = vec4(w12.x * w0.y, w0.x * w12.y, w3.x * w12.y, w12.x * w3.y); float mid = w12.x * w12.y;
     vec3 old = (texture2D(tOld, vec2(h1.x, h0.y)).rgb * e.x + texture2D(tOld, vec2(h0.x, h1.y)).rgb * e.y + texture2D(tOld, h1).rgb * mid + texture2D(tOld, vec2(h3.x, h1.y)).rgb * e.z + texture2D(tOld, vec2(h1.x, h3.y)).rgb * e.w) / (mid + e.x + e.y + e.z + e.w);
     float gone = length(go * uOut), slip = min(g.z * 0.25, 1.0), fast = max(min(gone * 0.25, 1.0), slip); vec3 r = v * mix(2.2, 1.1, fast) + 0.004, had = yc(old); old = clamp(had, m - r, m + r);   // nothing older may stray far from what is there now, or it drags behind whatever moves
     float bare = max(min(gone, 1.0) * smoothstep(0.008, 0.05, distance(had, old)), slip * 0.5); float rush = max(bare, smoothstep(5.0, 14.0, gone)); c = mix(c, wide, rush); N = mix(N, 1.0, rush); hot = max(hot, max(bare, smoothstep(8.0, 20.0, gone)));   // something else was here a frame ago: this has just come out from behind it, and only this frame knows it. What rushes past is a blur anyway
     c = mix(old, c, max(max(1.0 / (seen + 1.0), mix(0.1, 0.16, fast)) * clamp(N, 0.06, 1.0), hot)); }
-  gl_FragColor = vec4(rgb(c) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy + uT * 61.0, vec2(0.06711056, 0.00583715)))) - 0.5) / 1023.0, min(seen + 1.0, 3.0) / 3.0);
+  gl_FragColor = vec4(rgb(c) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy + uT * 61.0, vec2(0.06711056, 0.00583715)))) - 0.5) / 1023.0, self ? 0.0 : min(seen + 1.0, 3.0) / 3.0);
 }`;
 // The last pass: the finished picture seen through a lens (barrel distortion, the corners stay put), each point set off a little from its four neighbours, and grain.
 const SHOW = `varying vec2 vUv; uniform sampler2D tOld; uniform vec2 uOut; uniform float uDistort, uGrain, uT;
