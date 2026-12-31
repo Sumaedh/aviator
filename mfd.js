@@ -19,7 +19,7 @@ const v = new THREE.Vector3(), q = new THREE.Quaternion(), pad = n => String(Mat
 /** What an aircraft of this kind needs for its screens: draw(ac, mesh, day) once a frame. */
 export function screens() {
   const all = new THREE.DataTexture(new Uint8Array(1024 * 768 * 4), 1024, 768); all.colorSpace = THREE.SRGBColorSpace; all.minFilter = all.magFilter = THREE.LinearFilter; all.anisotropy = 4; all.needsUpdate = true;
-  const cv = {}, fresh = new Set(), at = new THREE.Vector2(); for (const [n, [, , w, h]] of Object.entries(LIVE)) { const e = document.createElement('canvas'); e.width = w; e.height = h; const t = new THREE.CanvasTexture(e); t.colorSpace = THREE.SRGBColorSpace; cv[n] = { t, w, h, c: e.getContext('2d', { alpha: false, willReadFrequently: true }) }; }
+  const cv = {}, fresh = new Set(); for (const [n, [, , w, h]] of Object.entries(LIVE)) { const e = document.createElement('canvas'); e.width = w; e.height = h; cv[n] = { w, h, c: e.getContext('2d', { alpha: false, willReadFrequently: true }) }; }
   const mat = new THREE.MeshStandardMaterial({ name: 'screen', color: 0x030404, roughness: 0.14, envMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: all }); let turn = 0, x, W, H;
   const start = n => { const s = cv[n]; x = s.c; W = s.w; H = s.h; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#020403'; x.fillRect(0, 0, W, H); x.lineWidth = 2; x.textBaseline = 'middle'; fresh.add(n); };
   const text = (t, px, py, size = 17, c = GREEN, a = 'left') => { x.font = `700 ${size}px "B612 Mono", monospace`; x.fillStyle = c; x.textAlign = a; x.fillText(t, px, py); };
@@ -60,5 +60,7 @@ export function screens() {
     gear(ac) { x.fillStyle = ac.gear > 0.99 ? '#3dff6e' : ac.gear > 0.01 ? '#ff4a30' : '#0b1a10'; x.fillRect(0, 0, W, H); } };
   const draw = (n, ac) => { start(n); DRAW[n](ac); };
   return { mat, draw(ac, light) { const n = TURN[turn++ % TURN.length]; if (turn === 1) for (const k in DRAW) draw(k, ac); else if (n === 'lamps') for (const k of ['warn', 'fire', 'gear', 'keys']) draw(k, ac); else draw(n, ac); mat.emissiveIntensity = 0.07 + 0.62 * light; },
-    before(renderer) { for (const n of fresh) renderer.copyTextureToTexture(cv[n].t, all, null, at.set(LIVE[n][0], LIVE[n][1])); fresh.clear(); } };
+    before(renderer) { const gl = renderer.getContext(), to = renderer.properties.get(all).__webglTexture; if (!to || !fresh.size) return;   // three.js's own copyTextureToTexture asks the chip for its settings first, and the answer holds the frame up for 5 ms
+      renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, to); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      for (const n of fresh) gl.texSubImage2D(gl.TEXTURE_2D, 0, LIVE[n][0], LIVE[n][1], gl.RGBA, gl.UNSIGNED_BYTE, cv[n].c.canvas); fresh.clear(); } };
 }
