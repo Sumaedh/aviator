@@ -33,7 +33,8 @@ const material = (far, capped) => air(new THREE.MeshStandardMaterial({ side: THR
  float h1(float n) { return fract(sin(n) * 43758.5453); }\n${far ? '' : 'varying vec3 vIn, vRay; uniform sampler2D uWound;\n'}` + sh.fragmentShader.replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\n' + (far ? '' : INSIDE)).replace('#include <color_fragment>', `
  vec2 gx_ = dFdx(vU), gy_ = dFdy(vU); vec4 t_ = textureGrad(uStock, vec3(vU, vK.x), gx_, gy_); float kind_ = floor(vK.y + 0.5), seed_ = vOwn.a * 97.0, dark_ = clamp(1.4 - uSunCol.g * 0.5, 0.0, 1.0); rough_ = vK.z / 255.0;
  ${far ? '' : 'if (kind_ == 2.0 && t_.a < 0.64) discard;'}
- metal_ = vK.w / 255.0; vec3 c_ = t_.rgb * vT.rgb;
+ metal_ = vK.w / 255.0; vec3 c_ = t_.rgb * clamp(vT.rgb, 0.0, 1.0);   // clamped: at a triangle's rim the value runs past its corners, and a tint below nothing drew black dots over the far town
+
  bool burnt_ = vOwn.r < 0.0; float bite_ = 0.0, soot_ = 0.0; ${far ? '' : `vec3 room_, fire_; if (burnt_ && vOwn.a >= 1.0) { int row_ = int(vOwn.a + 0.5) - 1; vec4 B_ = texelFetch(uWound, ivec2(1, row_), 0), C_ = texelFetch(uWound, ivec2(2, row_), 0); vec3 bk_ = floor(vIn * vec3(2.2, 4.4, 2.2));
    float jag_ = 0.7 + 0.42 * noise3(bk_ * 0.31) + 0.22 * noise3(vIn * 0.45);   // the edge goes in steps, along the courses of bricks
    for (int i = 0; i < 4; i += 3) { vec4 A_ = texelFetch(uWound, ivec2(i, row_), 0); if (A_.w <= 0.0) continue; vec3 q_ = vIn - A_.xyz; float d_ = length(q_) / (A_.w * jag_); soot_ = max(soot_, smoothstep(2.7, 0.95, length(q_ * vec3(1.0, q_.y > 0.0 ? 0.42 : 1.25, 1.0)) / (A_.w * jag_)));   // soot climbs the wall above the hole

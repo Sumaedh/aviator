@@ -151,8 +151,9 @@ export function createFx(scene, camera, stage) {
       if (hurt > 0.35 && Math.random() < 0.7) { const g = hurt > 0.65 ? 0.05 : 0.4; smoke.emit(p.x, p.y, p.z, ac.vel.x * 0.15 + R(2), ac.vel.y * 0.15 + R(2), ac.vel.z * 0.15 + R(2), 2.5 * sc, 2.5 + Math.random() * 2, g, g, g, 3.5, 0.8, -0.5, 0.7); }
       if (hurt > 0.65 && Math.random() < 0.5) fire.emit(p.x + R(1), p.y + R(1), p.z + R(1), ac.vel.x * 0.8, ac.vel.y * 0.8, ac.vel.z * 0.8, 3 * sc, 0.2, 3, 1.2, 0.3, 1, 1);
       const speed = ac.vel.length();
-      if (ac.g > 5.2 && speed > 110) for (const t of P.tips) { v1.copy(t).multiplyScalar(sc).applyQuaternion(ac.quat).add(p); smoke.emit(v1.x, v1.y, v1.z, ac.vel.x * 0.05, ac.vel.y * 0.05, ac.vel.z * 0.05, 0.7, 0.5 + Math.random() * 0.4, 1, 1, 1, 2.5, 0.5, 0, Math.min(0.5, (ac.g - 5.2) * 0.2)); }
-      if (p.y > 7000 && !s.power) for (const t of P.nozzles) { v1.copy(t).multiplyScalar(sc).applyQuaternion(ac.quat).add(p); smoke.emit(v1.x, v1.y, v1.z, 0, 0, 0, 2.5, 9, 1, 1, 1, 5, 0, 0, 0.45); }
+      const wisp = speed > 110 ? Math.min(0.8, Math.max(0, ac.g - 4.6) * 0.3) : 0, W = P.wisps ??= [...P.tips, ...P.nozzles].map(() => ({}));   // threads of vapour wound off the wingtips in a hard turn, drawn as ribbons: single puffs stood apart like beads at speed
+      if (dt > 0 && (wisp || P.wet)) { P.wet = wisp > 0; P.tips.forEach((t, i) => trails.add(W[i], v1.copy(t).multiplyScalar(sc).applyQuaternion(ac.quat).add(p), -wisp - 1e-4, 1.1, 2.5)); }
+      if (dt > 0 && p.y > 7000 && !s.power) P.nozzles.forEach((t, i) => trails.add(W[P.tips.length + i], v1.copy(t).multiplyScalar(sc).applyQuaternion(ac.quat).add(p), 0.85, 14, 26));
       if (ac.onGround && speed > 20 && ac.input.brake) smoke.emit(p.x, p.y - s.gearH, p.z, R(2), 1, R(2), 2, 1, 0.6, 0.6, 0.6, 3, 1, 0, 0.3);
     }
     for (let i = fires.length - 1; i >= 0; i--) { const f = fires[i]; if (battle.time > f.until) { fires.splice(i, 1); continue; }

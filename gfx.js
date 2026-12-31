@@ -21,7 +21,7 @@ export const AIR = {
 };
 // Mountain shadows. One picture of the whole map holds, for every spot, the height below which the land to sunward blocks the sun.
 // It is worked out again whenever the sun moves: each row takes its answer from the row next to it on the sunward side, so one sweep does it.
-const SH = { x0: -22000, z0: -55000, nx: 384, nz: 705, cell: 115 }; let heights, shadeTex;
+const SH = { x0: -22000, z0: -55000, nx: 384, nz: 705, cell: 115 }; let heights, shadeTex; const MIST = { value: null };
 AIR.uRelief.value.needsUpdate = AIR.uReliefN.value.needsUpdate = true;
 // The erosion bake: height change for physics and the vertex shader, normals and sky visibility for the land's shading. The game runs on the plain formula until both pictures are in.
 export async function loadRelief(base = 'assets/') {
@@ -32,6 +32,12 @@ export async function loadRelief(base = 'assets/') {
   const h = new THREE.DataTexture(half, nx, nz, THREE.RedFormat, THREE.HalfFloatType); h.magFilter = h.minFilter = THREE.LinearFilter; h.needsUpdate = true;
   const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true;
   RELIEF.data = D; AIR.uRelief.value = h; AIR.uReliefN.value = t; AIR.uReliefOn.value = 1; heights = null; castShadows(AIR.uSunDir.value);
+}
+// Where mist gathers: over ground that lies deep between hills. For every spot, the height it reaches up to there; far below ground where there is none.
+export function mistTops(heights, nx, nz) {
+  const pass = (A, r, f) => { for (const [n, m, s, t] of [[nx, nz, 1, nx], [nz, nx, nx, 1]]) { const B = new Float32Array(A.length); for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { let v = f ? -f * 1e9 : 0, c = 0; for (let k = Math.max(0, i - r); k <= Math.min(n - 1, i + r); k++) { const h = A[j * t + k * s]; v = f > 0 ? Math.max(v, h) : f < 0 ? Math.min(v, h) : v + h; c++; } B[j * t + i * s] = f ? v : v / c; } A = B; } return A; };   // 1 highest, -1 lowest, 0 the mean of what lies within r cells
+  const low = pass(pass(heights, 5, -1), 5, 0), high = pass(pass(heights, 13, 1), 6, 0);
+  return low.map((h, i) => { const k = Math.min(1, Math.max(0, (high[i] - h - 170) / 330)) * Math.min(1, Math.max(0, (900 - h) / 200)); return h - 150 + (190 + 70 * k) * Math.sqrt(k); });
 }
 export function shadowHeights(heights, nx, nz, cell, dir) {
   const n = nx * nz;
@@ -45,7 +51,9 @@ export function shadowHeights(heights, nx, nz, cell, dir) {
 function castShadows(dir) {
   const { nx, nz, cell } = SH, n = nx * nz;
   if (!heights) { heights = new Float32Array(n); for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) heights[j * nx + i] = Math.max(0, terrainHeight(SH.x0 + i * cell, SH.z0 + j * cell));
-    shadeTex = new THREE.DataTexture(new Uint16Array(n), nx, nz, THREE.RedFormat, THREE.HalfFloatType); shadeTex.magFilter = shadeTex.minFilter = THREE.LinearFilter; AIR.uShade.value = shadeTex; AIR.uShadeBox.value.set(SH.x0 - cell / 2, SH.z0 - cell / 2, 1 / (nx * cell), 1 / (nz * cell)); }
+    shadeTex = new THREE.DataTexture(new Uint16Array(n), nx, nz, THREE.RedFormat, THREE.HalfFloatType); shadeTex.magFilter = shadeTex.minFilter = THREE.LinearFilter; AIR.uShade.value = shadeTex; AIR.uShadeBox.value.set(SH.x0 - cell / 2, SH.z0 - cell / 2, 1 / (nx * cell), 1 / (nz * cell));
+    const tops = mistTops(heights, nx, nz); for (const [x, z, r] of [[HOME.x + 300, HOME.z, 2600], [ENEMY_BASE.x, ENEMY_BASE.z, 2200], [TOWN.x + 900, TOWN.z + 700, 2200]]) for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) tops[j * nx + i] -= 300 * Math.max(0, Math.min(1, (r - Math.hypot(SH.x0 + i * cell - x, SH.z0 + j * cell - z)) / 900));   // the airfields and the town stay clear
+    const m = MIST.value = new THREE.DataTexture(Uint16Array.from(tops, h => THREE.DataUtils.toHalfFloat(h)), nx, nz, THREE.RedFormat, THREE.HalfFloatType); m.magFilter = m.minFilter = THREE.LinearFilter; m.needsUpdate = true; }
   const hs = shadowHeights(heights, nx, nz, cell, dir);
   const out = shadeTex.image.data; for (let i = 0; i < n; i++) out[i] = THREE.DataUtils.toHalfFloat(Math.max(-1e4, hs[i])); shadeTex.needsUpdate = true;
 }
@@ -69,13 +77,14 @@ float blown(vec2 p, float much, float px) { vec2 w = vec2(p.x * 0.94 + p.y * 0.3
 float lain(vec3 p, vec3 up, float need, float foot) { vec2 q = p.xz + p.y * 0.37; float soft = uCap.b > 0.5 ? 0.05 : 0.2;
   float t = up.y + (patchy(q * 0.8) - 0.5) * 0.4 + (patchy(q * 3.7) - 0.5) * 0.14 + (patchy(q * 15.0) - 0.5) * 0.05; return uCap.w * max(smoothstep(need - soft, need + soft, t), uCap.b > 0.5 ? foot : 0.0); }
 const float CLOUD_LO = 1900.0, CLOUD_HI = 3900.0;
+float vol(vec3 u) { vec3 x = u * 64.0 + 0.5, i = floor(x), f = x - i; return textureLod(uVol, (i + f * f * (3.0 - 2.0 * f) - 0.5) / 64.0, 0.0).r; }   // rounded between the block's points: straight lines from one to the next gave big clouds flat, square sides
 // How thick the cloud is at a point: banks a few kilometres across, heaped into towers with flat bases, their edges eaten into wisps (fine 1; 0 leaves the wisps out).
 float cloudAt(vec3 p, float fine) {
   float h = (p.y - CLOUD_LO) / (CLOUD_HI - CLOUD_LO); if (h <= 0.0 || h >= 1.0) return 0.0;
   vec3 q = p + vec3(uTime * 11.0 + uDrift.x, 0.0, uTime * 5.0 + uDrift.y);
   float bank = clamp((textureLod(uVol, vec3(q.xz * 0.000021, 0.31), 0.0).r - 0.42) * 4.5, 0.0, 1.0), tall = 0.3 + 0.7 * bank * bank;
-  float n = textureLod(uVol, q * vec3(0.000085, 0.00012, 0.000085), 0.0).r * 0.62 + textureLod(uVol, q * vec3(0.00031, 0.00036, 0.00031) + 0.5, 0.0).r * 0.38;                           // the heap, and the towers standing on it
-  float up = h / tall, d = (n - 0.53) * 4.6 + 0.5 - (1.0 - uCover * (0.3 + 1.5 * bank)) - 0.5 * (1.0 - smoothstep(0.0, 0.06, h)) - 0.55 * up * up; if (d <= 0.0) return 0.0;
+  float n = vol(q * vec3(0.000085, 0.00012, 0.000085)) * 0.62 + vol(q * vec3(0.00031, 0.00036, 0.00031) + 0.5) * 0.38;                           // the heap, and the towers standing on it
+  float up = h / tall, d = (n - 0.53) * 4.6 + 0.5 - (1.0 - uCover * (0.3 + 1.5 * bank)) - 0.5 * (1.0 - smoothstep(0.0, 0.06, h - 0.13 * (1.0 - n))) - 0.55 * up * up; if (d <= 0.0) return 0.0;
   if (fine > 0.0) { vec3 w = textureLod(uVol, q * 0.0011 + 0.3, 0.0).gba, x = textureLod(uVol, q * 0.0047, 0.0).gba; d -= (0.75 - (w.x * 0.5 + w.y * 0.3 + w.z * 0.2)) * 0.62 * (1.0 - smoothstep(0.0, 0.7, d)) + (0.5 - x.x) * 0.16 * (1.0 - smoothstep(0.0, 0.4, d)); } else d -= 0.1;
   return clamp(d * 3.6, 0.0, 1.0);
 }
@@ -131,7 +140,7 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
         for (int i = 0; i < 6; i++) { float t_ = (float(i) + j_) / 6.0; s_ += texture2D(uReflect, uv_ + vec2((t_ - 0.5) * smear_ * 0.08, (t_ - 0.35) * smear_)); } s_ /= 6.0;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * (1.0 - min(s_.a, 1.0)) + s_.rgb, uWet * min(1.0, f_ * 1.6 + 0.06) * mix(0.55, 1.0, pud_)); } }
   #endif
-  gl_FragColor.rgb = applyAir(gl_FragColor.rgb, vFogWorld);
+  gl_FragColor.rgb = applyAir(max(gl_FragColor.rgb, 0.0), vFogWorld);   // never below nothing: a value run past a triangle's rim comes out of the film curve as a black dot
 #endif`;
 // Rain makes every painted, metal and concrete surface glossier.
 THREE.ShaderChunk.roughnessmap_fragment += '\n#ifdef USE_FOG\n roughnessFactor *= 1.0 - 0.55 * uWet;\n#endif';
@@ -245,7 +254,7 @@ export function createStage(canvas) {
     sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.updateProjectionMatrix(); sh.normalBias = 0.08; } };
   const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uCA: { value: 0.035 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
-  const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit });
+  const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
   let quality = 2, scale = 1, drawnH = 1, lite = false; const sunScreen = new THREE.Vector3();
   function resize() {   // the canvas always has the screen's own pixels; the world is drawn at a share of them and enlarged (Ultra: at more of them, and averaged down by the browser)
@@ -270,7 +279,7 @@ export function createStage(canvas) {
     look(-dir.z, 0.03, dir.x, away); look(dir.x, 0.05, dir.z, toward); look(-dir.x * 0.3, 1, -dir.z * 0.3, AIR.uZenith.value);
     scene.add(sky);
     if (P.tint) { const t = new THREE.Color(...P.tint); away.multiply(t); toward.multiply(t); } AIR.uHaze.value.copy(away); AIR.uGlow.value.copy(toward).sub(away).multiplyScalar(0.9); AIR.uGlow.value.r = Math.max(0, AIR.uGlow.value.r); AIR.uGlow.value.g = Math.max(0, AIR.uGlow.value.g); AIR.uGlow.value.b = Math.max(0, AIR.uGlow.value.b);
-    AIR.uHazeK.value = time.haze; AIR.uCover.value = time.cover;
+    AIR.uHazeK.value = time.haze; AIR.uCover.value = time.cover; post.cloudU.uMistK.value = ({ golden: 1, day: 0.45, dusk: 0.8, night: 0.6 }[name] ?? 1) * ({ autumn: 1.5, spring: 1.2, desert: 0, tropic: 1.3 }[land] ?? 1) * (weather === 'rain' ? 1.6 : 1);
     // Sunlight reddens and dims as it sinks: it comes through more air (so many times the thickness overhead), and the air takes blue first, then green.
     // On a clear day a face turned to the sun gets three to five times the light of the whole sky (tests: light.js numbers in CLAUDE.md): that is what makes a shadow read as one.
     const deep = 1 / (Math.sin(el) + 0.03);

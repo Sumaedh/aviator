@@ -47,43 +47,58 @@ export function cloudVolume(n = 64) {
 
 const DEPTH = `uniform sampler2D tDepth; uniform vec4 uProj; uniform vec2 uNF, uSize; uniform float uD;   // uProj: how wide the view is and where its middle lies; uNF: near and far; uD: full pixels to one small one
 float zAt(ivec2 p) { float z = texelFetch(tDepth, clamp(p, ivec2(0), ivec2(uSize) - 1), 0).x; return z >= 0.9999999 ? 1e9 : z < 0.0202 && uPit > 0.0 ? 0.5 : uNF.x * uNF.y / (uNF.y - z * (uNF.y - uNF.x)); }   // metres along the view; the cockpit, squeezed into the front of the range, counts as half a metre
+vec2 spot(ivec2 P) { return (vec2(P) + 0.5) * uD * 0.5; }   // clouds are gathered on a grid twice as fine as the one they are marched on: where one of its points lies in the full picture
 vec3 ray(vec2 uv) { return vec3((uv * 2.0 - 1.0 + uProj.zw) * uProj.xy, -1.0); }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n`.replace('uniform float uD;', 'uniform float uD, uPit;');
 
-const CLOUD = air => `layout(location = 1) out vec4 oDist; varying vec2 vUv; uniform mat4 uCamWorld; uniform vec3 uCamPos; uniform float uFrame; uniform int uSteps;
+const CLOUD = air => `layout(location = 1) out vec4 oDist; varying vec2 vUv; uniform mat4 uCamWorld; uniform vec3 uCamPos; uniform float uFrame, uMistK; uniform int uSteps; uniform ivec2 uOff; uniform sampler2D uMist;
 #define cameraPosition uCamPos
-${air}${DEPTH}
+${air}${DEPTH}const float MIST_HI = 1020.0;
 void main() {
   oDist = vec4(0.0); gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-  ivec2 fp = ivec2(gl_FragCoord.xy) * int(uD) + int(uD) / 2; vec3 rv = ray((vec2(fp) + 0.5) / uSize); float len = length(rv), far = zAt(fp) * len; vec3 rd = mat3(uCamWorld) * rv / len;
-  if (far < 400.0 && (cameraPosition.y < CLOUD_LO || cameraPosition.y > CLOUD_HI)) far = 1e9;   // clouds are worked out behind an aircraft too, so its outline has cloud to stand against: LAY keeps them off it
-  float ta = (CLOUD_LO - cameraPosition.y) / rd.y, tb = (CLOUD_HI - cameraPosition.y) / rd.y, t0 = max(min(ta, tb), 0.0), t1 = min(min(max(ta, tb), far), 60000.0);
-  oDist.gb = vec2(min(t0, 60000.0), far < 1e8 ? 1.0 : 0.0); if (abs(rd.y) < 1e-5 || t1 <= t0) return;   // kept in range: a distance too great for a half float is stored as not-a-number on some graphics, and LAY then drew far cloud as a pale line over whatever stood near
-  float span = min(t1 - t0, 26000.0), T = 1.0, tm = 0.0, N = float(uSteps), j = fract(ign(gl_FragCoord.xy) + uFrame * 0.61803), mu = dot(rd, uSunDir); vec3 acc = vec3(0.0);
-  float hg = 0.35 * 0.64 / pow(1.36 - 1.2 * mu, 1.5) + 0.65 * 0.96 / pow(1.04 + 0.4 * mu, 1.5), dusk = smoothstep(0.02, 0.35, uSunDir.y);   // light goes mostly forward through a cloud: bright rims toward the sun
-  for (int i = 0; i < 48; i++) {
-    if (i >= uSteps || T < 0.02) break;
-    float fa = (float(i) + j) / N, fb = (float(i) + 1.0 + j) / N, t = t0 + span * fa * fa, dt = span * (fb * fb - fa * fa);   // short steps near the eye, long ones far away
-    vec3 p = cameraPosition + rd * t; float d = cloudAt(p, t < 16000.0 ? 1.0 : 0.0);
-    if (d > 0.004) {
-      float h = (p.y - CLOUD_LO) / (CLOUD_HI - CLOUD_LO), od = cloudAt(p + uSunDir * 90.0, 0.0) * 1.0 + cloudAt(p + uSunDir * 260.0, 0.0) * 1.7 + cloudAt(p + uSunDir * 620.0, 0.0) * 2.4;
+  // each frame marches a different one of the four finer points
+  vec2 at = spot(ivec2(gl_FragCoord.xy) * 2 + uOff); vec3 rv = ray(at / uSize); float len = length(rv), far = zAt(ivec2(at)) * len; vec3 rd = mat3(uCamWorld) * rv / len;
+  float ta = (CLOUD_LO - cameraPosition.y) / rd.y, tb = (CLOUD_HI - cameraPosition.y) / rd.y, t0 = max(ta, tb) < 0.0 ? 6e4 : clamp(min(ta, tb), 0.0, 6e4);
+  if (far < 400.0 && far < t0) far = 1e9;   // clouds are worked out behind an aircraft too, so its outline has cloud to stand against: LAY keeps them off it
+  float t1 = min(min(max(ta, tb), far), 60000.0);
+  bool sky = abs(rd.y) > 1e-5 && t1 > t0; oDist.gb = vec2(t0, far > 1e8 ? 0.0 : far < 400.0 ? 2.0 : 1.0);   // kept in range: a distance too great for a half float is stored as not-a-number on some graphics, and LAY then drew far cloud as a pale line over whatever stood near
+  float span = max(min(t1 - t0, 26000.0), 0.0), T = 1.0, tm = 0.0, N = float(uSteps), j = fract(ign(gl_FragCoord.xy * 2.0 + vec2(uOff)) + uFrame * 0.61803), mu = dot(rd, uSunDir); vec3 acc = vec3(0.0);
+  float hg = 0.35 * 0.64 / pow(1.36 - 1.2 * mu, 1.5) + 0.65 * 0.96 / pow(1.04 + 0.4 * mu, 1.5), t = t0 + span * j * j / (N * N), in_ = 0.0, seen = t0;   // light goes mostly forward through a cloud: bright rims toward the sun
+  if (sky) for (int i = 0; i < 64; i++) {   // long strides through clear air, longer the further off; where one meets cloud it is taken back and walked in short steps, so the cloud's face is found where it is and not somewhere in the last kilometre
+    if (i >= uSteps * 5 / 2 || T < 0.02 || t > t0 + span) break;
+    vec3 p = cameraPosition + rd * t; float s = span / (N * N) + 2.0 / N * sqrt(span * (t - t0));
+    if (in_ < 0.5) { if (cloudAt(p, 0.0) > 0.0) { t = max(t - s, seen); in_ = 6.0; } else t += s; continue; }
+    float dt = max(s * 0.2, 45.0), d = cloudAt(p, t < 16000.0 ? 1.0 : 0.0); seen = t += dt;
+    if (d > 0.004) { in_ = 4.0;
+      float h = (p.y - CLOUD_LO) / (CLOUD_HI - CLOUD_LO), od = cloudAt(p + uSunDir * 110.0, 0.0) * 1.3 + cloudAt(p + uSunDir * 420.0, 0.0) * 3.4, low = 1.0 - 0.7 * smoothstep(0.05, 0.4, h);
       vec2 lq = p.xz + uDrift + uTime * vec2(11.0, 5.0); float lid = textureLod(uVol, vec3(lq * 0.00013, 0.62), 0.0).r * 0.55 + textureLod(uVol, vec3(lq * 0.0007, p.y * 0.0005 + 0.17), 0.0).r * 0.45 + (textureLod(uVol, vec3(lq * 0.0034, p.y * 0.003 + 0.44), 0.0).r - 0.45) * 0.4;   // how much cloud lies overhead: the underside of a big cloud is light and dark in patches, not one grey
       float light = exp(-od * 1.5) * 0.75 + exp(-od * 0.38) * 0.32, powder = 1.0 - 0.55 * exp(-d * 5.0) * (1.0 - max(mu, 0.0));   // once straight through, once after bouncing about inside
-      vec3 c = uSunCol * light * powder * (0.35 + 0.65 * hg) * 1.25 + mix(uHaze * 0.5, uZenith * 0.95 + uHaze * 0.3, h) * (0.55 + 0.45 * h) * (0.6 + 0.6 * exp(-od * 0.6)) * mix(1.0, mix(1.75, 0.35, smoothstep(0.22, 0.66, lid)), 1.0 - 0.7 * smoothstep(0.05, 0.4, h));
-      float a = 1.0 - exp(-d * min(dt, 900.0) * 0.0085); acc += T * a * c; tm += T * a * t; T *= 1.0 - a;
-    }
+      vec3 c = uSunCol * light * powder * (0.35 + 0.65 * hg) * 1.25 + mix(uHaze * 0.5, uZenith * 0.95 + uHaze * 0.3, h) * (0.55 + 0.45 * h) * (0.6 + 0.6 * exp(-od * 0.6)) * mix(1.0, mix(1.75, 0.35, smoothstep(0.22, 0.66, lid)), low);
+      float a = 1.0 - exp(-d * dt * 0.0085); acc += T * a * c; tm += T * a * (t - dt); T *= 1.0 - a;
+    } else in_ -= 1.0;
   }
-  float w = 1.0 - T; if (w > 0.001) { tm /= w; acc = applyAir(acc / w, cameraPosition + rd * tm) * w; } gl_FragColor = vec4(acc, T); oDist = vec4(clamp(w > 0.001 ? tm : t0 + span * 0.3, 0.0, 60000.0), min(t0, 60000.0), oDist.b, 0.0);
+  float w = 1.0 - T; if (w > 0.001) { tm /= w; acc = applyAir(acc / w, cameraPosition + rd * tm) * w; } else tm = sky ? t0 + span * 0.3 : min(far, 60000.0);
+  if (uMistK > 0.0) {   // mist: cold air that has run down into the valleys and lies there, level on top, thin at its edges (uMist: how high it reaches at each place)
+    float ma = (MIST_HI - cameraPosition.y) / rd.y, mb = (-5.0 - cameraPosition.y) / rd.y, m0 = max(min(ma, mb), 400.0), m1 = min(min(max(ma, mb), far), 24000.0);
+    if (m1 > m0 && abs(rd.y) > 1e-5) { float ms = min(m1 - m0, 12000.0), Tm = 1.0, mt = 0.0; vec3 mc = vec3(0.0);
+      bool down = rd.y < 0.0; if (down) m0 = m1 - ms;   // looked at from above it lies at the far end of the ray: the short steps go there
+      for (int k = 0; k < 10; k++) { int i = down ? 9 - k : k; float fa = (float(i) + j) * 0.1, fb = fa + 0.1, t = down ? m1 - ms * fa * fa : m0 + ms * fa * fa, dt = ms * (fb * fb - fa * fa); vec3 p = cameraPosition + rd * t; float top = texture2D(uMist, (p.xz - uShadeBox.xy) * uShadeBox.zw).r; if (p.y > top + 70.0) continue;
+        vec3 q = p + vec3(uTime * 2.0, 0.0, uTime); float n = vol(q * vec3(0.00021, 0.0006, 0.00021)) * 0.6 + textureLod(uVol, q * vec3(0.0011, 0.0021, 0.0011), 0.0).r * 0.4, d = uMistK * smoothstep(-40.0, 60.0, top - p.y + (n - 0.5) * 190.0);
+        float a = 1.0 - exp(-d * dt * 0.0011); mc += Tm * a * (uSunCol * sunlit(p) * (0.2 + 0.32 * hg) + uZenith * 0.75 + uHaze * 0.4); mt += Tm * a * t; Tm *= 1.0 - a; if (Tm < 0.03) break; }
+      float mw = 1.0 - Tm; if (mw > 0.002) { mt /= mw; mc = applyAir(mc / mw, cameraPosition + rd * mt) * mw; oDist.g = min(oDist.g, 400.0);
+        if (cameraPosition.y < CLOUD_LO) acc = mc + Tm * acc; else acc += T * mc; T *= Tm; tm = (tm * w + mt * mw) / (w + mw); } } }
+  gl_FragColor = vec4(acc, T); oDist = vec4(clamp(tm, 0.0, 60000.0), oDist.g, oDist.b, 0.0);
 }`;
 // This frame's rough clouds are laid into the ones already gathered, each moved to where it was a frame ago: a few frames together are as smooth as four times the work.
-const GATHER = `varying vec2 vUv; uniform sampler2D tNow, tDist, tOld; uniform mat4 uBack; uniform float uKeep;\n${DEPTH}
+// One point in four is new each frame and counts for most of what is shown there; the other three stand where the last frames left them.
+const GATHER = `varying vec2 vUv; uniform sampler2D tNow, tDist, tOld; uniform mat4 uBack; uniform float uKeep; uniform ivec2 uOff;\n${DEPTH}
 void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tNow, 0) - 1; vec4 c = texelFetch(tNow, p, 0), lo = c, hi = c, sum = c; float kind = texelFetch(tDist, p, 0).b, N = 1.0;
-  for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) if (x != 0 || y != 0) { ivec2 o = clamp(p + ivec2(x, y), ivec2(0), top); if (abs(texelFetch(tDist, o, 0).b - kind) > 0.5) continue; N++; vec4 n = texelFetch(tNow, o, 0);   // open sky is not mixed with the land in front of it, or a ridge wears a pale rim
-    lo = min(lo, n); hi = max(hi, n); sum += n; }
-  vec3 rv = normalize(ray((vec2(p) * uD + floor(uD * 0.5) + 0.5) / uSize)); float t = texelFetch(tDist, p, 0).r; vec4 q = uBack * vec4(rv * max(t, 200.0), 1.0); vec2 uv = q.xy / q.w * 0.5 + 0.5;
-  float ok = uKeep * step(0.0, q.w) * step(abs(uv.x - 0.5), 0.5) * step(abs(uv.y - 0.5), 0.5); uv = (uv * uSize - floor(uD * 0.5)) / uD / vec2(top + 1);
-  vec4 m = sum / N, r = (hi - lo) * 0.25; gl_FragColor = mix(mix(c, m, 0.5), clamp(texture2D(tOld, uv), lo - r, hi + r), ok);
+  ivec2 P = ivec2(gl_FragCoord.xy), top = textureSize(tNow, 0) - 1, p = min(P >> 1, top); vec2 at = spot(P); float z = zAt(ivec2(at)), kind = z > 1e8 ? 0.0 : z >= 400.0 ? 1.0 : texelFetch(tDist, p, 0).g >= z ? 0.0 : 2.0, W = 0.0, t = texelFetch(tDist, p, 0).r; vec4 lo = vec4(1e9), hi = vec4(-1e9), sum = vec4(0.0);
+  for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { ivec2 o = clamp(p + ivec2(x, y), ivec2(0), top); vec4 d = texelFetch(tDist, o, 0), n = texelFetch(tNow, o, 0); if (abs(d.b - kind) > 0.5 && (n.a > 0.1 || d.r > z * 0.95)) continue;   // open sky is not mixed with the land in front of it, or a ridge wears a pale rim; a cloud that hides both is one cloud
+    vec2 e = max(2.3 - abs(vec2(P - (p + ivec2(x, y)) * 2 - uOff)), 0.0); float k = e.x * e.y + 1e-4; lo = min(lo, n); hi = max(hi, n); sum += n * k; W += k; }
+  vec4 c = kind > 1.5 ? vec4(0.0, 0.0, 0.0, 1.0) : texelFetch(tNow, p, 0); if (W == 0.0) { lo = hi = sum = c; W = 1.0; } sum /= W; bool mine = (P & 1) == uOff && abs(texelFetch(tDist, p, 0).b - kind) < 0.5;
+  vec3 rv = normalize(ray(at / uSize)); vec4 q = uBack * vec4(rv * max(t, 200.0), 1.0); vec2 uv = q.xy / q.w * 0.5 + 0.5; float ok = uKeep * step(0.0, q.w) * step(abs(uv.x - 0.5), 0.5) * step(abs(uv.y - 0.5), 0.5); uv = uv * uSize / (uD * 0.5) / vec2(textureSize(tOld, 0));
+  vec4 r = (hi - lo) * 0.25; gl_FragColor = mix(mine ? mix(c, sum, 0.35) : sum, clamp(texture2D(tOld, uv), lo - r, hi + r), ok * (mine ? 0.72 : 0.96));
 }`;
 // Contact shade: how much of the sky nearby surfaces hide from each spot: under a wing, in a wheel well, where a hangar meets the ground. Never black: light bounces into every corner.
 const SHADE = `varying vec2 vUv;\n${DEPTH}
@@ -104,15 +119,16 @@ void main() { ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tNow, 0) - 1; 
 // Lay clouds and shade over the full picture. Each full pixel listens to those of its four small neighbours that lie at its own distance, so no cloud leaks round a wing.
 const LAY = `varying vec2 vUv; uniform sampler2D tDiffuse, tCloud, tShade, tDist;\n${DEPTH}
 void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tCloud, 0) - 1; int D = int(uD); vec4 px = texelFetch(tDiffuse, p, 0); vec3 col = px.rgb; float z = zAt(p), W = 0.0, V = 0.0, ao = 0.0; vec4 cl = vec4(0.0);
-  vec2 f = (gl_FragCoord.xy - 0.5 - floor(uD * 0.5)) / uD, b = floor(f), k = f - b; bool before = z < 400.0 && texelFetch(tDist, clamp(p / D, ivec2(0), top), 0).g > z;                         // in front of all cloud
-  for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), top); float zq = zAt(q * D + D / 2), zc = zq < 400.0 && texelFetch(tDist, q, 0).g > zq ? 1e9 : zq, w = (o.x == 1 ? k.x : 1.0 - k.x) * (o.y == 1 ? k.y : 1.0 - k.y) + 0.001, v = w / (0.02 + abs(zc - z) / min(zc, z)); w /= 0.02 + abs(zq - z) / min(zq, z);
-    cl += texelFetch(tCloud, q, 0) * v; V += v; ao += texelFetch(tShade, q, 0).r * w; W += w; }
-  if (V < 0.5 && !before) for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; ivec2 q = clamp(ivec2(round(f + 2.0 * vec2(cos(a), sin(a)))), ivec2(0), top); float zq = zAt(q * D + D / 2), zc = zq < 400.0 && texelFetch(tDist, q, 0).g > zq ? 1e9 : zq, v = 0.2 / (0.02 + abs(zc - z) / min(zc, z)); cl += texelFetch(tCloud, q, 0) * v; V += v; }   // none of the four lies at this distance: ask further round
+  ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tCloud, 0) - 1, small = textureSize(tDist, 0) - 1; int D = int(uD); vec4 px = texelFetch(tDiffuse, p, 0); vec3 col = px.rgb; float z = zAt(p), W = 0.0, V = 0.0, ao = 0.0; vec4 cl = vec4(0.0);
+  bool before = z < 400.0 && texelFetch(tDist, clamp(p / D, ivec2(0), small), 0).g >= z;                         // in front of all cloud
+  if (!before) { vec2 f = gl_FragCoord.xy / (uD * 0.5) - 0.5, b = floor(f), k = f - b;
+    for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), top); vec4 n = texelFetch(tCloud, q, 0); float zq = zAt(ivec2(spot(q))), zc = zq < 400.0 && texelFetch(tDist, min(q >> 1, small), 0).g >= zq ? 1e9 : zq, v = ((o.x == 1 ? k.x : 1.0 - k.x) * (o.y == 1 ? k.y : 1.0 - k.y) + 0.001) / (0.02 + (n.a < 0.1 && (zc > 1e8) != (z > 1e8) && texelFetch(tDist, min(q >> 1, small), 0).r < z * 0.95 ? 0.0 : abs(zc - z) / min(zc, z))); cl += n * v; V += v; }
+    if (V < 0.5) for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; ivec2 q = clamp(ivec2(round(f + 3.0 * vec2(cos(a), sin(a)))), ivec2(0), top); float zq = zAt(ivec2(spot(q))), zc = zq < 400.0 && texelFetch(tDist, min(q >> 1, small), 0).g >= zq ? 1e9 : zq, v = 0.2 / (0.02 + abs(zc - z) / min(zc, z)); cl += texelFetch(tCloud, q, 0) * v; V += v; } }   // none of the four lies at this distance: ask further round
+  if (z < 1400.0) { vec2 f = (gl_FragCoord.xy - 0.5 - floor(uD * 0.5)) / uD, b = floor(f), k = f - b; for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), small); float zq = zAt(q * D + D / 2), w = ((o.x == 1 ? k.x : 1.0 - k.x) * (o.y == 1 ? k.y : 1.0 - k.y) + 0.001) / (0.02 + abs(zq - z) / min(zq, z)); ao += texelFetch(tShade, q, 0).r * w; W += w; } } else ao = W = 1.0;
   cl = before || (z < 1e8 && V < 0.5) ? vec4(0.0, 0.0, 0.0, 1.0) : cl / V; ao /= W; float lum = dot(col, vec3(0.3, 0.6, 0.1)); ao = mix(ao, 1.0, 0.35 * smoothstep(0.6, 2.5, lum));                              // direct sunlight fills a corner that skylight does not reach
   if (px.a > 0.01 && px.a < 0.99) {   // an edge against the sky, part something and part sky (the sky alone writes no alpha): each part gets the cloud that lies in front of it
     vec3 S = vec3(-1.0); vec4 C = vec4(0.0); float n = z;
-    for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854; ivec2 q = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * 2.0)), ivec2(0), ivec2(uSize) - 1); float zq = zAt(q); n = min(n, zq); if (zq < 1e8 || S.r >= 0.0) continue; vec4 s = texelFetch(tDiffuse, q, 0); if (s.a > 0.01) continue; S = s.rgb; C = texelFetch(tCloud, clamp(q / D, ivec2(0), top), 0); }
+    for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854; ivec2 q = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * 2.0)), ivec2(0), ivec2(uSize) - 1); float zq = zAt(q); n = min(n, zq); if (zq < 1e8 || S.r >= 0.0) continue; vec4 s = texelFetch(tDiffuse, q, 0); if (s.a > 0.01) continue; S = s.rgb; C = texelFetch(tCloud, clamp(ivec2((vec2(q) + 0.5) / (uD * 0.5)), ivec2(0), top), 0); }
     if (S.r >= 0.0) { vec3 part = max(col - (1.0 - px.a) * S, 0.0); if (n > 400.0) part = part * C.a + px.a * C.rgb; gl_FragColor = vec4(min(part + (1.0 - px.a) * (S * C.a + C.rgb), 60000.0), 1.0); return; } }
   gl_FragColor = vec4(min(col * ao * cl.a + cl.rgb, 60000.0), 1.0);
 }`;
@@ -149,8 +165,8 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
   const pass = (frag, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: frag, depthTest: false, depthWrite: false, toneMapped: false });
   let world, samples = 4; const lit = rt(), now = new THREE.WebGLRenderTarget(4, 4, { ...HALF, count: 2 }), old = [rt(), rt()], shade = [rt({ depthBuffer: false }), rt({ depthBuffer: false })], down = [0, 1, 2, 3, 4].map(() => rt()), up = [0, 1, 2, 3].map(() => rt()), beam = rt(), flat = rt({ depthBuffer: false }), puff = rt(); scene.add(blanket); blanket.material.uniforms.tPuff.value = puff.texture;
   for (const t of [...now.textures, ...shade.map(t => t.texture)]) t.minFilter = t.magFilter = THREE.NearestFilter;
-  const cloudU = { ...AIR, ...D, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() }, uFrame: { value: 0 }, uSteps: { value: 24 } }, back = { value: new THREE.Matrix4() }, keep = { value: 0 };
-  const M = { cloud: pass(CLOUD(airGlsl), cloudU), gather: pass(GATHER, { ...D, tNow: { value: now.textures[0] }, tDist: { value: now.textures[1] }, tOld: { value: null }, uBack: back, uKeep: keep }), shade: pass(SHADE, D), soften: pass(SOFTEN, { ...D, tNow: { value: shade[0].texture } }),
+  const cloudU = { ...AIR, ...D, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() }, uFrame: { value: 0 }, uSteps: { value: 24 }, uOff: { value: new THREE.Vector2() }, uMist: { value: null }, uMistK: { value: 0 } }, back = { value: new THREE.Matrix4() }, keep = { value: 0 };
+  const M = { cloud: pass(CLOUD(airGlsl), cloudU), gather: pass(GATHER, { ...D, tNow: { value: now.textures[0] }, tDist: { value: now.textures[1] }, tOld: { value: null }, uBack: back, uKeep: keep, uOff: cloudU.uOff }), shade: pass(SHADE, D), soften: pass(SOFTEN, { ...D, tNow: { value: shade[0].texture } }),
     lay: pass(LAY, { ...D, tDiffuse: { value: null }, tCloud: { value: null }, tShade: { value: shade[1].texture }, tDist: { value: now.textures[1] } }), down: pass(DOWN, { tDiffuse: { value: null }, uPx: V2(), uFirst: { value: 0 } }), up: pass(UP, { tDiffuse: { value: null }, tSharp: { value: null }, uPx: V2(), uMix: { value: 1 } }),
     copy: pass(`varying vec2 vUv; uniform sampler2D tDiffuse; void main() { gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb, 1.0); }`, { tDiffuse: { value: null } }), shaft: pass(SHAFT, { tDiffuse: { value: lit.texture }, uSunUv: lensU.uSunUv, uAspect: lensU.uAspect, uExposure: lensU.uExposure }), enlarge: pass(ENLARGE, { tDiffuse: { value: flat.texture }, uIn: { value: size }, uOut: { value: sizeOut }, uGrain: { value: 0 }, uT: lensU.uT }) };
   Object.assign(lensU, D, { tDiffuse: { value: lit.texture }, tBloom: { value: null }, tBeam: { value: beam.texture }, uBack: back, uMov: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4(0, 0, 0, -1)) }, uMovD: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4()) }, uMovG: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4(0, 1, 0, 1e9)) } });
@@ -169,7 +185,7 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
     setSize(w, h, outW, outH, q, lite) {   // w, h: pixels the world is drawn at; outW, outH: pixels on the screen
       const s = [2, 2, 4, 4][q], d = lite ? 5 : [4, 4, 4, 3][q]; plain = lite;   // measured on Intel graphics: clouds at a half size cost more than everything else together, at a quarter they look the same
       if (!world || s !== samples) { world?.dispose(); samples = s; world = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }); M.lay.uniforms.tDiffuse.value = world.texture; D.tDepth.value = world.depthTexture; }
-      size.set(w, h); sizeOut.set(outW, outH); D.uD.value = d; cloudU.uSteps.value = lite ? 12 : [16, 18, 20, 32][q]; world.setSize(w, h); lit.setSize(w, h); puff.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); flat.setSize(w, h); const lw = Math.ceil(w / d), lh = Math.ceil(h / d); for (const t of [now, ...old, ...shade]) t.setSize(lw, lh);
+      size.set(w, h); sizeOut.set(outW, outH); D.uD.value = d; cloudU.uSteps.value = lite ? 12 : [16, 18, 20, 32][q]; world.setSize(w, h); lit.setSize(w, h); puff.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); flat.setSize(w, h); const lw = Math.ceil(w / d), lh = Math.ceil(h / d); for (const t of [now, ...shade]) t.setSize(lw, lh); for (const t of old) t.setSize(lw * 2, lh * 2);
       down.forEach((t, i) => t.setSize(Math.max(2, w >> i + 1), Math.max(2, h >> i + 1))); up.forEach((t, i) => t.setSize(down[i].width, down[i].height)); beam.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); fresh = true;
     },
     render(dt, list, room) {   // room: a scene of its own that stands over the finished world (home.js), which then shows only through its windows
@@ -180,7 +196,7 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
       camera.getWorldDirection(dir); if (camera.position.distanceTo(wasPos) > 60 || dir.dot(wasDir) < 0.93) fresh = true;       // a cut to another camera: nothing of the last frame can be used
       if (fresh) wasVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); back.value.multiplyMatrices(wasVP, camera.matrixWorld);
       lensU.uShutter.value = fresh || dt <= 0 ? 0 : Math.min(1, 0.011 / dt); movers(list, dt);                                   // the shutter is open for a ninetieth of a second, whatever the frame rate
-      cloudU.uCamWorld.value.copy(camera.matrixWorld); cloudU.uCamPos.value.copy(camera.position); cloudU.uFrame.value = frame = (frame + 1) % 512; keep.value = fresh ? 0 : 0.88;
+      cloudU.uCamWorld.value.copy(camera.matrixWorld); cloudU.uCamPos.value.copy(camera.position); cloudU.uFrame.value = frame = (frame + 1) % 512; cloudU.uOff.value.set([0, 1, 1, 0][frame & 3], [0, 1, 0, 1][frame & 3]); keep.value = fresh ? 0 : 1;
       draw(M.cloud, now); flip ^= 1; M.gather.uniforms.tOld.value = old[flip ^ 1].texture; draw(M.gather, old[flip]); if (!plain) { draw(M.shade, shade[0]); draw(M.soften, shade[1]); } else if (fresh) { renderer.getClearColor(was); const a = renderer.getClearAlpha(); renderer.setClearColor(0xffffff, 1); renderer.setRenderTarget(shade[1]); renderer.clear(); renderer.setClearColor(was, a); }   // Performance: no contact shade
       M.lay.uniforms.tCloud.value = old[flip].texture; draw(M.lay, lit);
       LATE.lDepth.value = world.depthTexture; LATE.lCloud.value = old[flip].texture; LATE.lDist.value = now.textures[1]; LATE.lD.value = D.uD.value; LATE.lNF.value.set(camera.near, camera.far, pit.on ? 1 : 0, 1);
