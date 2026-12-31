@@ -1,8 +1,9 @@
-// Times a real first visit: empty browser storage, nothing in the network cache, no shader the graphics driver has met before. For the console of a page on the game's own address (not the game itself):
+// Times a real first visit: empty browser storage, nothing in the network cache, no shader the graphics driver has met before. For the console of a page on the game's own address, opened with ?offline (not the game itself, so privacy.html?offline):
 //   await import('<version>/tests/visit.js'); await __lag('<version>/', { w: 3440, h: 1440 }); ... __rep()      <version>: https://cdn.jsdelivr.net/gh/Sumaedh/aviator@<commit>
 // __rep(): when the page was up, what the loading screen and the captions said when, frames and longest frame of every second, calls to the graphics driver that blocked, programs handed over, long tasks, texture memory.
 // o: store (saved state as { key: text }), cold: false keeps the network cache, hot: true keeps the shaders, free: true draws without waiting for the chip, click: false presses no key.
 window.__lag = async (base, o = {}) => {
+  if (!/[?&]offline/.test(location.search)) throw new Error('open this page with ?offline: otherwise the game signs in as whoever is signed in here');
   document.querySelectorAll('iframe').forEach(f => f.remove());
   const N = Date.now(), html = await (await fetch(base + 'index.html?c=' + N, { cache: 'no-store' })).text();
   const shim = (o, N) => {
