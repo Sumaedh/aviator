@@ -52,8 +52,8 @@ export function createWeather(scene) {
     // The lights aircraft carry (red on the left wing, green on the right, a white flash on the tail), and the player's landing light, which is on while the wheels are down.
     nav(crafts, player) {
       if (!lamps.visible) { AIR.uBeamD.value.w = 0; return; } let i = 0;
-      for (const { ac, group } of crafts) { if (i >= NAV || !ac.alive || !group.visible) continue; const T = group.userData.tips, k = ac.spec.scale || 1; if (!T?.length) continue;
-        for (let j = 0; j < 2; j++) { v.copy(T[j]).multiplyScalar(k).applyQuaternion(group.quaternion).add(group.position); pos.setXYZ(fixed + i * 3 + j, v.x, v.y, v.z); } v.set(0, 1.6, (group.userData.len ?? 12) * 0.42).multiplyScalar(k).applyQuaternion(group.quaternion).add(group.position); pos.setXYZ(fixed + i * 3 + 2, v.x, v.y, v.z);
+      for (const { ac, group } of crafts) { if (i >= NAV || !ac.alive || !group.visible) continue; const T = group.userData.tips, k = group.scale.x; if (!T?.length) continue;
+        for (let j = 0; j < 2; j++) { v.copy(T[j]).multiplyScalar(k).applyQuaternion(group.quaternion).add(group.position); pos.setXYZ(fixed + i * 3 + j, v.x, v.y, v.z); } (group.userData.tail ? v.copy(group.userData.tail) : v.set(0, 1.6, (group.userData.len ?? 12) * 0.42)).multiplyScalar(k).applyQuaternion(group.quaternion).add(group.position); pos.setXYZ(fixed + i * 3 + 2, v.x, v.y, v.z);
         if (ac === player) { const D = AIR.uBeamD.value; v.set(0, -0.07, -1).normalize().applyQuaternion(group.quaternion); D.set(v.x, v.y, v.z, ac.gearDown ? 2600 * AIR.uLamps.value : 0); AIR.uBeamP.value.copy(group.position).addScaledVector(v, 4 * k); } i++; }
       for (; i < NAV; i++) for (let j = 0; j < 3; j++) pos.setY(fixed + i * 3 + j, -900); if (!player?.alive) AIR.uBeamD.value.w = 0; pos.needsUpdate = true;
     } };

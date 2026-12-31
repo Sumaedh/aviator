@@ -1,38 +1,10 @@
 # Paints the two propeller fighters from nothing: every texel knows where on the aircraft it lies (metres), so panel joints, rivets, chips, soot and markings are worked out there.
 #   python3 warpaint.py swift bake          once after warbird.py: which texel lies where, and how much sky it sees (BAKE= the compiled bake.c). Leaves /tmp/bake/swift_texels.npz and shades the vertex-coloured parts
 #   python3 warpaint.py swift [scheme ...]  standard: /tmp/bake/swift_{base,normal,orm}.png for warbird.mjs. Any other: assets/skins/swift_<scheme>.webp (OUT= another folder)
-import sys, os, json, subprocess, numpy as np, cv2, numba as nb
+from airframe import *; import sys
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 name, what = sys.argv[1], sys.argv[2:] or ['standard']; F = f'/tmp/bake/{name}'; SIZE = 2048; D = dict(np.load(F + '_parts.npz')); swift = name == 'swift'
-
-@nb.njit(cache=True)
-def raster(UV, T, S):   # the triangle under each texel, and where in it; a texel's width past every edge too, where nothing else lies
-    who = np.full((S, S), -1, np.int32); wa = np.zeros((S, S), np.float32); wb = np.zeros((S, S), np.float32)
-    for grow in (0.0, 0.9):
-        for t in range(len(T)):
-            a, b, c = UV[T[t, 0]] * S, UV[T[t, 1]] * S, UV[T[t, 2]] * S; det = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-            if abs(det) < 1e-9: continue
-            la, lb, lc = np.hypot(b[0] - c[0], b[1] - c[1]) / abs(det) * grow, np.hypot(a[0] - c[0], a[1] - c[1]) / abs(det) * grow, np.hypot(b[0] - a[0], b[1] - a[1]) / abs(det) * grow
-            for y in range(max(0, int(min(a[1], b[1], c[1]) - 1.5)), min(S, int(max(a[1], b[1], c[1]) + 2.5))):
-                for x in range(max(0, int(min(a[0], b[0], c[0]) - 1.5)), min(S, int(max(a[0], b[0], c[0]) + 2.5))):
-                    if who[y, x] >= 0: continue
-                    px, py = x + 0.5 - a[0], y + 0.5 - a[1]; v = (px * (c[1] - a[1]) - py * (c[0] - a[0])) / det; w = (py * (b[0] - a[0]) - px * (b[1] - a[1])) / det; u = 1 - v - w
-                    if u >= -la and v >= -lb and w >= -lc: who[y, x] = t; wa[y, x] = v; wb[y, x] = w
-    return who, wa, wb
-@nb.njit(cache=True, parallel=True, fastmath=True)
-def noise(x, y, z, sx, sy, sz, seed):   # smooth noise at a place on the aircraft, 0 to 1; sx, sy, sz: lumps a metre
-    np.random.seed(seed); R = np.empty((64, 64, 64), np.float32)
-    s = np.uint32(seed * 7919 + 12345)
-    for i in range(64):
-        for j in range(64):
-            for k in range(64): s ^= np.uint32(s << 13); s ^= np.uint32(s >> 17); s ^= np.uint32(s << 5); R[i, j, k] = (s & 0xffffff) / 16777216.0
-    o = np.empty(len(x), np.float32)
-    for q in nb.prange(len(x)):
-        a, b, c = x[q] * sx + 700.3, y[q] * sy + 700.7, z[q] * sz + 700.1; i, j, k = int(a), int(b), int(c); a -= i; b -= j; c -= k; a, b, c = a * a * (3 - 2 * a), b * b * (3 - 2 * b), c * c * (3 - 2 * c); v = 0.0
-        for d in range(8): u, w, e = d & 1, (d >> 1) & 1, d >> 2; v += R[(i + u) & 63, (j + w) & 63, (k + e) & 63] * (a if u else 1 - a) * (b if w else 1 - b) * (c if e else 1 - c)
-        o[q] = v
-    return o
 
 if what[0] == 'bake':
     T = D['T'][D['T'].max(1) < int(D['skin'])]; m = len(D['P']); cr = lambda P: np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1) / 2
@@ -53,7 +25,7 @@ if what[0] == 'bake':
     open(F + '_parts.json', 'w').write(json.dumps(h)); open(F + '_parts.raw', 'wb').write(blob); area = np.linalg.norm(np.cross(D['P'][T[:, 1]] - D['P'][T[:, 0]], D['P'][T[:, 2]] - D['P'][T[:, 0]]), axis=1).sum() / 2; np.savez(F + '_texels.npz', ix=ix, iy=iy, P=P, N=N, M=D['M'][t[:, 0]].astype(np.int8), A=full[iy, ix], t=np.sqrt(area / len(ix)), spot=[sy, sx]); print(name, len(ix), 'texels of', round(1000 * np.sqrt(area / len(ix)), 2), 'mm; sky seen, middle value', np.median(full[iy, ix])); sys.exit()
 
 Q = np.load(F + '_texels.npz'); ix, iy, M, sky, t = Q['ix'], Q['iy'], Q['M'].astype(int), Q['A'], float(Q['t']); (x, y, z), (nx, ny, nz) = Q['P'].T.copy(), Q['N'].T.copy(); ax = np.abs(x); n = len(x); left = x < 0; HG = D['hinge']
-ss = lambda a, b, v: (lambda k: k * k * (3 - 2 * k))(np.clip((v - a) / (b - a), 0, 1)); hexc = lambda h: np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32) / 255; vn = lambda s, seed: noise(x, y, z, *((s, s, s) if np.isscalar(s) else s), seed); at = lambda v, *p: np.interp(v, *zip(*p)).astype(np.float32)
+vn = lambda s, seed: noise(x, y, z, *((s, s, s) if np.isscalar(s) else s), seed); at = lambda v, *p: np.interp(v, *zip(*p)).astype(np.float32)
 # --- where on the aircraft
 if swift:
     BOT, TOP = at(z, (-2.6, -0.5), (-2, -0.83), (0, -0.84), (1, -0.81), (2, -0.74), (3, -0.66), (4, -0.47), (4.9, -0.27), (6, -0.03)), at(z, (-2.6, 0.5), (-2, 0.74), (0.5, 0.75), (2.4, 0.86), (3, 0.82), (4, 0.74), (6.5, 0.7)); HW = at(z, (-2.6, 0.5), (-2.2, 0.76), (-1, 0.73), (1, 0.61), (2, 0.54), (3, 0.43), (4, 0.31), (4.9, 0.2), (5.7, 0.12), (6.5, 0.03))

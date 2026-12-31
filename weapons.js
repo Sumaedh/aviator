@@ -69,16 +69,16 @@ export class Trails {
       vertexShader: `attribute vec3 aTan; attribute vec4 aInfo; uniform float uTime; uniform vec3 uWind; varying float vSide, vAge, vK, vSeed, vNear;
         void main() { float age = uTime - aInfo.x, life = aInfo.w; vAge = age / life; vSide = aInfo.y; vK = aInfo.z; vSeed = aInfo.x;
           vec3 p = position + uWind * age + vec3(sin(aInfo.x * 3.1), cos(aInfo.x * 2.3), sin(aInfo.x * 1.7 + 1.0)) * min(age, 8.0) * 0.35;   // drifts with the wind and wanders a little
-          vec3 side = normalize(cross(normalize(cameraPosition - p), aTan) + 1e-5); float w = aInfo.z < 0.0 ? 0.07 + age * 0.5 : (0.45 + age * 1.1) * (0.6 + 0.4 * aInfo.z);   // below 0: a thread of vapour, not smoke
+          vec3 side = normalize(cross(normalize(cameraPosition - p), aTan) + 1e-5); float w = aInfo.z < 0.0 ? 0.07 + age * 0.5 : (0.45 + age * 1.1) * (0.6 + 0.4 * (aInfo.z > 1.0 ? aInfo.z - 1.0 : aInfo.z));   // below 0: a thread of vapour, not smoke
           vNear = smoothstep(5.0, aInfo.z < 0.0 ? 9.0 : 45.0, distance(cameraPosition, p));   // smoke that passes right by the lens thins out instead of filling the frame with a flat white band
           gl_Position = projectionMatrix * viewMatrix * vec4(p + side * aInfo.y * w, 1.0); if (age < 0.0 || age > life) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `uniform vec3 uSun; varying float vSide, vAge, vK, vSeed, vNear;
         void main() { float edge = clamp(1.0 - vSide * vSide, 0.0, 1.0), lump = 0.75 + 0.25 * sin(vSeed * 37.0 + vSide * 2.0) * sin(vSeed * 11.0);
-          float a = edge * sqrt(edge) * lump * abs(vK) * smoothstep(0.0, 0.015, vAge) * pow(clamp(1.0 - vAge, 0.0, 1.0), 1.6) * 0.6 * vNear;
-          gl_FragColor = vec4(uSun * (0.62 + 0.3 * edge), a); }` }));
+          float a = edge * sqrt(edge) * lump * (vK > 1.0 ? vK - 1.0 : abs(vK)) * smoothstep(0.0, 0.015, vAge) * pow(clamp(1.0 - vAge, 0.0, 1.0), 1.6) * 0.6 * vNear;
+          gl_FragColor = vec4(uSun * (0.62 + 0.3 * edge) * (vK > 1.0 ? 0.13 : 1.0), a); }` }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; scene.add(late(this.mesh, 2));
   }
-  // one point of trail for `key` (any object) at p, at most every `gap` metres; k = thickness 0..1, life in seconds
+  // one point of trail for `key` (any object) at p, at most every `gap` metres; k = thickness 0..1 (1..2: the same in soot), life in seconds
   add(key, p, k, life, gap = 9) {
     let t = this.map.get(key);
     if (t === undefined) { t = 0; let best = Infinity; for (let i = 0; i < this.n; i++) { const s = this.owner[i] ? 1e9 + this.last[i] : this.last[i]; if (s < best) { best = s; t = i; } } if (this.owner[t]) this.map.delete(this.owner[t]); this.owner[t] = key; this.map.set(key, t); this.count[t] = 0; this.info.fill(-1e9, t * this.len * 8, (t + 1) * this.len * 8); }

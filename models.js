@@ -159,7 +159,7 @@ const BORE = { vertexShader: 'varying vec2 vP; varying vec3 vV; void main(){ vP 
       gl_FragColor = vec4(col, 1.0); }` };
 const bore = () => new THREE.ShaderMaterial({ uniforms: { uTime: AIR.uTime, uThr: { value: 0 }, uAb: { value: 0 } }, ...BORE, fog: false });
 // Canopy glass: clear looking straight through, a mirror of the sky at a glancing angle. Front faces only: from the pilot's seat there is no glass in the way.
-const clear = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', 'gl_FragColor.a = mix(0.14, 0.95, pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.2));\n#include <dithering_fragment>'); };
+export const clear = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', 'gl_FragColor.a = mix(0.14, 0.95, pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.2));\n#include <dithering_fragment>'); };
 const BOX = new THREE.BoxGeometry(1, 1, 1), cache = new Map();
 function materials(key, team, scheme = 'standard') {
   const id = key + team + scheme; if (cache.has(id)) return cache.get(id);
@@ -269,7 +269,7 @@ const DESIGN = {
     fins: [{ at: [0, 0.35, 4.1], span: 1.8, sections: [{ f: 0, chord: 1.9, le: 0 }, { f: 0.75, chord: 1.2, le: 0.55 }, { f: 1, chord: 0.6, le: 0.95 }], thick: 0.09, cant: 0 }], nozzles: [], tips: 6.2, tipZ: -1.0,
     rails: [], bombs: [[1.9, -0.85, -0.8]], pods: [[2.9, -0.5, -1], [3.5, -0.46, -0.98], [4.1, -0.42, -0.95], [4.7, -0.38, -0.92], [5.2, -0.34, -0.9]], gear: [[0, 5.4], [1.9, -1.6]], gearH: 1.7, tailwheel: true }
 };
-let discTex, puffTex;
+let discTex, puffTex; export const blur = () => { if (!discTex) gradients(); return discTex; };   // a propeller at speed
 function gradients() {
   let x, g;
   const d = document.createElement('canvas'); d.width = d.height = 128; x = d.getContext('2d'); g = x.createRadialGradient(64, 64, 6, 64, 64, 64);
@@ -466,8 +466,8 @@ export function holdfast(key, chains, sink = 0) { const id = key + chains; if (h
     if (chains) for (const [x, z] of w.x ? [[1.5, -1.5], [1.5, 1.7], [0.15, 1.9]] : [[1.2, -1.1], [-1.2, -1.1]]) { const a = new THREE.Vector3(w.x + Math.sign(w.x) * 0.1, w.y + 0.62, w.z), b = new THREE.Vector3(w.x + (Math.sign(w.x) || 1) * x, foot + 0.02 + z * lie, w.z + z), l = a.distanceTo(b); tint(new THREE.CylinderGeometry(0.016, 0.016, l, 4, 1, true).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), 0.13, 0.12, 0.11); tint(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 5).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize())).translate(b.x + (a.x - b.x) * 0.2, b.y + (a.y - b.y) * 0.2, b.z + (a.z - b.z) * 0.2), 0.45, 0.36, 0.06); } }
   const m = mesh(mergeGeometries(list), holdMat); holds.set(id, m); return m; }
 /** The outline of an aircraft type as bare triangles, for collisions; null until its model has loaded. */
-const hulls = new Map();
-export function hull(key) { const K = skins[key], S = SKIN[key]; if (!K) return null; if (!hulls.has(key)) { const out = [], v = new THREE.Vector3(), m = K.lo.clone(); m.position.y += S.y; m.position.z += S.z || 0; m.updateMatrixWorld(true); for (const o of solid(m)) { const A = o.geometry.attributes.position, I = o.geometry.index?.array, n = I ? I.length : A.count; for (let i = 0; i < n; i++) { v.fromBufferAttribute(A, I ? I[i] : i); v.applyMatrix4(o.matrixWorld); out.push(v.x, v.y, v.z); } } hulls.set(key, new Float32Array(out)); } return hulls.get(key); }
+export const hulls = new Map();
+export function hull(key) { const K = skins[key], S = SKIN[key]; if (hulls.has(key)) return hulls.get(key); if (!K) return null; { const out = [], v = new THREE.Vector3(), m = K.lo.clone(); m.position.y += S.y; m.position.z += S.z || 0; m.updateMatrixWorld(true); for (const o of solid(m)) { const A = o.geometry.attributes.position, I = o.geometry.index?.array, n = I ? I.length : A.count; for (let i = 0; i < n; i++) { v.fromBufferAttribute(A, I ? I[i] : i); v.applyMatrix4(o.matrixWorld); out.push(v.x, v.y, v.z); } } hulls.set(key, new Float32Array(out)); } return hulls.get(key); }
 /** What is left of an aircraft: nose, middle, tail and the two wings, torn apart along the edges of its own triangles. Each: { geo about its own middle, at: where that middle was, half: half its size }. */
 const torn = new Map(), WRECK = air(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.35, side: THREE.DoubleSide }), sh => { sh.vertexShader = 'varying vec3 vOwn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vOwn = position;'); sh.fragmentShader = 'varying vec3 vOwn;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
   { float n_ = noise3(vOwn * 1.1), m_ = noise3(vOwn * 4.7); diffuseColor.rgb = mix(vec3(0.018, 0.016, 0.015), mix(vec3(0.21, 0.22, 0.235), vec3(0.1, 0.075, 0.055), m_), smoothstep(0.5, 0.78, n_ * 0.7 + m_ * 0.3)); if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.02 + 0.05 * m_); }`); }, 'wreck');

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { AIR, AIR_GLSL, air } from './gfx.js';
 import { terrainHeight, surface } from './terrain.js';
+import { muzzle, stopped } from './sim.js';
 import { pieces } from './models.js';
 import { weaponGeo, weaponMat, Trails } from './weapons.js';
 import { createGuns } from './guns.js';
@@ -145,15 +146,20 @@ export function createFx(scene, camera, stage) {
     tracks.update(dt, crafts);
     // Aircraft: battle damage smoke, fire on the way down, vapour off the wingtips, contrails.
     for (const { ac, group } of crafts) {
-      const p = ac.pos, s = ac.spec, sc = s.scale || 1, P = group.userData;
-      if (!ac.alive) { if (!ac.crashed) { fire.emit(p.x + R(2), p.y + R(2), p.z + R(2), ac.vel.x * 0.6, ac.vel.y * 0.6, ac.vel.z * 0.6, 7 * sc, 0.3, 3.5, 1.4, 0.3, 1.5, 1); smoke.emit(p.x, p.y, p.z, R(4), R(4) + 2, R(4), 6 * sc, 5 + Math.random() * 3, 0.04, 0.04, 0.04, 3, 0.6, -1, 0.9); } continue; }
-      const hurt = 1 - ac.hp / s.hp;
+      const p = ac.pos, s = ac.spec, sc = s.scale || 1, P = group.userData, k = group.scale.x;   // sc: how big its fires are. k: how much its shape is enlarged
+      if (!ac.alive) { if (!ac.crashed) { v1.copy(p); if (s.engines) { const [x, y, z] = s.engines[Math.random() * 4 | 0], u = Math.random(); v1.set(x * u, y, z * u + 2).applyQuaternion(ac.quat).add(p); }   // a bomber burns along the wing
+        fire.emit(v1.x + R(2), v1.y + R(2), v1.z + R(2), ac.vel.x * 0.6, ac.vel.y * 0.6, ac.vel.z * 0.6, s.engines ? 4.5 : 7, 0.3, 3.5, 1.4, 0.3, 1.5, 1); smoke.emit(v1.x, v1.y, v1.z, R(4), R(4) + 2, R(4), s.engines ? 4 : 6, 5 + Math.random() * 3, 0.04, 0.04, 0.04, 3, 0.6, -1, 0.9); } continue; }
+      if (ac.engines && dt > 0) s.engines.forEach(([x, y, z], i) => { const dead = stopped(ac, i), g = 0.05 + Math.random() * 0.08; if (!dead && (s.power || !P.whole.visible)) return;   // old jet engines leave a thin dark line; an engine that has been shot out burns
+        v1.set(x, y + (dead ? 0.3 : 0), z + 2.2).applyQuaternion(ac.quat).add(p); trails.add((P.soot ??= s.engines.map(() => ({})))[i], v1, dead ? 2.5 : 1.3, dead ? 6 : 2.2); if (!dead) return;
+        for (let j = 0; j < 2; j++) { const u = j * dt * 0.5; smoke.emit(v1.x - ac.vel.x * u + R(0.8), v1.y - ac.vel.y * u + R(0.8), v1.z - ac.vel.z * u + R(0.8), ac.vel.x * 0.12 + R(3), ac.vel.y * 0.12 + R(3), ac.vel.z * 0.12 + R(3), 1.6, 1.5 + Math.random() * 2, g, g, g, 3.8, 0.9, -0.6, 0.6);
+          fire.emit(v1.x + R(0.8), v1.y + R(0.6), v1.z + R(0.8), ac.vel.x * 0.9 + R(3), ac.vel.y * 0.9 + R(3), ac.vel.z * 0.9 + R(3), 1 + Math.random() * 0.8, 0.16 + Math.random() * 0.14, 5, 2.4, 0.6, 1.5, 1); } });
+      const hurt = ac.engines ? 0 : 1 - ac.hp / s.hp;
       if (hurt > 0.35 && Math.random() < 0.7) { const g = hurt > 0.65 ? 0.05 : 0.4; smoke.emit(p.x, p.y, p.z, ac.vel.x * 0.15 + R(2), ac.vel.y * 0.15 + R(2), ac.vel.z * 0.15 + R(2), 2.5 * sc, 2.5 + Math.random() * 2, g, g, g, 3.5, 0.8, -0.5, 0.7); }
       if (hurt > 0.65 && Math.random() < 0.5) fire.emit(p.x + R(1), p.y + R(1), p.z + R(1), ac.vel.x * 0.8, ac.vel.y * 0.8, ac.vel.z * 0.8, 3 * sc, 0.2, 3, 1.2, 0.3, 1, 1);
       const speed = ac.vel.length();
       const wisp = speed > 110 ? Math.min(0.8, Math.max(0, ac.g - 4.6) * 0.3) : 0, W = P.wisps ??= [...P.tips, ...P.nozzles].map(() => ({}));   // threads of vapour wound off the wingtips in a hard turn, drawn as ribbons: single puffs stood apart like beads at speed
-      if (dt > 0 && (wisp || P.wet)) { P.wet = wisp > 0; P.tips.forEach((t, i) => trails.add(W[i], v1.copy(t).multiplyScalar(sc).applyQuaternion(ac.quat).add(p), -wisp - 1e-4, 1.1, 2.5)); }
-      if (dt > 0 && p.y > 7000 && !s.power) P.nozzles.forEach((t, i) => trails.add(W[P.tips.length + i], v1.copy(t).multiplyScalar(sc).applyQuaternion(ac.quat).add(p), 0.85, 14, 26));
+      if (dt > 0 && (wisp || P.wet)) { P.wet = wisp > 0; P.tips.forEach((t, i) => trails.add(W[i], v1.copy(t).multiplyScalar(k).applyQuaternion(ac.quat).add(p), -wisp - 1e-4, 1.1, 2.5)); }
+      if (dt > 0 && p.y > 7000 && !s.power) P.nozzles.forEach((t, i) => trails.add(W[P.tips.length + i], v1.copy(t).multiplyScalar(k).applyQuaternion(ac.quat).add(p), 0.85, 14, 26));
       if (ac.onGround && speed > 20 && ac.input.brake) smoke.emit(p.x, p.y - s.gearH, p.z, R(2), 1, R(2), 2, 1, 0.6, 0.6, 0.6, 3, 1, 0, 0.3);
     }
     for (let i = fires.length - 1; i >= 0; i--) { const f = fires[i]; if (battle.time > f.until) { fires.splice(i, 1); continue; }
@@ -163,8 +169,10 @@ export function createFx(scene, camera, stage) {
   }
   return { update, explosion, debris, shatter, clear() { for (const w of wrecks) scene.remove(w.m); wrecks.length = 0; for (const o of L) o.on = 0; nl = high = lumps.count = 0; smoke.clear(); fire.clear(); trails.clear(); tracks.clear(); guns.clear(); bits.length = 0; blast.t = 0; fires.length = 0; },
     burn(pos, size, until) { fires.push({ pos: pos.clone(), size, until }); },
-    guns(ac, n, d) { guns.fire(ac, n, d < 350); const s = ac.spec.scale || 1;
+    guns(ac, n, d, turret) { guns.fire(ac, n, d < 350, turret); if (turret) { if (d < 900 && Math.random() < 0.5) { muzzle(turret.T, turret, turret.side, v1, v2); v1.applyQuaternion(ac.quat).add(ac.pos); smoke.emit(v1.x, v1.y, v1.z, ac.vel.x * 0.93 + R(2), ac.vel.y * 0.93 + R(2), ac.vel.z * 0.93 + R(2), 0.5, 0.5 + Math.random() * 0.3, 0.6, 0.6, 0.6, 4, 1.2, 0, 0.3); } return; } const s = ac.spec.scale || 1;
       if (d < 900) for (const [x, y, z] of ac.spec.gun.ports) if (Math.random() < 0.5) { v1.set(x, y, z - 1.2).multiplyScalar(s).applyQuaternion(ac.quat).add(ac.pos); smoke.emit(v1.x, v1.y, v1.z, ac.vel.x * 0.93 + R(2), ac.vel.y * 0.93 + R(2), ac.vel.z * 0.93 + R(2), 0.5, 0.5 + Math.random() * 0.3, 0.6, 0.6, 0.6, 4, 1.2, 0, 0.3); } },   // powder smoke, left behind in the wake
+    /** Engine i of a bomber has been shot out. */
+    engine(ac, i) { const [x, y, z] = ac.spec.engines[i], V = ac.vel; v1.set(x, y, z).applyQuaternion(ac.quat).add(ac.pos); for (let j = 0; j < 16; j++) fire.emit(v1.x + R(1.5), v1.y + R(1.5), v1.z + R(1.5), V.x * 0.92 + R(16), V.y * 0.92 + R(16), V.z * 0.92 + R(16), 2 + Math.random() * 2, 0.25 + Math.random() * 0.4, 9, 5, 1.6, 4, 1.4); this.spark(v1, ac); },
     puff(pos, water) { const c = water ? 0.9 : 0.2 + Math.random() * 0.1;                               // a shell striking: a spurt of earth and a blink of fire, or a thin white column of water
       for (let i = 0; i < 6; i++) { const u = i / 5; smoke.emit(pos.x + R(0.3), pos.y + 0.3, pos.z + R(0.3), R(1.6), (water ? 5 + 13 * u : 3 + 9 * u) * (0.8 + Math.random() * 0.4), R(1.6), water ? 0.9 : 0.8, 0.7 + u * 0.7, c * (water ? 1 : 1.3), c, c * (water ? 1.04 : 0.72), water ? 1.4 : 2.4, 0.9, water ? 13 : 9, water ? 0.75 : 0.9); }
       if (!water) { fire.emit(pos.x, pos.y + 0.4, pos.z, 0, 0, 0, 1.7, 0.05, 9, 7, 4, 0.3, 0); for (let i = 0; i < 3; i++) fire.emit(pos.x, pos.y + 0.3, pos.z, R(14), 4 + Math.random() * 12, R(14), 0.22, 0.3 + Math.random() * 0.3, 6, 3.5, 1.2, 0, 0.6, 14); } },

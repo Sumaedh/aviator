@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { air } from './gfx.js';
+import { muzzle } from './sim.js';
 import { late } from './post.js';
 
 const MAX = 3000, SHELLS = 200, CASES = 220, FLAMES = 96, G = 9.81;
@@ -45,15 +46,16 @@ export function createGuns(scene) {
         gl_FragColor = vec4(c * vK.y, 1.0); }` }), FLAMES);
   flames.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(FLAMES * 3), 3); let lit = 0; flames.renderOrder = 4;
   for (const o of [shells, cases, flames]) { o.frustumCulled = false; o.count = 0; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(o); } late(flames);
-  const fired = []; for (let i = 0; i < 40; i++) fired.push({ ac: null, x: 0, y: 0, z: 0, t: 0, k: 1 }); let fi = 0;                                  // muzzles that are still burning
+  const fired = []; for (let i = 0; i < 40; i++) fired.push({ way: new THREE.Vector3(), ac: null, x: 0, y: 0, z: 0, t: 0, k: 1 }); let fi = 0;                                  // muzzles that are still burning
   const eye = new THREE.Vector3(), eyeV = new THREE.Vector3(); let seen = false;
 
   return {
     /** A tongue of flame at p, pointing along dir. */
     flame(p, dir, len, wide, bright, motor) { if (lit >= FLAMES) return; q.setFromUnitVectors(NOSE, dir); flames.setMatrixAt(lit, m.compose(p, q, s.set(wide, wide, len))); const c = flames.instanceColor.array; c[lit * 3] = Math.random(); c[lit * 3 + 1] = bright; c[lit * 3 + 2] = motor ? 1 : 0; lit++; },
     /** The guns of ac fired n rounds this step. `near`: close enough to see the cases. */
-    fire(ac, n, near) { const S = ac.spec, sc = S.scale || 1, big = S.power ? 0.8 : 1.25;
-      for (const [x, y, z] of S.gun.ports) { const f = fired[fi++ % fired.length]; f.ac = ac; f.x = x * sc; f.y = y * sc; f.z = (z - 1) * sc; f.t = 0.045; f.k = big; }
+    fire(ac, n, near, turret) { const S = ac.spec, sc = S.scale || 1, big = S.power ? 0.8 : 1.25;
+      if (turret) { const f = fired[fi++ % fired.length]; muzzle(turret.T, turret, turret.side, v, f.way); f.ac = ac; f.x = v.x; f.y = v.y; f.z = v.z; f.t = 0.045; f.k = big; return; }
+      for (const [x, y, z] of S.gun.ports) { const f = fired[fi++ % fired.length]; f.ac = ac; f.x = x * sc; f.y = y * sc; f.z = (z - 1) * sc; f.t = 0.045; f.k = big; f.way.set(0, 0, -1); }
       if (near) for (let k = 0; k < n; k++) { const i = C.i++ % CASES, o = i * 3, [x, y, z] = S.gun.ports[(ac.port + k) % S.gun.ports.length];
         v.set(S.power ? x : x * 0.45, y - (S.power ? 0.25 : 0.9), z + (S.power ? 1.2 : 2.4)).multiplyScalar(sc).applyQuaternion(ac.quat).add(ac.pos); w.set((Math.random() - 0.5) * 5, -7 - Math.random() * 4, (Math.random() - 0.5) * 6).applyQuaternion(ac.quat).add(ac.vel);
         C.p[o] = v.x; C.p[o + 1] = v.y; C.p[o + 2] = v.z; C.v[o] = w.x; C.v[o + 1] = w.y; C.v[o + 2] = w.z; C.a.set([Math.random() * 6, Math.random() * 6, 12 + Math.random() * 22, 9 + Math.random() * 20], i * 4); C.life[i] = 1.6; } },
@@ -71,7 +73,7 @@ export function createGuns(scene) {
       let nc = 0; for (let i = 0; i < CASES; i++) { if (C.life[i] <= 0) continue; C.life[i] -= dt; const o = i * 3, V = C.v, sp = Math.hypot(V[o], V[o + 1], V[o + 2]), k = Math.max(0, 1 - 0.0035 * sp * dt); V[o] *= k; V[o + 1] = V[o + 1] * k - G * dt; V[o + 2] *= k; for (let c = 0; c < 3; c++) C.p[o + c] += V[o + c] * dt;
         const a = C.a, j = i * 4; a[j] += a[j + 2] * dt; a[j + 1] += a[j + 3] * dt; cases.setMatrixAt(nc++, m.compose(v.set(C.p[o], C.p[o + 1], C.p[o + 2]), q.setFromAxisAngle(s.set(1, 0, 0), a[j]).multiply(dq.setFromAxisAngle(s.set(0, 1, 0), a[j + 1])), s.setScalar(2.2))); }
       cases.count = nc; cases.visible = nc > 0; cases.instanceMatrix.needsUpdate = true;
-      let gun = null; for (const f of fired) { if (f.t <= 0) continue; f.t -= dt; const ac = f.ac; v.set(f.x, f.y, f.z).applyQuaternion(ac.quat).add(ac.pos); if (ac.player && ac.alive) gun = v.clone(); this.flame(v, ac.forward(w), f.k * (1.5 + Math.random() * 1.1), f.k * (0.6 + Math.random() * 0.35), 7 + Math.random() * 6); }
+      let gun = null; for (const f of fired) { if (f.t <= 0) continue; f.t -= dt; const ac = f.ac; v.set(f.x, f.y, f.z).applyQuaternion(ac.quat).add(ac.pos); if (ac.player && ac.alive) gun = v.clone(); this.flame(v, w.copy(f.way).applyQuaternion(ac.quat), f.k * (1.5 + Math.random() * 1.1), f.k * (0.6 + Math.random() * 0.35), 7 + Math.random() * 6); }
       flames.count = lit; flames.visible = lit > 0; if (lit) flames.instanceMatrix.needsUpdate = flames.instanceColor.needsUpdate = true; lit = 0;
       return gun;                                                                                       // where the player's own guns are flashing, for the light they throw
     },

@@ -99,12 +99,25 @@ function enlarge(base, k, o) {
   return { ...base, ...o, scale: k, b: base.b * k, L: base.L * k, wing: part(base.wing, { sweep: (base.wing.sweep || 0) * k }), tail: part(base.tail), fin: part(base.fin), strake: base.strake ? part(base.strake) : undefined,
     gear: { [aux]: g[aux].map(v => v * k), main: g.main.map(v => v * k) }, fus: base.fus.map(v => v * k), prop: base.prop ? { ...base.prop, d: base.prop.d * 2, inertia: 0 } : undefined, bomber: true, multi: true, stores: { aam: 0, rocket: 0, bomb: 0 } };
 }
+// What a bomber's model adds to its physics, in metres in the aircraft's own axes: the boxes a round can strike ([middle], [half size]), its engines, and its gun turrets.
+// A turret turns at `base`; its guns tip `arm` ([up, back]) from there and end `barrel` ([half the distance between the two, length]) further on. At rest they point ahead, or backwards where `aft` is set. `field`: how far to either side they swing, and between which heights, in radians.
+const both = (x, y, z, a, b, c) => [[[x, y, z], [a, b, c]], [[-x, y, z], [a, b, c]]];
+const ALBATROSS = { frame: 'albatross', boxes: [[[0, 0, 1], [1.65, 2.2, 18.8]], [[0, 5, 15.5], [0.35, 2.7, 3.7]], ...both(4, 1.2, -0.9, 2.5, 0.5, 3.8), ...both(9.2, 0.9, 2.4, 2.8, 0.5, 2.9), ...both(14.6, 0.8, 6, 2.8, 0.4, 2.7), ...both(6.3, -0.35, -1.8, 0.8, 0.85, 2.5), ...both(11.3, -0.5, 1.9, 0.8, 0.85, 2.5), ...both(3.6, 7.3, 18.3, 3.6, 0.3, 1.7)],
+  engines: [[-11.3, -0.49, 1.1], [-6.3, -0.35, -2.66], [6.3, -0.35, -2.66], [11.3, -0.49, 1.1]],
+  turrets: [{ aft: true, base: [0, 1.98, 3.2], arm: [0.26, 0.1], barrel: [0.17, 2.3], field: [Math.PI, -0.04, 1.35] }, { aft: true, base: [0, -1.8, -7.2], arm: [-0.26, 0.1], barrel: [0.17, 2.3], field: [Math.PI, -1.35, 0.04] }, { aft: true, base: [0, 0.44, 18.72], arm: [0, 0.03], barrel: [0.13, 1.5], field: [1.2, -0.8, 0.8] }] };
+const PELICAN = { frame: 'pelican', boxes: [[[0, 0.1, 3.3], [1.2, 1.45, 10.4]], ...both(4.8, 0, -0.4, 3.6, 0.45, 3.2), ...both(11.8, 0.75, 0.9, 3.6, 0.35, 1.7), ...both(3.62, -0.3, -1.6, 0.6, 0.8, 2.6), ...both(7.65, -0.05, -1, 0.6, 0.8, 2.6), ...both(2.6, 0.1, 11.3, 2.4, 0.2, 1.1), ...both(4.9, 1, 11.2, 0.25, 1.9, 0.9)],
+  engines: [[-7.65, 0.09, -1.8], [-3.62, -0.08, -2.5], [3.62, -0.08, -2.5], [7.65, 0.09, -1.8]],
+  turrets: [{ base: [0, 0.3, -6.38], arm: [0.06, -0.07], barrel: [0.12, 0.85], field: [1.5, -0.7, 1.1] }, { aft: true, base: [0, 1.2, 6.44], arm: [0.17, 0.16], barrel: [0.2, 0.95], field: [Math.PI, -0.03, 1.3] }, { aft: true, base: [0, 0.45, 13.05], arm: [0, 0.2], barrel: [0.3, 0.8], field: [1.5, -0.75, 1.1] }] };   // nothing covers it from below
+/** Where barrel `side` (1 or -1) of turret T ends (p) and which way it points (d), in the aircraft's own axes. S: how the turret stands, { yaw, up }. */
+export function muzzle(T, S, side, p, d) { const w = T.aft ? 1 : -1, c = Math.cos(S.yaw), s = Math.sin(S.yaw), l = Math.cos(S.up), [b, a] = [T.base, T.arm], z = a[1] + w * l * T.barrel[1], x = side * T.barrel[0]; d.set(s * l * w, Math.sin(S.up), c * l * w); p.set(b[0] + c * x + s * z, b[1] + a[0] + d.y * T.barrel[1], b[2] - s * x + c * z); }
+/** Has engine i of a bomber had enough? */
+export const stopped = (ac, i) => ac.engines[i] >= ac.spec.hp * 0.16;
 export const SPECS = {
   peregrine: design(JET_LIGHT), condor: design(JET_HEAVY), swift: design(PROP_LIGHT), marlin: design(PROP_HEAVY),
-  jetBomber: design(enlarge(JET_HEAVY, 1.9, { name: 'B-30 Albatross', role: 'Bomber', S: 165, empty: 40000, fuelMax: 20000, payload: 6000, tAb: 500e3, noAb: true, gMax: 3, aLimit: 0.3, pMax: 0.8, tauRoll: 0.5, wn: 2, radius: 17, hp: 330,
-    gun: { rate: 12, speed: 850, dmg: 5, ammo: 9999, spread: 0.02, ports: [[0, 0, 0]] }, flares: 20 })),
-  propBomber: design(enlarge(PROP_HEAVY, 2.1, { name: 'B-21 Pelican', role: 'Bomber', S: 125, empty: 15000, fuelMax: 4000, payload: 3000, power: 5200e3, gMax: 3, aLimit: 0.2, pMax: 0.6, tauRoll: 0.6, wn: 1.8, radius: 13, hp: 280,
-    gun: { rate: 10, speed: 760, dmg: 3, ammo: 9999, spread: 0.022, ports: [[0, 0, 0]] } }))
+  jetBomber: design(enlarge(JET_HEAVY, 1.9, { name: 'B-90 Albatross', role: 'Bomber', S: 165, empty: 40000, fuelMax: 20000, payload: 6000, tAb: 500e3, noAb: true, gMax: 3, aLimit: 0.3, pMax: 0.8, tauRoll: 0.5, wn: 2, radius: 17, hp: 330, ...ALBATROSS,
+    gun: { rate: 14, reach: 650, speed: 850, dmg: 4.2, ammo: 9999, spread: 0.02, ports: [] }, flares: 20 })),
+  propBomber: design(enlarge(PROP_HEAVY, 2.1, { name: 'B-74 Pelican', role: 'Bomber', S: 125, empty: 15000, fuelMax: 4000, payload: 3000, power: 5200e3, gMax: 3, aLimit: 0.2, pMax: 0.6, tauRoll: 0.6, wn: 1.8, radius: 13, hp: 280, ...PELICAN,
+    gun: { rate: 12, reach: 500, speed: 760, dmg: 2.2, ammo: 9999, spread: 0.022, ports: [] } }))
 };
 
 const A = { T: 0, p: 0, rho: 0, a: 0 };
