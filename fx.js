@@ -5,6 +5,7 @@ import { terrainHeight, surface } from './terrain.js';
 import { pieces } from './models.js';
 import { weaponGeo, weaponMat, Trails } from './weapons.js';
 import { createGuns } from './guns.js';
+import { createTracks } from './tracks.js';
 import { late } from './post.js';
 
 // Every particle is a lumpy puff, not a disc: its edge is eaten away by noise, more as it ages, and each has its own turn.
@@ -15,7 +16,10 @@ const FRAG = lit => `varying vec3 vCol, vWp, vSun, vP;\n${AIR_GLSL}
   void main(){ vec2 p = gl_PointCoord * 2.0 - 1.0; p.y = -p.y; float r2 = dot(p, p); if (r2 > 1.0) discard;   // vP: opacity, a number of its own, life left (1 new, 0 gone)
     float ang = vP.y * 6.283 + (1.0 - vP.z) * (vP.y - 0.5) * 2.5, cs = cos(ang), sn = sin(ang); vec2 uv = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) * 0.009 + vP.y * 7.3;
     float n = texture2D(uNoise, uv).r * 0.62 + texture2D(uNoise, uv * 2.6 + 0.37).r * 0.38, body = (1.0 - r2) - (1.0 - n) * mix(0.5, 1.0, 1.0 - vP.z), a = smoothstep(0.0, mix(0.7, 0.3, vP.z), body) * vP.x;
-    ${lit ? `vec3 nrm = normalize(vec3(p + (vec2(n, texture2D(uNoise, uv * 1.9 + 0.61).r) - 0.5) * 1.5, sqrt(1.0 - r2) + 0.25)); float sun = max(dot(nrm, normalize(vSun)) * 0.62 + 0.38, 0.0) * (0.55 + 0.45 * n);
+    ${lit ? `if (vCol.r < 0.0) {   // red below zero marks powder: blown snow, dust, spray. No edge, only grain, thinner than smoke and lying low
+      float q = dot(p * vec2(1.0, 1.45), p * vec2(1.0, 1.45)), f = texture2D(uNoise, uv * 5.3 + 0.17).r * 0.6 + texture2D(uNoise, uv * 11.0).r * 0.4; a = pow(max(1.0 - q, 0.0), 1.6) * smoothstep(0.15, 0.85, n * 0.55 + f * 0.6) * vP.x;
+      gl_FragColor = vec4(applyAir(vec3(-vCol.r, vCol.gb) * (uSunCol * (0.45 + 0.3 * p.y) * sunlit(vWp) + uZenith + uHaze * 0.55), vWp), a); return; }
+    vec3 nrm = normalize(vec3(p + (vec2(n, texture2D(uNoise, uv * 1.9 + 0.61).r) - 0.5) * 1.5, sqrt(1.0 - r2) + 0.25)); float sun = max(dot(nrm, normalize(vSun)) * 0.62 + 0.38, 0.0) * (0.55 + 0.45 * n);
     float burn = vCol.b < 0.0 ? vCol.g : 0.0; vec3 c = (burn > 0.0 ? vec3(vCol.r) : vCol) * (uSunCol * sun * sunlit(vWp) + uZenith * 1.0 + uHaze * 0.3);   // blue below zero marks burning soot: red is how light the soot is, green how fiercely it burns
     if (burn > 0.0) { float h = clamp((vP.z - 0.5) * 2.1 + (0.55 - n) * 2.4 * vP.z - r2 * 0.35, 0.0, 1.0); c += burn * h * h * mix(vec3(1.0, 0.13, 0.015), vec3(1.0, 0.5, 0.13), h); }   // it glows in the cracks between the lumps, and the glow dies from the outside in
     gl_FragColor = vec4(applyAir(c, vWp), a);`
@@ -64,7 +68,7 @@ export function createFx(scene, camera, stage) {
   const smoke = new Particles(scene, 7000, false, uScale), fire = new Particles(scene, 3500, true, uScale);
   const guns = createGuns(scene);
   const rounds = {}, counts = {}; for (const k of ['aam', 'rocket', 'bomb', 'rocket0', 'bomb0']) { const r = rounds[k] = new THREE.InstancedMesh(weaponGeo(k), weaponMat(), 64); r.frustumCulled = false; r.count = 0; scene.add(r); } // each weapon flies as the same model that hung under the wing
-  const trails = new Trails(scene, 72);
+  const trails = new Trails(scene, 72), tracks = createTracks(scene, smoke, camera);
   // the star a very bright point makes in a lens: one small picture, drawn on a few sprites that are handed to the flares in the air each frame
   const glintTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.globalCompositeOperation = 'lighter';
     const ray = (w, h, a) => { const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)'); x.save(); x.translate(128, 128); x.scale(w, h); x.fillStyle = g; x.beginPath(); x.arc(0, 0, 1, 0, 6.283); x.fill(); x.restore(); };
@@ -138,7 +142,8 @@ export function createFx(scene, camera, stage) {
       if (dt > 0) { fire.emit(x, y, z, f.vel.x * 0.5 + R(10), f.vel.y * 0.5 + R(10), f.vel.z * 0.5 + R(10), 0.4, 0.3 + Math.random() * 0.45, 7, 4.6, 1.8, 0, 1.5, 12);
         const b = 0.55 + 0.9 * on; smoke.emit(x + R(0.6), y + R(0.6), z + R(0.6), f.vel.x * 0.12 + R(1.5), f.vel.y * 0.12 + 1 + R(1.5), f.vel.z * 0.12 + R(1.5), 1.6, 2.2 + Math.random() * 1.6, b, b * 0.97, b * 0.9, 3.2, 0.8, -0.4, 0.42); trails.add(f, f.pos, 1.7, 7, 5); } }
     for (; gi < glints.length; gi++) glints[gi].visible = false; glow.intensity = lit * 900; if (gun && !lit) { glow.position.copy(gun); glow.intensity = 50 + Math.random() * 110; } else if (blast.t > 0 && !lit) { blast.t -= dt; glow.position.copy(blast.pos); glow.intensity = blast.k * 40 * Math.max(0, blast.t); }   // the muzzle flash lights the nose
-    // Aircraft: battle damage smoke, fire on the way down, vapour off the wingtips, contrails, spray off the sea.
+    tracks.update(dt, crafts);
+    // Aircraft: battle damage smoke, fire on the way down, vapour off the wingtips, contrails.
     for (const { ac, group } of crafts) {
       const p = ac.pos, s = ac.spec, sc = s.scale || 1, P = group.userData;
       if (!ac.alive) { if (!ac.crashed) { fire.emit(p.x + R(2), p.y + R(2), p.z + R(2), ac.vel.x * 0.6, ac.vel.y * 0.6, ac.vel.z * 0.6, 7 * sc, 0.3, 3.5, 1.4, 0.3, 1.5, 1); smoke.emit(p.x, p.y, p.z, R(4), R(4) + 2, R(4), 6 * sc, 5 + Math.random() * 3, 0.04, 0.04, 0.04, 3, 0.6, -1, 0.9); } continue; }
@@ -148,8 +153,6 @@ export function createFx(scene, camera, stage) {
       const speed = ac.vel.length();
       if (ac.g > 5.2 && speed > 110) for (const t of P.tips) { v1.copy(t).multiplyScalar(sc).applyQuaternion(ac.quat).add(p); smoke.emit(v1.x, v1.y, v1.z, ac.vel.x * 0.05, ac.vel.y * 0.05, ac.vel.z * 0.05, 0.7, 0.5 + Math.random() * 0.4, 1, 1, 1, 2.5, 0.5, 0, Math.min(0.5, (ac.g - 5.2) * 0.2)); }
       if (p.y > 7000 && !s.power) for (const t of P.nozzles) { v1.copy(t).multiplyScalar(sc).applyQuaternion(ac.quat).add(p); smoke.emit(v1.x, v1.y, v1.z, 0, 0, 0, 2.5, 9, 1, 1, 1, 5, 0, 0, 0.45); }
-      if (ac.agl < 28 && speed > 60 && p.y < 30 && terrainHeight(p.x, p.z) < 0) for (let j = 0; j < 3; j++) smoke.emit(p.x + R(6) - ac.vel.x * 0.05, 0.5, p.z + R(6) - ac.vel.z * 0.05, ac.vel.x * 0.25 + R(8), 6 + Math.random() * 10 * (1 - ac.agl / 28), ac.vel.z * 0.25 + R(8), 5, 1.2 + Math.random(), 0.92, 0.95, 0.97, 2.5, 1.2, 9, 0.5 * (1 - ac.agl / 30));
-      if (AIR.uWet.value > 0 && ac.onGround && speed > 12 && dt > 0) for (let j = 0; j < 2; j++) { v1.set(j ? 1.4 : -1.4, -s.gearH + 0.2, 1.5).multiplyScalar(sc).applyQuaternion(ac.quat).add(p); const k = Math.min(1, speed / 60); smoke.emit(v1.x, v1.y, v1.z, ac.vel.x * 0.35 + R(2), 1.5 + 4 * k * Math.random(), ac.vel.z * 0.35 + R(2), 1 + k, 0.7 + 0.7 * Math.random(), 0.75, 0.8, 0.85, 3, 1.5, 3, 0.28 * k); }   // water thrown up off a wet runway
       if (ac.onGround && speed > 20 && ac.input.brake) smoke.emit(p.x, p.y - s.gearH, p.z, R(2), 1, R(2), 2, 1, 0.6, 0.6, 0.6, 3, 1, 0, 0.3);
     }
     for (let i = fires.length - 1; i >= 0; i--) { const f = fires[i]; if (battle.time > f.until) { fires.splice(i, 1); continue; }
@@ -157,7 +160,7 @@ export function createFx(scene, camera, stage) {
       if (Math.random() < 14 * dt) smoke.emit(f.pos.x + R(f.size * 0.3), f.pos.y + 1 + f.size * 0.3, f.pos.z + R(f.size * 0.3), R(1.5) + 3, 7 + Math.random() * 5, R(1.5), f.size * 0.45, 7 + Math.random() * 5, 0.03, 0.03, 0.03, 4, 0.15, 0, 0.8); }
     smoke.update(dt); fire.update(dt);
   }
-  return { update, explosion, debris, shatter, clear() { for (const w of wrecks) scene.remove(w.m); wrecks.length = 0; for (const o of L) o.on = 0; nl = high = lumps.count = 0; smoke.clear(); fire.clear(); trails.clear(); guns.clear(); bits.length = 0; blast.t = 0; fires.length = 0; },
+  return { update, explosion, debris, shatter, clear() { for (const w of wrecks) scene.remove(w.m); wrecks.length = 0; for (const o of L) o.on = 0; nl = high = lumps.count = 0; smoke.clear(); fire.clear(); trails.clear(); tracks.clear(); guns.clear(); bits.length = 0; blast.t = 0; fires.length = 0; },
     burn(pos, size, until) { fires.push({ pos: pos.clone(), size, until }); },
     guns(ac, n, d) { guns.fire(ac, n, d < 350); const s = ac.spec.scale || 1;
       if (d < 900) for (const [x, y, z] of ac.spec.gun.ports) if (Math.random() < 0.5) { v1.set(x, y, z - 1.2).multiplyScalar(s).applyQuaternion(ac.quat).add(ac.pos); smoke.emit(v1.x, v1.y, v1.z, ac.vel.x * 0.93 + R(2), ac.vel.y * 0.93 + R(2), ac.vel.z * 0.93 + R(2), 0.5, 0.5 + Math.random() * 0.3, 0.6, 0.6, 0.6, 4, 1.2, 0, 0.3); } },   // powder smoke, left behind in the wake
