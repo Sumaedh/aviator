@@ -3,6 +3,7 @@
 // atmospheric scattering, volumetric clouds, motion blur + colour grading.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createPost, cloudVolume, MOVERS } from './post.js';
 import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, TOWN, TOWN_GLSL, LAMP } from './terrain.js';
 import { createWeather } from './weather.js';
@@ -15,6 +16,7 @@ export const AIR = {
   uFar: { value: null }, uFarM: { value: new THREE.Matrix4() }, uFarAt: { value: new THREE.Vector4(1e9, 1e9, 1, 1) }, uFarNear: { value: new THREE.Vector3() }, uFarLift: { value: new THREE.Vector3(1, 1, 1) },   // the far shadows (shade.js): the picture, world to picture, its middle (x, z) with reach and a margin in depth; the middle of the sun's own shadow map; a texel and a half in metres, each way
   uReflect: { value: null }, uReflectM: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uMirrorY: { value: 0 },   // the mirror picture of land, ships and aircraft, and the height of the water it was made for: the sea, or a wet runway
   uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
+  uSky9: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },   // the light of the whole sky and ground on a surface, by the way it faces
   uBeamP: { value: new THREE.Vector3() }, uBeamD: { value: new THREE.Vector4(0, 0, -1, 0) },   // wet ground, rain and snow falling, lamps lit (0 to 1), stars; the landing light: where it is, where it points, how bright
   uRelief: { value: new THREE.DataTexture(new Uint16Array(1), 1, 1, THREE.RedFormat, THREE.HalfFloatType) }, uReliefN: { value: new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1) }, uReliefOn: { value: 0 },
   uReliefBox: { value: new THREE.Vector4(RELIEF.x0, RELIEF.z0, 1 / (RELIEF.nx * RELIEF.cell), 1 / (RELIEF.nz * RELIEF.cell)) }
@@ -161,6 +163,13 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   gl_FragColor.rgb = applyAir(max(gl_FragColor.rgb, 0.0), vFogWorld);   // never below nothing: a value run past a triangle's rim comes out of the film curve as a black dot
 #endif`;
 // Rain makes every painted, metal and concrete surface glossier.
+// A rough surface takes its light from half the sky at once: nine numbers say how much for every direction, where three.js reads a picture twice (a tenth of a frame on built-in graphics).
+{ const C = THREE.ShaderChunk, was = C.envmap_physical_pars_fragment; C.envmap_physical_pars_fragment = `#if defined(USE_ENVMAP) && defined(USE_FOG)
+uniform vec3 uSky9[9]; vec3 sky9(vec3 n) { return max(uSky9[0] + uSky9[1] * n.x + uSky9[2] * n.y + uSky9[3] * n.z + uSky9[4] * (n.x * n.y) + uSky9[5] * (n.y * n.z) + uSky9[6] * (n.x * n.z) + uSky9[7] * (3.0 * n.y * n.y - 1.0) + uSky9[8] * (n.x * n.x - n.z * n.z), 0.0); }
+#endif\n` + was.replace('vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );', '#ifdef USE_FOG\n return PI * sky9(worldNormal) * envMapIntensity;\n#endif\n$&')
+  .replace('vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );', `#ifdef USE_FOG
+ float dull_ = smoothstep(0.65, 0.85, roughness); vec3 wide_ = dull_ > 0.0 ? sky9(reflectVec) : vec3(0.0); if (dull_ == 1.0) return wide_ * envMapIntensity; return mix(textureCubeUV(envMap, reflectVec, roughness).rgb, wide_, dull_) * envMapIntensity;
+#endif\n$&`); if (C.envmap_physical_pars_fragment.split('sky9(').length !== 4) throw new Error('three.js has changed its sky light'); }
 THREE.ShaderChunk.roughnessmap_fragment += '\n#ifdef USE_FOG\n roughnessFactor *= 1.0 - 0.55 * uWet;\n#endif';
 /** Call on every material: hands it the shared air uniforms, then runs any extra shader edits. */
 export function air(material, extra, key) {
@@ -282,6 +291,15 @@ export function createStage(canvas) {
   }
   new ResizeObserver(resize).observe(canvas); resize();
 
+  // The sky's picture at its most blurred, looked at in 512 directions spread evenly, and the nine numbers that come nearest to it.
+  const rose = new THREE.WebGLRenderTarget(32, 16, { type: THREE.FloatType }), petals = new Float32Array(2048); let asks;
+  function nine() { const h = envRT.texture.image.height, mip = Math.log2(h) - 2;
+    asks ??= new FullScreenQuad(new THREE.ShaderMaterial({ defines: { ENVMAP_TYPE_CUBE_UV: '', CUBEUV_TEXEL_WIDTH: 1 / (3 * Math.max(2 ** mip, 112)), CUBEUV_TEXEL_HEIGHT: 1 / h, CUBEUV_MAX_MIP: mip.toFixed(1) }, uniforms: { envMap: { value: null } }, depthTest: false, toneMapped: false, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: '#include <common>\n#include <cube_uv_reflection_fragment>\nuniform sampler2D envMap; void main() { float y = gl_FragCoord.y / 8.0 - 1.0, a = gl_FragCoord.x * PI / 16.0, r = sqrt(1.0 - y * y); gl_FragColor = textureCubeUV(envMap, vec3(r * cos(a), y, r * sin(a)), 1.0); }' }));
+    asks.material.uniforms.envMap.value = envRT.texture; renderer.setRenderTarget(rose); asks.render(renderer); renderer.readRenderTargetPixels(rose, 0, 0, 32, 16, petals); renderer.setRenderTarget(null);
+    for (const c of AIR.uSky9.value) c.set(0, 0, 0);
+    for (let i = 0; i < 512; i++) { const y = ((i >> 5) + 0.5) / 8 - 1, a = ((i & 31) + 0.5) * Math.PI / 16, q = Math.sqrt(1 - y * y), x = q * Math.cos(a), z = q * Math.sin(a), k = [1, 3 * x, 3 * y, 3 * z, 15 * x * y, 15 * y * z, 15 * x * z, 1.25 * (3 * y * y - 1), 3.75 * (x * x - z * z)];
+      AIR.uSky9.value.forEach((c, j) => { c.x += petals[i * 4] * k[j] / 512; c.y += petals[i * 4 + 1] * k[j] / 512; c.z += petals[i * 4 + 2] * k[j] / 512; }); } }
   function setTime(name, land = 'temperate', weather = 'clear', sunAt) {   // sunAt { az, elev }: the sun somewhere else than the hour puts it
     time = { ...(TIMES[name] || TIMES.golden), ...sunAt }; if (time.bolts) weather = land === 'winter' ? 'snow' : 'rain'; else if (WEATHER[weather]) { const W = WEATHER[weather]; time.cover = W.cover; time.sun *= W.sun; time.haze *= W.haze; time.warm = (time.warm || 0) * W.warm; time.lamps = Math.max(time.lamps || 0, W.lamps); time.exposure *= time.elev > 12 && !time.moon ? 1.5 : 1.15;   /* the hour's own exposure counts on the sun */ time.grey = W.grey; } grey.value = time.grey || 0;
     const P = PLACE[land] || {}, cap = P.cap || (weather === 'snow' ? [0.8, 0.84, 0.9, 0.6] : [0, 0, 0, 0]); time.haze *= P.haze || 1; if (time.elev > 12) time.elev *= P.sun || 1; if (weather === 'clear') { time.cover += P.cover || 0; time.warm = (time.warm || 0) + (P.warm || 0) * (time.moon ? 0 : 1); } AIR.uCap.value.fromArray(cap); { const k = Object.keys(GROUND).indexOf(land) * 5 + Object.keys(TIMES).indexOf(name); AIR.uDrift.value.set((k * 17300) % 47000, (k * 29900) % 53000); }   // no two skies the same
@@ -306,7 +324,7 @@ export function createStage(canvas) {
     scene.environmentIntensity = 0.9;
     floor.material.color.setRGB(...(GROUND[land] || GROUND.temperate)).multiply(new THREE.Color().copy(sun.color).multiplyScalar(sun.intensity * Math.sin(el) / Math.PI).add(AIR.uZenith.value));
     { const Z = AIR.uZenith.value, w = (Z.r * 0.3 + Z.g * 0.6 + Z.b * 0.1) * 1.5; veil.material.color.setRGB(w * 1.04, w, w * 0.96); veil.material.opacity = Math.min(0.85, time.cover * 0.8); }
-    skyScene.add(sky, veil, floor); envRT?.dispose(); envRT = pmrem.fromScene(skyScene, 0, 1, 400000); scene.environment = envRT.texture; skyScene.remove(floor, veil); scene.add(sky);
+    skyScene.add(sky, veil, floor); envRT?.dispose(); envRT = pmrem.fromScene(skyScene, 0, 1, 400000); scene.environment = envRT.texture; nine(); skyScene.remove(floor, veil); scene.add(sky);
   }
 
   const lens = lensU;
