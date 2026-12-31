@@ -23,7 +23,9 @@ import { STANDS } from './field.js';
 import { SPOTS } from './carrier.js';
 import { joinRoom } from './net.js';
 
-const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator';
+const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator', PHONE = matchMedia('(pointer: coarse)').matches;
+// A phone has the memory for half of it: every model's picture over 1024 points is halved as it comes in.
+if (PHONE && window.createImageBitmap) { const make = createImageBitmap; window.createImageBitmap = async (from, ...how) => { const full = await make(from, ...how); if (Math.max(full.width, full.height) <= 1024) return full; const half = await make(full, { resizeWidth: full.width >> 1, resizeHeight: full.height >> 1, resizeQuality: 'medium', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); full.close(); return half; }; }
 const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage;
 const world = createWorld(scene, stage.renderer), fx = createFx(scene, camera, stage), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle(), solid = battle.solid = createSolid(world, battle, fx);
 radar(battle);   // the jets' screens show who is up there
@@ -39,7 +41,7 @@ let dirty = false;
 const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode: progress lasts for this visit only */ } };
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
 stage.onPace = (k, s, l) => { try { localStorage.setItem('aviator.pace', JSON.stringify([k, s, l])); } catch { } };   // what Auto has settled on for this computer, so the next visit starts there instead of stuttering its way down again
-if (!TEST) try { stage.quality = 1; const [k, s, l] = JSON.parse(localStorage.getItem('aviator.pace')); if ([0, 1, 2].includes(k) && s >= 0.5 && s <= 1.2) { stage.quality = k; stage.scale = s; stage.lite = !!l; } } catch { }   // a first visit starts in the middle and works its way up
+if (!TEST) try { stage.quality = PHONE ? 0 : 1; stage.lite = PHONE; const [k, s, l] = JSON.parse(localStorage.getItem('aviator.pace')); if ([0, 1, 2].includes(k) && s >= 0.5 && s <= 1.2) { stage.quality = k; stage.scale = s; stage.lite = !!l; } } catch { }   // a first visit starts in the middle, on a phone at the bottom, and works its way up
 function applySettings() { if (params.has('quality')) { const q = +params.get('quality'); stage.quality = Math.max(0, q); stage.lite = q < 0; stage.lockQuality = true; } else if (save.quality === 'auto') { if (stage.lockQuality) stage.lite = false; stage.lockQuality = false; } else { stage.quality = { performance: 0, low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; stage.lite = save.quality === 'performance'; } audio.volume(save.volume / 12); audio.mute(!!save.mute); audio.voice(save.voice || 'all'); $('fps').hidden = !save.fps; $('hud').style.opacity = save.hudA ?? 1; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
 
 const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls', dev: '', event: 0, level: 0, chapter: Math.min(save.story || 0, STORY.length - 1), sub: 'free', enemies: 2, wingmen: 1, skill: 'veteran', start: 'runway', time: 'golden', room: (params.get('room') || '').toUpperCase(), status: '' };
@@ -52,7 +54,7 @@ part(4, 'relief (flying over the plain formula)', params.get('relief') !== '0' ?
 part(4, 'the people', loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }));
 part(23, 'the town', loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); return pictures; }).then(() => { window.__stock = true; }));
 part(1, 'the trees', loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }));
-part(3, 'the ground', loadGround('assets/ground.webp', matchMedia('(pointer: coarse)').matches ? 512 : 1024));
+part(3, 'the ground', loadGround('assets/ground.webp', PHONE ? 512 : 1024));
 part(8, 'the aircraft', loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return loadBombers(); }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; }));
 part(2, 'the cockpit', loadPit(save.aircraft));
 let headYaw = 0, headPitch = 0;
