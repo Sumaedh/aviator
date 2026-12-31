@@ -385,7 +385,7 @@ function events() {
     else if (e.type === 'kill' && mode === 'fly') { const v = e.victim, who = e.by ? (e.by.player ? 'You' : e.by.name) : null;
       if (v.ace && !mission.def.story && ACES[v.name]) { for (let i = lines.length; i--;) if (lines[i][1] === v.name) lines.splice(i, 1); lines.push([0, v.name, ACES[v.name].out]); lineT = 0; if (e.by === player || feat) (mission.aces ||= []).push(v.name); }
       if (v.player && e.by?.ace && !mission.def.story) lines.push([0, e.by.name, ACES[e.by.name].won]);
-      if (v.player) { hud.say(e.by ? `Shot down by ${e.by.name}` : `You crashed${v.crashWhy ? ': ' + v.crashWhy : ''}`, '#ff5a4a', 6); if (net) { deaths++; net.send({ t: 'dead', by: e.by?.netId || null, how: e.how }); } }
+      if (v.player) { hud.say(e.by ? `Shot down by ${e.by.name || "a battery on the ground"}` : `You crashed${v.crashWhy ? ': ' + v.crashWhy : ''}`, '#ff5a4a', 6); if (net) { deaths++; net.send({ t: 'dead', by: e.by?.netId || null, how: e.how }); } }
       else if (v.remote) { /* the other player announces their own end */ }
       else if (feat) { /* the line under the gunsight says it */ }
       else if (who) hud.say(v.team === player.team ? `${v.name} is down` : `${who === 'You' ? 'Splash one!' : who + ':'} ${v.spec.name} destroyed${e.how === 'missile' ? ' by missile' : ''}`, v.team === player.team ? '#ff9a4a' : who === 'You' ? '#ffe14a' : '#7cc4ff');

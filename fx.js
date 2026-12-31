@@ -122,7 +122,7 @@ export function createFx(scene, camera, stage) {
     // Missiles, rockets and bombs, with their smoke.
     for (const k in rounds) counts[k] = 0;
     for (const m of battle.missiles) {
-      const old = m.old ??= !!(m.owner && m.owner.spec.power), k = m.kind === 'bomb' ? (old ? 'bomb0' : 'bomb') : m.kind === 'rocket' ? (old ? 'rocket0' : 'rocket') : 'aam', r = rounds[k]; if (counts[k] >= 64) continue; if (r.geometry !== weaponGeo(k)) r.geometry = weaponGeo(k);
+      const old = m.old ??= !!m.owner?.spec?.power, k = m.kind === 'bomb' ? (old ? 'bomb0' : 'bomb') : m.kind === 'rocket' ? (old ? 'rocket0' : 'rocket') : 'aam', r = rounds[k]; if (counts[k] >= 64) continue; if (r.geometry !== weaponGeo(k)) r.geometry = weaponGeo(k);
       if (!m.quat) m.quat = new THREE.Quaternion().setFromUnitVectors(Z, v1.copy(m.vel).normalize().negate()); v1.copy(m.vel).normalize(); v2.set(0, 0, -1).applyQuaternion(m.quat);
       if (dt > 0) m.quat.premultiply(q.setFromUnitVectors(v2, v1).slerp(spin.identity(), Math.exp(-dt * (m.kind === 'bomb' ? 2.2 : 9)))).normalize(); v1.set(0, 0, -1).applyQuaternion(m.quat);        // it leaves the way it hung, and its fins bring the nose round to where it is going
       const far = Math.max(1, m.pos.distanceTo(camera.position) / 420) * (m.kind === 'sam' ? 1.7 : 1), small = m.kind === 'rocket'; r.setMatrixAt(counts[k]++, m4.compose(m.pos, m.quat, v3.set(far, far, far)));   // kept a few pixels long at range, so a shot can be followed
