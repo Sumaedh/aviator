@@ -1,14 +1,15 @@
 // Aviator: ties the flight and combat core to the picture, the controls, the menus, the save file, the network and the sound.
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
-import { createStage, loadRelief } from './gfx.js';
+import { createStage, loadRelief, air } from './gfx.js';
 import { createWorld, loadGround, loadStock, loadTrees, holed } from './world.js';
 import { buildAircraft, buildParked, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
-import { portrait, loadPilot, look, cast, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
+import { portrait, loadPilot, look, HELMETS, ARTS, VISORS, SUITS } from './pilot.js';
 import { createFx } from './fx.js';
 import { createSolid } from './solid.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
+import { person, dim } from './people.js';
 import { Battle } from './battle.js';
 import { SPECS, Aircraft, steer, aimAt, flyBank, clamp, KT, FT } from './sim.js';
 import { ACTS, LOOK } from './acts.js';
@@ -127,31 +128,36 @@ addEventListener('keydown', e => { if (intro) { e.preventDefault(); if (intro.ag
   if (cine?.walk) { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); walkNext(); } else if (e.code === 'Escape' && cine.walk.replay) walkEnd(); return; }
   if (cine && !e.repeat && !typing(e)) { e.preventDefault(); begin(); keys.delete(e.code); pressed.delete(e.code); tapped.delete(e.code); } });
 // The walk-round: before the first flight the wing commander walks out to the aircraft and takes the new pilot round it, station by station, the camera cutting to each. The world is held still
-// (`cine`), but the throttle is live, so the engine answers when he asks for the afterburner. Each line stays until it has been read; nothing skips it the first time (a replay ends on Esc).
+// (`cine`). He shows a part of the aircraft first, seen from where the part is, and then turns to you and is seen close: `show` is what his hand goes to (metres right, up and aft of the middle), `as` how he feels while showing it and while looking at you, `do` the movement for each. The throttle is live, so the engine answers when he asks for the afterburner. Each line stays until it has been read; nothing skips it the first time (a replay ends on Esc).
 const WALK = [ // cam: [yaw (0 = from behind, pi/2 = from the right), pitch, distance in aircraft lengths]. at: where he stands, metres right and aft of the middle of a 15 m aircraft. how: the line of How to fly shown with it. need: what the pilot must do
-  { cam: [2.3, 0.1, 1.7], go: [[11, -3.8], [4.4, -5.6]], say: 'So you are {you}. Wing Commander Hale. Welcome to Kestrel Field. Nobody here flies an aircraft they have not walked round, so walk with me.' },
-  { cam: [2.75, 0.07, 0.8], at: [3.2, -6.6], say: 'Start at the nose. Whatever you point this at is where you are going: she flies to where you look, and levels herself when you let go.', how: 'Steer' },
-  { cam: [1.95, 0.12, 0.95], at: [5.6, -1.2], say: 'The wing. Missiles on the rails, rockets and bombs underneath, the gun in the root. Keep him in front of you until the tone goes steady, then fire.', how: 'Missile, rocket, bomb' },
-  { cam: [0.5, 0.11, 0.85], at: [3.9, 8.4], say: 'The engine. Speed is life, and this is where it comes from. Open the throttle all the way now and watch what the nozzle does.', prop: 'The engine. Speed is life, and this is where it comes from. Open the throttle all the way now and feel her pull against the brakes.', how: 'Throttle', need: 'full' },
-  { cam: [0.5, 0.11, 0.85], at: [3.9, 8.4], say: 'That is the afterburner. It wins fights and it drinks the tank dry. Bring her back to idle.', prop: 'That is every horse she has. Use them to climb, and never waste height you paid for. Bring her back to idle.', how: 'Throttle', need: 'idle' },
-  { cam: [1.2, 0.16, 1.0], at: [5.0, 4.6], say: 'When the missile warning sounds, drop flares and turn hard across it. Wheels up after take-off; wheels and flaps down to land.', how: 'Flares' },
-  { cam: [2.6, 0.2, 1.25], at: [2.6, -3.4], say: 'That is all of her. Your wingman is already overhead, waiting on you. Climb aboard, {you}, and take her off the ground before breakfast.' }];
+  { cam: [2.3, 0.08, 1.2], go: [[11, -3.8], [4.4, -5.6]], as: ['hard', 'wry'], do: ['cross', 'talk2'], say: 'So you’re the new one. Wing Commander Hale. Welcome to Kestrel Field. Nobody here flies an aircraft they haven’t walked round, so walk with me.' },
+  { cam: [2.75, 0.06, 0.6], at: [2.3, -7.4], show: [0.2, 1.75, -6.4], as: ['calm', 'warm'], do: ['talk2', 'talk'], say: 'Start at the nose. Whatever you point this at is where you’re going. She flies to where you look, and levels herself when you let go.', how: 'Steer' },
+  { cam: [1.95, 0.08, 0.72], at: [5.6, -1.2], show: [3.9, 1.5, 0.6], as: ['calm', 'hard'], do: ['talk2', 'talk_keen'], say: 'The wing. Missiles on the rails, rockets and bombs underneath, the gun in the root. Keep him in front of you until the tone goes steady, then fire.', how: 'Missile, rocket, bomb' },
+  { cam: [0.5, 0.11, 0.85], at: [4.7, 4.4], ears: true, show: [0.8, 1.8, 7.6], as: ['calm', 'glad'], do: ['talk2', 'talk_keen'], say: 'The engine. Speed is life, and this is where it comes from. Open the throttle all the way now and watch what the nozzle does.', prop: 'The engine. Speed is life, and this is where it comes from. Open the throttle all the way now and feel her pull against the brakes.', how: 'Throttle', need: 'full' },
+  { cam: [0.5, 0.11, 0.85], at: [4.7, 4.4], ears: true, as: ['glad', 'hard'], do: ['laugh', 'talk'], say: 'That’s the afterburner. It wins fights, and it drinks the tank dry. Bring her back to idle.', prop: 'That’s every horse she has. Use them to climb, and never waste height you paid for. Bring her back to idle.', how: 'Throttle', need: 'idle' },
+  { cam: [1.2, 0.09, 0.75], at: [4.4, 4.2], show: [1.2, 1.6, 4.6], as: ['afraid', 'hard'], do: ['talk_nerves', 'cross'], say: 'When the missile warning sounds, drop flares and turn hard across it. Wheels up after take-off. Wheels and flaps down to land.', how: 'Flares' },
+  { cam: [2.6, 0.12, 0.8], at: [3.4, -4.4], show: [1.0, 1.9, -4.4], as: ['sad', 'warm'], do: ['sad', 'talk'], say: 'That’s all of her. I’ve walked a lot of pilots round this aircraft, and I’ve stood out here and counted them back. I’d like to go on being right. Climb aboard.' }];
+const outside = m => { m.envMapIntensity = 0.5; air(m); };   // under an open sky the light from all round would wash the shape out of a face
+function defenders() { const g = new THREE.Group(), put = (geo, color, rough, x, y, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: rough })); air(m.material); m.position.set(x, y, 0); m.scale.set(sx, sy, sz); m.castShadow = true; g.add(m); }; const ball = new THREE.SphereGeometry(1, 20, 14);   // worn by the engine
+  for (const s of [-1, 1]) { put(ball, 0x1c1e20, 0.9, s * 0.083, 0, 0.014, 0.041, 0.034); put(ball, 0x4a5a34, 0.45, s * 0.096, 0, 0.022, 0.038, 0.031); } put(new THREE.TorusGeometry(0.1, 0.006, 8, 28, Math.PI), 0x1c1e20, 0.6, 0, 0.02, 1, 1.12, 2.2); return g; }
 let hale = null; const wq = new THREE.Quaternion(), wq2 = new THREE.Quaternion(), wv = new THREE.Vector3(), wv2 = new THREE.Vector3(), wAt = new THREE.Vector3();
 const device = () => { const pad = getPad(), s = scheme(); return pad ? (isStick(pad) ? 'stick' : 'gamepad') : { mouse: 'kbm', pointer: 'pad', touch: 'touch', keys: 'keys' }[s] || 'kbm'; };
 function walkround(replay) { toStand(); cine = { t: 0, walk: { i: -1, t: 0, replay }, shot: { yaw: 2.3, pitch: 0.1, far: 1.7, at: wAt.copy(player.pos) } }; $('hud').hidden = true; $('top').hidden = true; $('cine').hidden = true; document.body.classList.add('walk'); showPad();
-  loadPilot().then(ok => { if (ok && cine?.walk && !hale) hale = cast(scene, { helmet: 'black', trim: 'gold', art: 'twin', visor: 'smoke', suit: 'navy' }, 'HALE'); }); walkNext(true); }
+  person('hale', { dress: outside }).then(P => { if (!cine?.walk || hale) return; hale = P; hale.ears = hale.crown(defenders(), 0.075, 0.012); hale.root.scale.setScalar(1.02); scene.add(hale.root); dim.value.setRGB(0.05, 0.045, 0.04); hale.play('walk', 0); }).catch(e => console.warn('hale:', e)); walkNext(true); }
 function walkNext(force) { const W = cine?.walk; if (!W) return; const S = WALK[W.i]; if (!force && (W.t < 1.6 || (S.go && W.t < 5) || (S.need && !W.met))) return;   // not before the line has been read, he has arrived, and the thing asked for is done
   if (++W.i >= WALK.length) return walkEnd(); W.t = 0; W.met = false; const N = WALK[W.i], say = !player.spec.jet && N.prop || N.say, how = N.how && (howTo()[device()].find(r => r[0] === N.how) || howTo().kbm.find(r => r[0] === N.how));
-  subtitle('Wing Commander Hale', tell(say), how ? `<em>${how[0]}: ${how[1]}</em>` : ''); $('capGo').textContent = ''; audio.click?.(); }
+  const secs = subtitle('Wing Commander Hale', tell(say), how ? `<em>${how[0]}: ${how[1]}</em>` : ''); W.secs = secs; W.close = false; $('capGo').textContent = ''; audio.click?.(); }
 function walkStep(dt) { const W = cine.walk, S = WALK[W.i], p = player, k = (crafts.find(x => x.ac === p)?.group.userData.len ?? 15) / 15, gy = p.pos.y - p.spec.restY; W.t += dt;
   control(dt); tapped.clear(); p.engine(dt, 0); if (S.need) W.met ||= S.need === 'full' ? (p.spec.jet ? p.ab > 0.6 : p.thr > 0.9) : p.thr < 0.25;                                  // the throttle is live: the engine answers
-  const put = ([x, z], out) => out.set(x * k, 0, z * k).applyQuaternion(wq.setFromAxisAngle(UP, -p.heading)).add(p.pos).setY(gy), u = S.go ? Math.min(1, W.t / 5) : 1, e = u * u * (3 - 2 * u);
-  put(S.go ? S.go[0] : S.at, wv); if (S.go) wv.lerp(put(S.go[1], wv2), e); wAt.copy(wv).lerp(p.pos, 0.5).setY(gy + 1.5); Object.assign(cine.shot, { yaw: S.cam[0] + 0.04 * Math.sin(clock * 0.3), pitch: S.cam[1], far: S.cam[2], at: wAt });
-  if (hale) { const P = hale.pose, walking = S.go && u < 1, to = walking ? put(S.go[1], wv2) : camera.position; hale.mixer.update(dt); P.position.copy(wv); P.rotation.y = Math.atan2(to.x - wv.x, to.z - wv.z);
-    if (walking) { const ph = W.t * 6.4, swing = (n, a) => { const b = hale.bone(n); if (!b) return; b.parent.getWorldQuaternion(wq).invert(); b.quaternion.premultiply(wq2.setFromAxisAngle(wv2.set(1, 0, 0).applyQuaternion(P.quaternion).applyQuaternion(wq), a)); };   // a stride laid over the standing pose: thighs swing about the hips' side-to-side axis, each knee folds as its leg comes forward
-      swing('LeftUpperLeg', 0.32 * Math.sin(ph)); swing('RightUpperLeg', -0.32 * Math.sin(ph)); swing('LeftLowerLeg', 0.55 * Math.max(0, Math.cos(ph))); swing('RightLowerLeg', 0.55 * Math.max(0, -Math.cos(ph))); P.position.y += 0.03 * Math.abs(Math.sin(ph)); } }
+  const put = ([x, z], out) => out.set(x * k, 0, z * k).applyQuaternion(wq.setFromAxisAngle(UP, -p.heading)).add(p.pos).setY(gy), u = S.go ? Math.min(1, W.t / 5) : 1;
+  put(S.go ? S.go[0] : S.at, wv); if (S.go) wv.lerp(put(S.go[1], wv2), u); wAt.copy(wv).lerp(p.pos, 0.5).setY(gy + 1.5); Object.assign(cine.shot, { yaw: S.cam[0] + 0.04 * Math.sin(clock * 0.3), pitch: S.cam[1], far: S.cam[2], at: wAt, spot: null });
+  const close = u >= 1 && W.t > (S.go ? 5 : S.show ? Math.max(2.8, W.secs * 0.45) : 1.2) && !(S.need && W.t > W.secs + 0.4); let there = null;   // what he shows, then his face; and while the engine answers you, the engine
+  if (hale) { hale.ears.visible = !!S.ears; const R = hale.root, walking = S.go && u < 1, to = walking ? put(S.go[1], wv2) : S.show && !close ? put([S.show[0], S.show[2]], wv2) : wv2.copy(camera.position), d = Math.atan2(to.x - wv.x, to.z - wv.z) - R.rotation.y; R.position.copy(wv); R.rotation.y += walking || W.t < 0.05 ? d : Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 5);
+    if (S.show && !close && W.t > 0.5) { there = put([S.show[0], S.show[2]], wv2).setY(gy + S.show[1] * k); hale.reach(there, 'R'); } else hale.reach(null); hale.look(walking ? null : there || camera.position); hale.feel(S.as[+close]); const move = walking ? 'walk' : S.do[+close]; if (hale.base !== move) hale.play(move, 0.6);
+    hale.heard = audio.lips(); hale.talk(W.t < W.secs); hale.tick(dt, 0);
+    if (close && !W.close) W.side = wv.clone().sub(p.pos).setY(0).normalize().applyAxisAngle(UP, 0.45); W.close = close; if (close) cine.shot = { spot: wv2.copy(wv).addScaledVector(W.side, 1.75 - 0.25 * Math.min(1, (W.t - 3) / 8)).setY(gy + 1.62), at: wAt.copy(wv).setY(gy + 1.6) }; }
   $('capGo').textContent = W.t < 1.6 || (S.go && u < 1) ? '' : S.need && !W.met ? (S.need === 'full' ? 'Open the throttle all the way' : 'Close the throttle') : onScreen() ? 'Tap here to go on' : 'Space to go on'; }
-function walkEnd(quiet) { if (hale) { cast(null); hale = null; } document.body.classList.remove('walk'); audio.hush(); $('cap').hidden = true; if (!cine?.walk) return; const p = player; p.input.throttle = 0; p.thr = p.ab = 0; p.trigger.gun = p.trigger.flare = false;
+function walkEnd(quiet) { if (hale) { scene.remove(hale.root); hale = null; } document.body.classList.remove('walk'); audio.hush(); $('cap').hidden = true; if (!cine?.walk) return; const p = player; p.input.throttle = 0; p.thr = p.ab = 0; p.trigger.gun = p.trigger.flare = false;
   cine.walk = null; cine.t = 1; if (!quiet) { if (!save.walked) { save.walked = true; keep(); } begin(); } }   // left for the menu half way: it starts again next time
 $('cap').onclick = () => act ? homeNext() : walkNext();
 let capT = 0;   // radio in flight goes on the caption strip, high on the screen where no instrument is, and clears itself
@@ -170,8 +176,8 @@ function atHome(A, done, free) { const me = act = { A, done, free, on: false, re
   $('dip').innerHTML = `<b>${esc(A.title)}</b><span>${esc(A.place)}</span>`; $('dip').classList.remove('gone'); $('dip').hidden = false; audio.wake(); audio.atHome(true);
   const line = (who, text, o) => { if (text) return subtitle(who === 'pilot' ? save.name || 'You' : WHOSE[who] || '', text, '', o.fx?.sound === 'set'); $('cap').hidden = true; return 0; };
   const slow = new Promise((_, no) => setTimeout(no, 40000, new Error('too slow')));
-  Promise.race([slow, (async () => { home = await (await import('./home.js')).loadHome(stage.renderer); if (act !== me) return; const [where, hour, weather, sun] = A.sky; stage.setTime(hour, where, weather, sun && SKERRY.sun); world.climate(where);
-    await home.open(A, { exposure: stage.lens.uExposure.value, line, sound: n => audio.effect(n), talking: () => audio.talking(), done: homeEnd }, free); if (act !== me) return; stage.room = home; await stage.renderer.compileAsync(home.scene, home.camera); me.ready = true; })()]).catch(e => { console.warn('home:', e); if (act === me && !me.on) homeEnd(); }); }
+  Promise.race([slow, (async () => { home = await (await import('./home.js')).loadHome(stage.renderer); if (act !== me) return; const [where, hour, weather, sun] = A.sky; stage.setTime(hour, where, weather, sun && SKERRY.sun); stage.lens.uWarm.value *= 0.3; world.climate(where);
+    await home.open(A, { exposure: stage.lens.uExposure.value, line, sound: n => audio.effect(n), talking: () => audio.talking(), lips: () => audio.lips(), done: homeEnd }, free); if (act !== me) return; stage.room = home; await stage.renderer.compileAsync(home.scene, home.camera); me.ready = true; })()]).catch(e => { console.warn('home:', e); if (act === me && !me.on) homeEnd(); }); }
 function homeStep(dt) { act.t += dt; if (!act.on) { if (act.ready && act.t > 2.8) { act.on = true; $('dip').classList.add('gone'); home.begin(); } return; }
   home.camera.aspect = camera.aspect; home.lean.copy(lean); audio.hearth(dt, act.A.light.fire); const go = act.free ? (onScreen() ? 'Tap to go on' : 'Space goes on, Esc leaves') : ''; if ($('capGo').textContent !== go) $('capGo').textContent = go; home.step(dt); }
 function homeNext() { if (act?.on) home.next(true); }
@@ -188,7 +194,7 @@ addEventListener('keydown', e => { if (!photo) return; if (e.code === 'Escape') 
 // The opening: the first time the game is opened, the duel behind the menu plays between black bars with nothing else on screen while the story is set, line by line. It cannot be skipped
 // that once; watched again from Settings it ends on Esc or Space.
 const INTRO = [['', 'The north coast. Forty miles of rock, cold water and weather, and one airfield holding all of it.'], ['', 'For three winters the raiders have come down the strait at first light. For three winters the pilots of Kestrel Field have gone up to meet them.'],
-  ['', 'The best of those pilots are taught here, by the ones who came back. Most who start the course do not finish it.'], ['', 'At the end of it ten names go on a board in the briefing room. Those ten fly the one sortie that can end this.'], ['Aviator: Air Combat', 'Operation Northlight. Your name is not on the board yet.']];
+  ['', 'The best of those pilots are taught here, by the ones who came back. Most who start the course don’t finish it.'], ['', 'At the end of it ten names go on a board in the briefing room. Those ten fly the one sortie that can end this.'], ['Aviator: Air Combat', 'Operation Northlight. Your name is not on the board yet.']];
 let intro = null;
 function prologue(again) { intro = { i: -1, t: 99, again }; document.body.classList.add('intro', 'walk'); $('capGo').textContent = ''; }
 function introStep(dt) { const I = intro; if ((I.t += dt) < 5.2 || (audio.talking() && I.t < 14)) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
@@ -379,7 +385,8 @@ function updateCamera(dt, alpha) {
   const wide = mode === 'menu' && innerWidth > 900, vw = innerWidth, vh = innerHeight;                                       // in the menu the aircraft is framed to the right of the panel
   const off = wide ? 0.03 : cine?.walk ? 0.11 : 0;                                                          // and in the walk-round it is lifted clear of what is being said
   if (off) { if (!camera.view?.enabled || camera.view.fullWidth !== vw || camera.view.fullHeight !== vh || camera.view.offsetY !== off * vh) camera.setViewOffset(vw, vh, wide ? -240 : 0, off * vh, vw, vh); } else if (camera.view?.enabled) camera.clearViewOffset();   // -240: half the 480-wide panel
-  if (mode === 'fly' && (cine || photo)) { const P = photo || cine.shot || { yaw: clock * 0.14 + 2.4, pitch: 0.16 + 0.06 * Math.sin(clock * 0.2), far: 1.85 };                 // a story opening, or photo mode: round the aircraft, wherever it is
+  if (mode === 'fly' && cine?.shot?.spot) { camera.position.copy(cine.shot.spot); camera.up.copy(UP); camera.lookAt(cine.shot.at); fov = 26; }
+  else if (mode === 'fly' && (cine || photo)) { const P = photo || cine.shot || { yaw: clock * 0.14 + 2.4, pitch: 0.16 + 0.06 * Math.sin(clock * 0.2), far: 1.85 };                 // a story opening, or photo mode: round the aircraft, wherever it is
     b.set(Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), Math.cos(P.yaw) * Math.cos(P.pitch)).multiplyScalar(len * P.far).applyQuaternion(q0.setFromAxisAngle(UP, -p.heading));
     camera.position.copy(P.at || rp).add(b); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 1.2); camera.up.copy(UP); camera.lookAt(P.at || rp); fov = photo ? 46 : 38; }
   else if (mode === 'menu') { lean.x += (lean.tx - lean.x) * Math.min(1, dt * 3); lean.y += (lean.ty - lean.y) * Math.min(1, dt * 3); const hero = Math.max(0, 1 - (performance.now() - heroAt) / 1300);
@@ -416,7 +423,7 @@ function updateCamera(dt, alpha) {
   if (s > 0) { camera.rotateX((Math.random() - 0.5) * 0.012 * s); camera.rotateY((Math.random() - 0.5) * 0.012 * s); camera.rotateZ((Math.random() - 0.5) * 0.02 * s); }
   const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive, P = entry?.group.userData; stage.pit.enabled = inPit;
   if (P && !!P.inPit !== inPit) { P.inPit = inPit; entry.group.traverse(o => { if (!o.userData.late && !o.isLight) o.layers.set(inPit ? 1 : 0); }); if (P.pilot) P.pilot.visible = !inPit; if (P.skin) { P.skin.visible = !inPit; P.frame.visible = inPit; } }                // from the cockpit, the aircraft is drawn in its own pass, without the pilot's head
-  camera.fov += (fov - camera.fov) * ease(dt, 3); camera.near = cine?.walk ? 0.8 : clamp(p.agl * 0.03, 2, 9);   // the walk-round's camera stands on the apron: the ground at its feet must not be cut away
+  camera.fov += (fov - camera.fov) * ease(dt, 3); if (cine?.walk && cine.walk.close !== cine.walk.was) { cine.walk.was = cine.walk.close; camera.fov = fov; } camera.near = cine?.shot?.spot ? 0.3 : cine?.walk ? 0.8 : clamp(p.agl * 0.03, 2, 9);   // the walk-round's camera stands on the apron: the ground at its feet must not be cut away
   camera.updateProjectionMatrix();
   // The lens reacts: streaks at speed down low, grey-out under sustained g, red-out pushing over.
   const fly = mode === 'fly' && p.alive;
@@ -740,5 +747,6 @@ if (TEST) { // test hook: no draw loop. __fly starts a level, __adv steps it (au
     __pad: thumb, __cur: cur, __scheme: scheme, __player: () => player, __mission: () => mission, __jpg: () => { advance(0); return view.toDataURL('image/jpeg', 0.9); }, __face: face, __pilot: () => pilotOK, __tick: dt => { advance(dt); const c = crafts.find(k => k.ac === player); return [...c.group.quaternion.toArray(), ...player.quat.toArray()]; }, __cloud: () => window.__doc, __signin: (u, doc) => { if (doc !== undefined) window.__doc = doc; acct = { load: async () => window.__doc ?? null, put: async j => { window.__doc = j; }, out: async () => onUser(null), check: async () => onUser({ ...user, verified: true }), resend: async () => {}, reset: async () => {}, remove: async () => onUser(null), signIn: async () => { throw { code: 'auth/invalid-credential' }; } }; onUser(u); }, __gate: () => $('enlistF').dataset.state, __ready: true });
 } else requestAnimationFrame(frame);
 if (!save.opened && (!TEST || params.has('intro'))) prologue();
+if (!save.walked) person('hale', { dress: outside }).catch(() => {});   // he will be wanted soon
 window.__up = true;   // the menu is up: from here an error is a fault to log, not a page that failed to start
 view.addEventListener('webglcontextlost', e => { e.preventDefault(); window.__oops?.('The graphics driver reset. Reload to carry on: your progress is saved.'); });
