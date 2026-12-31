@@ -765,6 +765,7 @@ function curtain(text, then, { ready = () => true, share = () => 1, most = 20 } 
 function curtainStep(now) { const H = closed, late = now > H.end; if (!H.here && (late || H.ready())) { H.here = true; stage.warm(); H.end = Math.max(H.end, now + 12000); }
   const left = stage.pending; H.most = Math.max(H.most, left); if (!H.here || left) $('loading').classList.remove('done'); $('loadBar').style.transform = `scaleX(${(H.here ? 0.8 + 0.2 * (1 - left / H.most) : H.share() * 0.8).toFixed(3)})`;
   if (!H.here || (left && now < H.end)) return;
+  stage.whole = !stage.pending && H.drawn === 0;   // once with everything in the picture, seen or not: the driver finishes a program only when something is drawn with it, and that was half a second at the first cut to something new
   advance(0); if ((stage.pending || ++H.drawn < 3) && now < H.end) return;   // pictures made behind the screen ask for the rest (shadows) and send everything to the graphics memory
   closed = null; $('loading').classList.add('done'); H.then?.(); }
 const tickCh = new MessageChannel(); tickCh.port1.onmessage = () => frame(performance.now());

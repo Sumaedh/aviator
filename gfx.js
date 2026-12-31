@@ -394,7 +394,7 @@ export function createStage(canvas) {
     lens.uDrops.value += ((falling === 'rain' && pit.on && camera.position.y < 1900 ? 1 : 0) - lens.uDrops.value) * (dt ? Math.min(1, dt * 2) : 1); weather.update(dt, camera, falling, drawnH);
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
-    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; open = stage.eager; timed(() => { if (!room?.on || room.sees()) { reflect(); around(); } post.render(dt, movers, room); }); open = false; pace(dt);
+    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; open = stage.eager; const off = []; if (stage.whole) { stage.whole = false; scene.traverse(o => { if (o.frustumCulled && o.material) { o.frustumCulled = false; off.push(o); } }); } timed(() => { if (!room?.on || room.sees()) { reflect(); around(); } post.render(dt, movers, room); }); open = false; for (const o of off) o.frustumCulled = true; pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
   // Where the browser can time the graphics chip, a slow processor is not mistaken for slow graphics.
@@ -411,7 +411,7 @@ export function createStage(canvas) {
     want = Math.min(1, Math.max(0.3, want)); if (Math.abs(want - was) < 0.01) return;
     quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); wait = 0; avg = 1 / 58; gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
-  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
+  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
   setTime('golden');
   return stage;
 }
