@@ -123,7 +123,8 @@ function opening(def) { cine = { t: 0 }; toStand(); $('hud').hidden = true; $('t
 let start = null; function toStand() { const p = player; if (!p.onGround || Math.abs(p.pos.x - HOME.x) > 90 || Math.abs(p.pos.z - HOME.z) > 1500) return; start = { pos: p.pos.clone(), quat: p.quat.clone() }; p.park(HOME.x + 200, HOME.elev, HOME.z + 95, 4.71); }
 function fromStand() { if (!start) return; player.pos.copy(start.pos); player.quat.copy(start.quat); start = null; irisOpen(); }
 function begin() { if (!cine || cine.act || cine.t < 0.4) return; cine = null; fromStand(); mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
-addEventListener('keydown', e => { if (intro) { e.preventDefault(); if (intro.again && (e.code === 'Escape' || e.code === 'Space')) introEnd(); return; }
+addEventListener('pointerup', introGo);
+addEventListener('keydown', e => { if (intro) { introGo(); e.preventDefault(); if (intro.again && (e.code === 'Escape' || e.code === 'Space')) introEnd(); return; }
   if (cine?.act) { e.preventDefault(); if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) homeNext(); else if (e.code === 'Escape' && act.free) homeEnd(); return; }
   if (cine?.walk) { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); walkNext(); } else if (e.code === 'Escape' && cine.walk.replay) walkEnd(); return; }
   if (cine && !e.repeat && !typing(e)) { e.preventDefault(); begin(); keys.delete(e.code); pressed.delete(e.code); tapped.delete(e.code); } });
@@ -167,17 +168,18 @@ function subtitle(who, text, rest = '', wireless) { const said = audio.say(text,
   c.style.setProperty('--end', secs.toFixed(2) + 's'); c.classList.add('in'); c.hidden = false; void c.offsetWidth; c.classList.remove('in'); return secs; }
 function caption(who, text, secs) { $('cap').classList.add('radio'); capT = Math.max(secs, subtitle(who, text) + 1); }
 const capOff = () => { audio.hush(); capT = 0; $('cap').hidden = true; $('cap').classList.remove('radio'); };
-function script(dt, done) { // the chapter's radio: lines due by the clock, and lines waiting on an objective (done: the index of one just completed)
-  lineT -= dt; for (let i = 0; i < lines.length; i++) { const [when, who, text] = lines[i]; if (typeof when === 'number' ? mission.time >= when && lineT <= 0 : when === 'o' + done) { lines.splice(i, 1); lineT = 4; caption(who + tell(' to {you}'), text, 3.5 + text.length * 0.055); audio.click?.(); break; } } }
+function script(dt) { // the chapter's radio: whatever is due, one line at a time ('o0' and the like become due when that objective is done)
+  if ((lineT -= dt) > 0) return; const i = lines.findIndex(l => l[0] <= mission.time); if (i < 0) return; const [, who, text, hurt] = lines.splice(i, 1)[0], w = battle.aircraft.find(a => a !== player && a.name === who.split(' ')[0]); if (w && !w.alive) return; if (w && hurt) w.hp = Math.min(w.hp, w.spec.hp * 0.3);   // the dead say nothing
+  caption(/ to /.test(who) ? who : who + tell(' to {you}'), text, 3.5 + text.length * 0.055); lineT = capT - 0.5; }
 // At home (acts.js holds the scenes, home.js plays them): before a chapter the first time it is flown, once more after the last, and from the story page to see one again or look round the house.
 // The first time a scene runs to its end; Space only hurries a line that has nearly been said. If the house cannot be loaded, the story goes on without it.
 let act = null, home = null; const WHOSE = { nell: 'Nell', rook: 'Rook', hale: 'Wing Commander Hale', sabre: 'Sabre', pike: 'Pike', tully: 'Tully', corrie: 'Corrie', ines: 'Ines', irena: 'Irena Sollen', father: 'His father' };
 function atHome(A, done, free) { const me = act = { A, done, free, on: false, ready: false, t: 0 }; cine = { t: 0, act: me }; $('hud').hidden = $('top').hidden = $('cine').hidden = true; showPad(); document.exitPointerLock?.(); document.body.classList.add('walk'); $('capGo').textContent = '';
-  $('dip').innerHTML = `<b>${esc(A.title)}</b><span>${esc(A.place)}</span>`; $('dip').classList.remove('gone'); $('dip').hidden = false; audio.wake(); audio.atHome(true);
+  $('dip').innerHTML = `<b>${esc(A.title)}</b><span>${esc(A.place)}</span>`; $('dip').classList.remove('gone'); $('dip').hidden = false; audio.wake(); const heard = Promise.race([audio.atHome(true), new Promise(ok => setTimeout(ok, 9000))]);
   const line = (who, text, o) => { if (text) return subtitle(who === 'pilot' ? save.name || 'You' : WHOSE[who] || '', text, '', o.fx?.sound === 'set'); $('cap').hidden = true; return 0; };
   const slow = new Promise((_, no) => setTimeout(no, 40000, new Error('too slow')));
   Promise.race([slow, (async () => { home = await (await import('./home.js')).loadHome(stage.renderer); if (act !== me) return; const [where, hour, weather, sun] = A.sky; stage.setTime(hour, where, weather, sun && SKERRY.sun); stage.lens.uWarm.value *= 0.3; world.climate(where);
-    await home.open(A, { exposure: stage.lens.uExposure.value, line, sound: n => audio.effect(n), talking: () => audio.talking(), lips: () => audio.lips(), done: homeEnd }, free); if (act !== me) return; stage.room = home; await stage.renderer.compileAsync(home.scene, home.camera); me.ready = true; })()]).catch(e => { console.warn('home:', e); if (act === me && !me.on) homeEnd(); }); }
+    await home.open(A, { exposure: stage.lens.uExposure.value, line, sound: n => audio.effect(n), tune: n => audio.tune(n, 0.8), talking: () => audio.talking(), lips: () => audio.lips(), done: homeEnd }, free); if (act !== me) return; stage.room = home; await stage.renderer.compileAsync(home.scene, home.camera); await heard; me.ready = true; })()]).catch(e => { console.warn('home:', e); if (act === me && !me.on) homeEnd(); }); }
 function homeStep(dt) { act.t += dt; if (!act.on) { if (act.ready && act.t > 2.8) { act.on = true; $('dip').classList.add('gone'); home.begin(); } return; }
   home.camera.aspect = camera.aspect; home.lean.copy(lean); audio.hearth(dt, act.A.light.fire); const go = act.free ? (onScreen() ? 'Tap to go on' : 'Space goes on, Esc leaves') : ''; if ($('capGo').textContent !== go) $('capGo').textContent = go; home.step(dt); }
 function homeNext() { if (act?.on) home.next(true); }
@@ -196,10 +198,12 @@ addEventListener('keydown', e => { if (!photo) return; if (e.code === 'Escape') 
 const INTRO = [['', 'The north coast. Forty miles of rock, cold water and weather, and one airfield holding all of it.'], ['', 'For three winters the raiders have come down the strait at first light. For three winters the pilots of Kestrel Field have gone up to meet them.'],
   ['', 'The best of those pilots are taught here, by the ones who came back. Most who start the course don’t finish it.'], ['', 'At the end of it ten names go on a board in the briefing room. Those ten fly the one sortie that can end this.'], ['Aviator: Air Combat', 'Operation Northlight. Your name is not on the board yet.']];
 let intro = null;
-function prologue(again) { intro = { i: -1, t: 99, again }; document.body.classList.add('intro', 'walk'); $('capGo').textContent = ''; }
-function introStep(dt) { const I = intro; if ((I.t += dt) < 5.2 || (audio.talking() && I.t < 14)) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
+function prologue(again) { intro = { i: -1, t: 2.2, again, wait: !again && !TEST }; document.body.classList.add('intro', 'walk'); $('capGo').textContent = ''; audio.tune('north');
+  if (intro.wait) { $('capWho').textContent = ''; $('capText').textContent = onScreen() ? 'Tap to begin.' : 'Press any key, or click, to begin.'; $('cap').hidden = false; } }   // a browser plays no sound before the first click: without it the opening was silent
+function introGo() { audio.wake(); if (intro?.wait) { intro.wait = false; $('cap').hidden = true; } }
+function introStep(dt) { const I = intro; if (I.wait) return; if ((I.t += dt) < 5.2 || (audio.talking() && I.t < 14)) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
   subtitle(...INTRO[I.i]); }
-function introEnd() { intro = null; audio.hush(); document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (!save.opened) { save.opened = true; keep(); } }
+function introEnd() { intro = null; audio.hush(); audio.tune(null, 4); document.body.classList.remove('intro', 'walk'); $('cap').hidden = true; if (!save.opened) { save.opened = true; keep(); } }
 function toMenu() { if (act) homeOff(); if (cine?.walk) walkEnd(true); capOff(); cine = null; photo = null; $('cine').hidden = true; $('photo').hidden = true; leaveOnline(); mode = 'menu'; showPad(); paused = false; $('panel').hidden = true; $('menu').hidden = false; $('hud').hidden = true; $('top').hidden = true; hud.clear(); document.exitPointerLock?.(); attract(); drawMenu(); }
 
 // ---------------------------------------------------------------- online: everyone flies their own aircraft and decides what their own weapons hit
@@ -353,7 +357,7 @@ function events() {
     else if (e.type === 'flak') { if (d < 2500) audio.flak(); }
     else if (e.type === 'warn') hud.say('MISSILE LAUNCH', '#ff5a4a', 3);
     else if (e.type === 'gate') { audio.gate(e.last); gateMeshes[mission.gate - 1].visible = false; }
-    else if (e.type === 'objective') { hud.say('✓ ' + e.text, '#7dff9c', 5); audio.good(); if (lines.length) { lineT = 0; script(0, mission.objectives.findIndex(o => o.text === e.text)); } }
+    else if (e.type === 'objective') { hud.say('✓ ' + e.text, '#7dff9c', 5); audio.good(); const k = 'o' + mission.objectives.findIndex(o => o.text === e.text); for (const l of lines) if (l[0] === k) l[0] = 0; }
     else if (e.type === 'kill' && mode === 'fly') { const v = e.victim, who = e.by ? (e.by.player ? 'You' : e.by.name) : null;
       if (v.player) { hud.say(e.by ? `Shot down by ${e.by.name}` : `You crashed${v.crashWhy ? ': ' + v.crashWhy : ''}`, '#ff5a4a', 6); if (net) { deaths++; net.send({ t: 'dead', by: e.by?.netId || null, how: e.how }); } }
       else if (v.remote) { /* the other player announces their own end */ }
@@ -371,7 +375,7 @@ function sync(alpha, dt) {
   for (const r of gateMeshes) r.material.opacity = 0.65 + 0.3 * Math.sin(clock * 4);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 31, NEWS = ['The story is acted: every line at home, on the walk-round and in the opening is spoken again by new voices, with feeling', 'New faces: skin, hair, eyes and hands are rebuilt, and what people feel shows in their faces, also when they only listen', 'After Rook goes down you cannot close your hand on the throttle: a new part of the story, and a rival who has to change her mind', 'Wing Commander Hale walks you round your first aircraft in uniform, points at what he means and looks you in the eye', 'Voices sound from the room they are in, and mouths follow the words'];
+const RELEASE = 31, NEWS = ['The story is acted: every line at home, on the walk-round and in the opening is spoken again by new voices, with feeling', 'New faces: skin, hair, eyes and hands are rebuilt, and what people feel shows in their faces, also when they only listen', 'After Rook goes down you cannot close your hand on the throttle: a new part of the story, and a rival who has to change her mind', 'Wing Commander Hale walks you round your first aircraft in uniform, points at what he means and looks you in the eye', 'Your squadron talks to you all the way through each chapter, and the last words are said before the results', 'Piano and cello under the scenes at home and the opening'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -509,7 +513,7 @@ function prefs(page, sub, redraw, flying) {
     chips('Pushing up', () => save.invert, v => { save.invert = v; }, [[false, 'Nose up'], [true, 'Nose down, like a real stick']]);
   } else if (sub === 'sound') {
     stepper('Volume', () => save.volume, v => { save.volume = v; }, 0, 12); chips('Sound', () => !!save.mute, v => { save.mute = v; }, [[false, 'On'], [true, 'Muted']]);
-    chips('Voices', () => save.voice || 'all', v => { save.voice = v; }, [['all', 'Everyone'], ['radio', 'Radio only'], ['off', 'Subtitles only']]);
+    chips('Voices', () => save.voice === 'off' ? 'off' : 'all', v => { save.voice = v; }, [['all', 'Spoken'], ['off', 'Subtitles only']]);
     note('Radio calls are recorded. The instructor and the opening are read by your browser\'s own voice, so they sound different from one computer to the next: pick Radio only to leave them out.');
     press(group('Check'), 'Play a test sound', () => { audio.wake(); audio.launch(); setTimeout(() => audio.say('Splash one!'), 900); });
     note('Sound comes out of whatever your device is using. For Bluetooth headphones or a speaker, connect them in the device\'s own Bluetooth settings and the game follows. <b>M</b> mutes at any time.');
@@ -702,8 +706,8 @@ function advance(dt) {
   const running = (mode === 'fly' && !paused && !cine) || mode === 'menu' || mode === 'result';
   if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else updateMission(mission, STEP); } acc -= STEP; } }
   if (net && mode === 'fly') netStep(dt);
-  if (mode === 'fly' && lines.length && !paused && !cine) script(dt, -1);
-  if (mode === 'fly' && mission.status !== 'running') finish();
+  if (mode === 'fly' && lines.length && !paused && !cine) script(dt);
+  if (mode === 'fly' && mission.status !== 'running' && !(mission.status === 'won' && mission.def.story && player.alive && (capT > 0.5 || lines.some(l => l[0] <= mission.time)))) finish();   // a chapter lets the last words be said
   if ((slowmo > 0) !== bars) document.body.classList.toggle('bars', bars = slowmo > 0);   // the kill camera plays between black bars
   if (mode === 'menu' && duel) { if (!duelEnd && (!duel.alive || !player.alive || duel.pos.distanceTo(player.pos) > 9000)) duelEnd = clock + 5; if (duelEnd && clock > duelEnd) attract(); }   // one of them is down, or they have lost each other: start the duel again
   pressed.clear(); if (mode !== 'fly' || paused) tapped.clear();
