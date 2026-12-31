@@ -59,7 +59,7 @@ export function screens() {
     fire(ac) { const on = ac.alive && ac.hp < ac.spec.hp * 0.3; x.fillStyle = on ? '#ff3a24' : '#260a07'; x.fillRect(0, 0, W, H); text('ENG', W / 2, 20, 24, on ? '#fff' : '#7a3329', 'center'); text('FIRE', W / 2, 46, 24, on ? '#fff' : '#7a3329', 'center'); },
     gear(ac) { x.fillStyle = ac.gear > 0.99 ? '#3dff6e' : ac.gear > 0.01 ? '#ff4a30' : '#0b1a10'; x.fillRect(0, 0, W, H); } };
   const draw = (n, ac) => { start(n); DRAW[n](ac); };
-  return { mat, draw(ac, light) { const n = TURN[turn++ % TURN.length]; if (turn === 1) for (const k in DRAW) draw(k, ac); else if (n === 'lamps') for (const k of ['warn', 'fire', 'gear', 'keys']) draw(k, ac); else draw(n, ac); mat.emissiveIntensity = 0.07 + 0.62 * light; },
+  return { mat, draw(ac, light) { const n = TURN[turn++ % TURN.length]; if (turn === 1) for (const k in DRAW) draw(k, ac); else if (n === 'lamps') for (const k of ['warn', 'fire', 'gear', 'keys']) draw(k, ac); else draw(n, ac); mat.emissiveIntensity = 0.1 + 0.9 * light; },
     before(renderer) { const gl = renderer.getContext(), to = renderer.properties.get(all).__webglTexture; if (!to || !fresh.size) return;   // three.js's own copyTextureToTexture asks the chip for its settings first, and the answer holds the frame up for 5 ms
       renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, to); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       for (const n of fresh) gl.texSubImage2D(gl.TEXTURE_2D, 0, LIVE[n][0], LIVE[n][1], gl.RGBA, gl.UNSIGNED_BYTE, cv[n].c.canvas); fresh.clear(); } };
