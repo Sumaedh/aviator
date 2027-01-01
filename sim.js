@@ -123,7 +123,7 @@ export const stopped = (ac, i) => ac.engines[i] >= ac.spec.hp * 0.16;
 export const SPECS = {
   peregrine: design(JET_LIGHT), condor: design(JET_HEAVY), swift: design(PROP_LIGHT), marlin: design(PROP_HEAVY),
   jetBomber: design(enlarge(JET_HEAVY, 1.9, { name: 'B-90 Albatross', role: 'Bomber', S: 165, empty: 40000, fuelMax: 20000, payload: 6000, tAb: 500e3, noAb: true, gMax: 3, aLimit: 0.3, pMax: 0.8, tauRoll: 0.5, wn: 2, radius: 17, hp: 260, ...ALBATROSS,
-    gun: { rate: 14, reach: 650, speed: 850, dmg: 2.2, ammo: 9999, spread: 0.02, ports: [] }, flares: 20 })),
+    gun: { rate: 14, reach: 650, speed: 850, dmg: 1.4, ammo: 9999, spread: 0.02, ports: [] }, flares: 20 })),
   propBomber: design(enlarge(PROP_HEAVY, 2.1, { name: 'B-74 Pelican', role: 'Bomber', S: 125, empty: 15000, fuelMax: 4000, payload: 3000, power: 5200e3, gMax: 3, aLimit: 0.2, pMax: 0.6, tauRoll: 0.6, wn: 1.8, radius: 13, hp: 210, ...PELICAN,
     gun: { rate: 12, reach: 500, speed: 760, dmg: 0.9, ammo: 9999, spread: 0.022, ports: [] } }))
 };
@@ -205,7 +205,7 @@ export class Aircraft {
   }
 
   engine(dt, V) {
-    const s = this.spec, dmg = (this.hp < s.hp * 0.3 ? 0.6 : this.hp < s.hp * 0.6 ? 0.85 : 1) * (1 - 0.2 * this.rime), dry = this.realistic && this.fuel <= 0, want = dry ? 0 : clamp(this.input.throttle, 0, 1);
+    const s = this.spec, dmg = (this.hp < s.hp * 0.3 ? 0.6 : this.hp < s.hp * 0.6 ? 0.85 : 1) * (1 - 0.2 * this.rime), dry = this.realistic && this.fuel <= 0, want = dry || this.idle ? 0 : clamp(this.input.throttle, 0, 1);
     if (s.power) { // piston engine and constant-speed propeller
       this.thr += clamp(want - this.thr, -dt * 1.3, dt * 1.3); this.ab = 0;
       const P = dry ? 1 : s.power * (0.05 + 0.95 * this.thr) * Math.min(1, A.rho / s.rhoCrit) * dmg;                                      // supercharged: full power up to the critical altitude, thinning above it
@@ -386,11 +386,11 @@ const FLY = { bank: 2.6, roll: 2.0, path: 1.1, share: 0.75, lead: 1.6 };
 export function flyBank(ac, sx, climb, dt = 1 / 60, out = ac.input) {
   const s = ac.spec; upB.set(0, 1, 0).applyQuaternion(qi.copy(ac.quat).invert());                         // which way is up, in body axes: x toward the right wing, y through the canopy
   atmosphere(ac.pos.y, A); const V = Math.max(ac.vel.length(), 30), gpr = Math.max(0.5 * A.rho * V * V * s.S * s.claTot * machLift(ac.mach, s.jet) / (ac.mass * G), 0.01);
-  const nAv = (ac.ias / s.vStall) ** 2, nT = clamp(FLY.share * nAv, 1, s.gMax * 0.72), bank = Math.atan2(-upB.x, upB.y), ahead = bank - ac.omega.z * (s.tauRoll * FLY.lead + 0.08), cb = Math.cos(clamp(ahead, -1.45, 1.45)) * (Math.abs(bank) > 1.571 ? -1 : 1);   // ahead: the bank it will have once the roll in hand has stopped. The roll is steered and the pull is sized to that, so neither arrives late   // nAv: the g the wing can make at this speed. nT: the g of a full-deflection turn
+  const nAv = (ac.ias / s.vStall) ** 2, nT = clamp(FLY.share * nAv, 1, s.gMax * 0.9), bank = Math.atan2(-upB.x, upB.y), ahead = bank - ac.omega.z * (s.tauRoll * FLY.lead + 0.08), cb = Math.cos(clamp(ahead, -1.45, 1.45)) * (Math.abs(bank) > 1.571 ? -1 : 1);   // ahead: the bank it will have once the roll in hand has stopped. The roll is steered and the pull is sized to that, so neither arrives late   // nAv: the g the wing can make at this speed. nT: the g of a full-deflection turn
   const gam = Math.asin(clamp(ac.vel.y / V, -1, 1)), err = climb - gam, over = Math.abs(sx) > 0.2 ? Math.sign(sx) * clamp(-err * 1.2, -0.25, 0.6) : 0;   // over: in a turn the path is brought down by banking past the level-turn angle, and up by banking less, as a pilot would
   const cap = Math.min(1, FLY.roll / s.pMax); out.roll = clamp(FLY.bank * (clamp(sx, -1, 1) * Math.min(Math.acos(1 / nT), 1.4) + over - ahead) / s.pMax, -cap, cap);
   ac.flyI = clamp((ac.flyI || 0) + (Math.abs(err) < 0.06 ? err * 4 * dt : 0), -0.2, 0.2);   // flyI: the small standing error (flaps, stores, trim) is taken out slowly
-  const n = cb > 0.17 ? clamp((Math.cos(gam) + clamp(V * FLY.path * err / G, -0.85, nT - 1)) / cb + ac.flyI, Math.max(0.15, Math.abs(sx) * 0.6 * nT * (1 - cb)), Math.max(1, Math.min(s.gMax, 0.92 * nAv))) : Math.abs(sx) > 0.2 ? 0.6 * nT * Math.abs(sx) : cb > 0 ? nT : 0.3;   // never pushed to negative g to come down, and a turn asked for is still a turn while the path is brought down. Past 80 degrees of bank no pull holds the height: roll back first
+  const n = cb > 0.17 ? clamp((Math.cos(gam) + clamp(V * FLY.path * err / G, -0.85, nT - 1)) / cb + ac.flyI, Math.max(0.15, Math.abs(sx) * 0.6 * nT * (1 - cb)), Math.max(1, Math.min(s.gMax, 0.92 * nAv))) : Math.abs(sx) > 0.2 ? nT * Math.abs(sx) : cb > 0 ? nT : 0.3;   // never pushed to negative g to come down, and a turn asked for is still a turn while the path is brought down. Past 80 degrees of bank no pull holds the height: roll back first. The whole pull is used there too: a fast aircraft's full turn sits right at 80 degrees, and with 60% of it a jet on keys took twice as long to come round as the one it chased
   const hold = s.aZero + upB.y / gpr, aim = s.aZero + n / gpr;
   ac.aimA = aim; ac.aimT = 2; out.pitch = clamp((aim - hold) * gpr / s.gMax, -1, 1); out.yaw = 0;       // pitch: for the stick in the cockpit, what a hand would be doing
 }

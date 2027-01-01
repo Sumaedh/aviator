@@ -38,19 +38,19 @@ const school = [
     setup(m) { m.course([[0, -7500, 260], [3800, -10500, 420], [0, -13500, 600]]); drones(m, 1); m.then('takeoff', 'Take off').then('gates', 'Fly through the gates').then('destroyAir', 'Shoot down the target bomber', 'drone').then('land', 'Land at home base', 'home'); } }
 ];
 const dogfight = [
-  { id: 'a1', title: 'Bounce', time: 'day', start: 'air', at: PLACES.peak, par: [100, 65], brief: 'One enemy fighter, flown by a beginner. Get behind him and finish it.',
+  { id: 'a1', title: 'Bounce', time: 'day', start: 'air', at: PLACES.peak, par: [65, 40], brief: 'One enemy fighter, flown by a beginner. Get behind him and finish it.',
     setup(m) { foes(m, [['light', 'rookie']]); m.then('destroyAir', 'Shoot him down', 'foe'); } },
-  { id: 'a2', title: 'Duel', time: 'golden', start: 'air', at: PLACES.west, par: [130, 80], brief: 'One enemy fighter, one of you. He is a veteran and he has seen you.',
+  { id: 'a2', title: 'Duel', time: 'golden', start: 'air', at: PLACES.west, par: [55, 35], brief: 'One enemy fighter, one of you. He is a veteran and he has seen you.',
     setup(m) { foes(m, [['light', 'veteran']]); m.then('destroyAir', 'Win the dogfight', 'foe'); } },
-  { id: 'a3', title: 'Two Bandits', time: 'day', start: 'air', at: PLACES.fjord, par: [190, 125], brief: 'Two of them, and they work as a pair. Never chase one in a straight line while the other is behind you.',
+  { id: 'a3', title: 'Two Bandits', time: 'day', start: 'air', at: PLACES.fjord, par: [75, 45], brief: 'Two of them, and they work as a pair. Never chase one in a straight line while the other is behind you.',
     setup(m) { foes(m, [['light', 'rookie'], ['light', 'veteran']]); m.then('destroyAir', 'Shoot down both', 'foe'); } },
-  { id: 'a4', title: 'Guns Only', time: 'dusk', start: 'air', at: PLACES.home, par: [170, 110], brief: 'No missiles, no rockets. One heavy fighter, your cannon, and whoever turns better.',
+  { id: 'a4', title: 'Guns Only', time: 'dusk', start: 'air', at: PLACES.home, par: [125, 50], pk: 1.2, brief: 'No missiles, no rockets. One heavy fighter, your cannon, and whoever turns better.',
     setup(m) { m.gunsOnly(); foes(m, [['heavy', 'veteran']]); m.then('destroyAir', 'Shoot him down with guns', 'foe'); } },
-  { id: 'a5', title: 'Wing Pair', time: 'day', weather: 'rain', start: 'air', at: PLACES.ship, par: [230, 160], brief: 'Three bandits against you and your wingman. Call the fight and keep each other clear.',
+  { id: 'a5', title: 'Wing Pair', time: 'day', weather: 'rain', start: 'air', at: PLACES.ship, par: [145, 90], pk: 1.3, brief: 'Three bandits against you and your wingman. Call the fight and keep each other clear.',
     setup(m) { foes(m, [['light', 'veteran'], ['heavy', 'veteran'], ['light', 'rookie']]); m.wingmen(1); m.then('destroyAir', 'Clear the sky', 'foe'); } },
-  { id: 'a6', title: 'Furball', time: 'day', start: 'air', par: [320, 220], brief: 'Six of theirs, six of ours, one piece of sky. Keep your speed up and check your tail.',
+  { id: 'a6', title: 'Furball', time: 'day', start: 'air', par: [170, 115], brief: 'Six of theirs, six of ours, one piece of sky. Keep your speed up and check your tail.',
     setup(m) { foes(m, [['light', 'ace'], ['heavy', 'ace'], ['light', 'veteran'], ['heavy', 'veteran'], ['light', 'rookie'], ['heavy', 'rookie']]); m.wingmen(5); m.then('destroyAir', 'Clear the sky', 'foe'); } },
-  { id: 'a7', title: 'The Ace', time: 'dusk', start: 'air', par: [280, 190], brief: 'Their best pilot is up at dusk with two wingmen. You have one. He does not make mistakes, so do not wait for one.',
+  { id: 'a7', title: 'The Ace', time: 'dusk', start: 'air', par: [130, 80], pk: 1.25, brief: 'Their best pilot is up at dusk with two wingmen. You have one. He does not make mistakes, so do not wait for one.',
     setup(m) { foes(m, [['light', 'ace'], ['heavy', 'veteran'], ['heavy', 'veteran']]); m.wingmen(1); m.then('destroyAir', 'Shoot down the ace and his wingmen', 'foe'); } }
 ];
 const strike = [
@@ -77,19 +77,19 @@ const strike = [
       m.wingmen(3); m.then('destroyGround', 'Destroy the radar, both hangars and the warship', 'target'); } }
 ];
 const intercept = [
-  { id: 'i1', title: 'Scramble', time: 'day', start: 'runway', par: [260, 200], brief: 'Two bombers are inbound and you are still on the runway. Get up, get north, and stop them before they reach the field.',
+  { id: 'i1', title: 'Scramble', time: 'day', start: 'runway', par: [175, 145], brief: 'Two bombers are inbound and you are still on the runway. Get up, get north, and stop them before they reach the field.',
     setup(m) { raid(m, 2, -47000, HOME); m.then('destroyAir', 'Shoot down both bombers', 'raid'); guard(m, 'The bombers reached the base'); } },
-  { id: 'i2', title: 'Escorted Raid', time: 'dusk', start: 'air', par: [280, 205], brief: 'Four bombers with escorts are inbound to our airfield. If one of them gets through, the base is gone. You have two wingmen.',
+  { id: 'i2', title: 'Escorted Raid', time: 'dusk', start: 'air', par: [200, 135], pk: 1.25, brief: 'Four bombers with escorts are inbound to our airfield. If one of them gets through, the base is gone. You have two wingmen.',
     setup(m) { raid(m, 4, -41000, HOME); escorts(m, ['veteran', 'rookie'], -40000); m.wingmen(2); m.then('destroyAir', 'Shoot down all four bombers', 'raid'); guard(m, 'The bombers reached the base'); } },
-  { id: 'i3', title: 'Fleet Defence', time: 'golden', start: 'carrier', par: [290, 215], brief: 'Three bombers are running in on the carrier and you are sitting on its catapult. Launch and break them up before they get within range.',
+  { id: 'i3', title: 'Fleet Defence', time: 'golden', start: 'carrier', par: [160, 120], brief: 'Three bombers are running in on the carrier and you are sitting on its catapult. Launch and break them up before they get within range.',
     setup(m) { raid(m, 3, -50000, { x: C.x, z: C.z }); escorts(m, ['veteran'], -49000, C.x); m.then('destroyAir', 'Shoot down all three bombers', 'raid'); guard(m, 'The bombers reached the carrier'); } },
-  { id: 'i4', title: 'Low Raiders', time: 'day', weather: 'snow', start: 'air', par: [240, 170], brief: 'Four fighter-bombers are coming in on the deck, under the radar. They are fast and they will not turn to fight. Catch them.',
+  { id: 'i4', title: 'Low Raiders', time: 'day', weather: 'snow', start: 'air', par: [160, 130], brief: 'Four fighter-bombers are coming in on the deck, under the radar. They are fast and they will not turn to fight. Catch them.',
     setup(m) { raid(m, 4, -40000, HOME, 450, 'heavy'); m.then('destroyAir', 'Shoot down all four raiders', 'raid'); guard(m, 'The raiders reached the base'); } },
-  { id: 'i5', title: 'Storm Front', time: 'storm', start: 'air', par: [310, 225], brief: 'Three bombers are using the weather for cover, with two of their best flying escort. One wingman, bad light, rain on the canopy.',
+  { id: 'i5', title: 'Storm Front', time: 'storm', start: 'air', par: [205, 160], pk: 1.1, brief: 'Three bombers are using the weather for cover, with two of their best flying escort. One wingman, bad light, rain on the canopy.',
     setup(m) { raid(m, 3, -42000, HOME); escorts(m, ['ace', 'ace'], -41000); m.wingmen(1); m.then('destroyAir', 'Shoot down all three bombers', 'raid'); guard(m, 'The bombers reached the base'); } },
-  { id: 'i6', title: 'Two Waves', time: 'night', start: 'air', par: [340, 250], brief: 'Two bombers for the airfield and two for the carrier, at the same time. Send your wingmen one way and go the other.',
+  { id: 'i6', title: 'Two Waves', time: 'night', start: 'air', par: [185, 150], brief: 'Two bombers for the airfield and two for the carrier, at the same time. Send your wingmen one way and go the other.',
     setup(m) { raid(m, 2, -42000, HOME); raid(m, 2, -46000, { x: C.x, z: C.z }); escorts(m, ['veteran', 'veteran'], -43000, 3500); m.wingmen(2); m.then('destroyAir', 'Shoot down all four bombers', 'raid'); guard(m, 'The bombers got through'); } },
-  { id: 'i7', title: 'Last Stand', time: 'dusk', weather: 'snow', start: 'air', par: [440, 320], brief: 'Everything they have left: six bombers and four escorts, two of them aces. Three wingmen. Nothing gets past.',
+  { id: 'i7', title: 'Last Stand', time: 'dusk', weather: 'snow', start: 'air', par: [275, 210], pk: 1.35, brief: 'Everything they have left: six bombers and four escorts, two of them aces. Three wingmen. Nothing gets past.',
     setup(m) { raid(m, 6, -44000, HOME); escorts(m, ['ace', 'ace', 'veteran', 'veteran'], -43000); m.wingmen(3); m.then('destroyAir', 'Shoot down all six bombers', 'raid'); guard(m, 'The bombers reached the base'); } }
 ];
 const race = [
@@ -191,13 +191,13 @@ const left = (s, tag) => s.battle.aircraft.reduce((n, a) => n + (a.tag === tag &
 const LH = 'Lighthouse', V = { skill: 'veteran' }, any = names => names[Math.floor(Math.random() * names.length)];
 const NAMED = { a4: ['foe', 'Red Kite'], a7: ['foe', 'Magpie'], n10: ['foe', 'Magpie'], survival: ['w4'], duel: ['foe'] };   // a named pilot from the start: the first with that tag. No name: somebody else every time
 const TURNS = {
-  a2: { at: s => !left(s, 'foe'), wait: 6, says: [LH, 'There was a second one, sitting up in the sun. Coming down now.'], cast: [['light', { ace: 'Heron' }]], par: [80, 55],
+  a2: { at: s => !left(s, 'foe'), wait: 6, says: [LH, 'There was a second one, sitting up in the sun. Coming down now.'], cast: [['light', { ace: 'Heron' }]], par: [35, 25],
     go(m, [a]) { m.near(a, 7000, 0.5, 1500); m.then('destroyAir', 'Shoot down Heron', 'turn'); } },
-  a3: { at: s => !left(s, 'foe'), wait: 4, says: [LH, 'Pike is limping home with a fighter on his tail. He’s close to you. Go!'], cast: [['light', { friend: 'Pike' }], ['light', V]], par: [70, 50],
+  a3: { at: s => !left(s, 'foe'), wait: 4, says: [LH, 'Pike is limping home with a fighter on his tail. He’s close to you. Go!'], cast: [['light', { friend: 'Pike' }], ['light', V]], par: [30, 25],
     go(m, [pike, foe]) { m.near(pike, 5500, 0.4, 100, 1.3); m.behind(foe, pike, 1300); pike.hp *= 0.6; pike.spared = true; Object.assign(pike.ai, { mode: 'cruise', waypoint: { x: HOME.x, y: 1200, z: HOME.z } }); Object.assign(m.then('destroyAir', 'Get the fighter off Pike’s tail', 'turn'), { keep: pike, grace: 40 }); } },
-  a5: { at: s => left(s, 'foe') < 2, wait: 4, says: ['Resolute', 'Two more, right down in the weeds. That’s Petrel. Help is off the deck!'], cast: [['light', { ace: 'Petrel' }], ['heavy', V], ['light', { friend: 'Moose' }]], par: [90, 65],
+  a5: { at: s => left(s, 'foe') < 2, wait: 4, says: ['Resolute', 'Two more, right down in the weeds. That’s Petrel. Help is off the deck!'], cast: [['light', { ace: 'Petrel' }], ['heavy', V], ['light', { friend: 'Moose' }]], par: [55, 45],
     go(m, [a, b, w]) { m.near(a, 8500, 0.3, -9999); m.near(b, 8900, 0.36, -9999); m.near(w, 1500, 2.6, 300); m.then('destroyAir', 'Shoot down Petrel and his wingman', 'turn'); } },
-  a6: { at: s => left(s, 'foe') < 3, wait: 3, says: [LH, 'Two more, a long way out and already shooting. It’s Jackdaw!'], cast: [['light', { ace: 'Jackdaw' }], ['heavy', V]], par: [90, 65],
+  a6: { at: s => left(s, 'foe') < 3, wait: 3, says: [LH, 'Two more, a long way out and already shooting. It’s Jackdaw!'], cast: [['light', { ace: 'Jackdaw' }], ['heavy', V]], par: [45, 40],
     go(m, [a, b]) { m.near(a, 9500, 0.2, 600); m.near(b, 9800, 0.27, 500); m.then('destroyAir', 'Shoot down Jackdaw and his wingman', 'turn'); } },
   s2: { at: s => !left(s, 'strike'), wait: 4, says: [LH, 'They can see that smoke for miles. Two fighters coming for you. Get out of there!'], cast: [['light', V], ['light', V]], par: [75, 60],
     go(m, [a, b]) { m.near(a, 6500, 2.7, 900); m.near(b, 7000, 2.85, 900); m.then('leave', 'Get 15 km clear, or fight your way out', { x: 18300, z: -18470, far: 15000, tag: 'turn' }); } },
@@ -209,14 +209,14 @@ const TURNS = {
     go(m, [a]) { m.raider(a, E.x - 1500, E.z - 3500, { x: E.x - 40000, z: E.z - 12000 }, 1300); m.then('destroyAir', 'Stop the general’s aircraft', 'vip', true).lost = () => Math.hypot(a.pos.x - E.x, a.pos.z - E.z) > 34000; } },
   s7: { at: s => !left(s, 'target'), wait: 6, says: [LH, 'All of it’s burning. And you’ve made somebody very angry. Red Kite, coming straight at you!'], cast: [['heavy', { ace: 'Red Kite' }], ['light', V]], par: [110, 80],
     go(m, [a, b]) { m.near(a, 8000, 0, 300); m.near(b, 8600, 0.12, 500); m.then('destroyAir', 'Shoot down Red Kite and his wingman', 'turn'); } },
-  i1: { at: s => !left(s, 'raid'), wait: 5, says: [LH, 'Those two were bait! Three fast ones, right down on the water, heading for the field!'], cast: [['heavy', { tag: 'raid' }], ['heavy', { tag: 'raid' }], ['heavy', { tag: 'raid' }]], par: [120, 90],
+  i1: { at: s => !left(s, 'raid'), wait: 5, says: [LH, 'Those two were bait! Three fast ones, right down on the water, heading for the field!'], cast: [['heavy', { tag: 'raid' }], ['heavy', { tag: 'raid' }], ['heavy', { tag: 'raid' }]], par: [80, 70],
     go(m, list, s) { const p = s.player.pos, d = Math.max(s.era === 'jet' ? 39500 : 30000, Math.hypot(p.x - HOME.x, p.z - HOME.z) + 9000), a = Math.atan2(p.x - HOME.x, HOME.z - p.z) + 0.3; list.forEach((r, i) => m.raider(r, HOME.x + Math.sin(a) * (d + i * 500) + i * 350, HOME.z - Math.cos(a) * (d + i * 500), HOME, 260)); s.battle.aircraft.filter(w => w.team === 0 && w !== s.player).forEach((w, i) => w.ai.prey = list[2 - i]);   // your wingman takes the last of them
       m.then('destroyAir', 'Stop the three raiders', 'raid'); } },
-  i2: { at: s => left(s, 'raid') < 3, wait: 2, says: [LH, 'There’s one hiding underneath the bombers. It’s Petrel!'], cast: [['light', { ace: 'Petrel' }]], par: [60, 45],
+  i2: { at: s => left(s, 'raid') < 3, wait: 2, says: [LH, 'There’s one hiding underneath the bombers. It’s Petrel!'], cast: [['light', { ace: 'Petrel' }]], par: [40, 35],
     go(m, [a]) { m.near(a, 7000, 0.3, -9999); m.then('destroyAir', 'Shoot down Petrel', 'turn'); } },
-  i5: { at: s => left(s, 'raid') < 2, wait: 3, says: [LH, 'There’s somebody in that cloud who isn’t one of ours. Nightjar.'], cast: [['light', { ace: 'Nightjar' }]], par: [80, 60],
+  i5: { at: s => left(s, 'raid') < 2, wait: 3, says: [LH, 'There’s somebody in that cloud who isn’t one of ours. Nightjar.'], cast: [['light', { ace: 'Nightjar' }]], par: [55, 50],
     go(m, [a]) { m.near(a, 5000, 2.6, 700); m.then('destroyAir', 'Shoot down Nightjar', 'turn'); } },
-  i7: { at: s => left(s, 'raid') < 4, wait: 2, says: [LH, 'It’s Heron and the Magpie, both of them. But look behind you: every Kestrel we have is off the ground!'], cast: [['light', { ace: 'Magpie' }], ['light', { ace: 'Heron' }], ['light', { friend: 'Moose' }], ['heavy', { friend: 'Dutch' }]], par: [90, 65],
+  i7: { at: s => left(s, 'raid') < 4, wait: 2, says: [LH, 'It’s Heron and the Magpie, both of them. But look behind you: every Kestrel we have is off the ground!'], cast: [['light', { ace: 'Magpie' }], ['light', { ace: 'Heron' }], ['light', { friend: 'Moose' }], ['heavy', { friend: 'Dutch' }]], par: [55, 50],
     go(m, [a, b, c, d]) { m.near(a, 8500, 0.2, 400); m.near(b, 9000, -0.2, 1800); m.near(c, 1400, 2.8, 200); m.near(d, 1500, -2.8, 200); m.then('destroyAir', 'Shoot down Magpie and Heron', 'turn'); } },
   n9: { at: s => s.objectives[2].done || s.objectives[2].arg.leg > 1, wait: 0.2, says: ['Sabre to all', 'There’s one behind me. I can’t shake him. Somebody!'], cast: [['light', { friend: 'Sabre' }], ['light', V], ['heavy', V]],
     go(m, [sabre, foe, other], s) { const w = s.battle.aircraft[1]; w.ai.trail = null; m.near(sabre, 4300, 0.35, 250, 1.2); m.behind(foe, sabre, 650); m.near(other, 6500, -0.5, 700); sabre.spared = true; sabre.hp *= 0.7; if (s.player.spec.stores.aam) s.player.weapon = 'aam'; s.player.target = foe;
@@ -227,7 +227,7 @@ const TURNS = {
 
 // The better he is, the more he brings. With full racks and forty flares for everyone, missiles decided nothing for the player and everything against him.
 const arm = (ac, skill) => { const k = ac.spec.bomber ? 0 : { rookie: 1, veteran: 2 }[skill || 'veteran'] || 4; if (ac.stores.aam) ac.stores.aam = Math.min(ac.stores.aam, k); ac.flares = Math.min(ac.flares, 4 + k * 4); };
-const SOLO = ['instant', 'duel', 'survival', 'endless', 'arena'];   // the odds are the player's choice, or being alone is the point
+const SOLO = ['instant', 'duel', 'survival', 'endless', 'arena', 'a4'];   // the odds are the player's choice, or being alone is the point
 export function startMission(def, battle, playerKey, options = {}) {
   battle.reset();
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
@@ -242,7 +242,7 @@ export function startMission(def, battle, playerKey, options = {}) {
   const api = { era,
     enemy(kind, x, y, z, heading, o = {}) { if (at) { const r = x - HOME.x, f = HOME.z - 5000 - z; x = at[0] + r * Math.cos(turn) + f * Math.sin(turn); z = at[2] + r * Math.sin(turn) - f * Math.cos(turn); y = Math.max(y, terrainHeight(x, z) + 700); heading += turn; }
       const ac = battle.addAircraft(F[kind], 1, { skill: o.skill || 'veteran', mode: o.mode || 'fighter', name: o.tag === 'drone' ? 'Target' : kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = o.tag; ac.place(x, y, z, heading, SPECS[F[kind]].bomber ? F.speed * 0.8 : F.speed); ac.ai.patrol = { x, y, z };
-      if (ac.spec.bomber) ac.ai.pace = era === 'jet' ? 215 : 95;   // at full cruise they outran the fighters sent after them
+      if (ac.spec.bomber || o.mode === 'cruise') ac.ai.pace = era === 'jet' ? 215 : 95;   // at full cruise they outran the fighters sent after them
       arm(ac, o.skill); return ac; },
     wingmen(n) { wing = true; const up = start === 'runway' || start === 'carrier' ? 500 : 0;   // the leader is still on the ground: the wingman waits overhead
       for (let i = 1; i <= n; i++) { const ac = battle.addAircraft(i % 3 === 0 ? F.heavy : playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }); const side = i % 2 ? 1 : -1, row = Math.ceil(i / 2); const r = side * 40 * row, b = 50 * row + up * 3; ac.place(player.pos.x + r * Math.cos(turn) - b * Math.sin(turn), player.pos.y - 5 * row + up, player.pos.z + r * Math.sin(turn) + b * Math.cos(turn), turn, F.speed); ac.ai.leader = player; ac.ai.slot = i; } },
@@ -269,8 +269,19 @@ export function startMission(def, battle, playerKey, options = {}) {
   if (def.id === 'instant' && options.skill === 'ace') christen(battle.aircraft.find(a => a.team === 1), any(Object.keys(ACES)));
   const T = TURNS[def.id]; if (T) { s.api = api; s.turn = { ...T, t: T.wait, cast: T.cast.map(([kind, o]) => { const ac = battle.reserve(F[kind], o.friend ? 0 : 1, { skill: o.ace ? 'ace' : o.skill, name: o.friend || (SPECS[F[kind]].bomber ? 'Bomber' : 'Bandit') }); ac.tag = o.tag || (o.friend ? null : 'turn'); if (!o.friend) arm(ac, o.ace ? 'ace' : o.skill); if (o.ace) christen(ac, o.ace === true ? any(Object.keys(ACES)) : o.ace); return ac; }) }; }
   if (def.endless) s.run = new Run(s, { ...api, hold: (kind, o) => { const ac = kind === 'wing' ? battle.reserve(playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }) : battle.reserve(F[kind], 1, { name: kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = kind === 'wing' ? null : 'run'; return ac; } });
+  if (s.guns || def.guns) for (const ac of battle.aircraft) ac.stores.aam = 0;   // a duel with guns: nobody carries missiles
+  if (options.back) resume(s, options.back, F.speed);
   s.par = pars(def, era, s.gates); if (s.par && T?.par) s.par = s.par.map((t, i) => t + Math.round(T.par[i] * (era === 'jet' ? 1 : def.pk || 1.6)));
   return s;
+}
+
+// A level that has turned is not flown from the start again by whoever falls after that: who was where, what stood, what was done and when. `resume` puts a fresh level into that state, and the turn comes a second time.
+const snap = s => ({ time: s.time, kills: s.player.kills, groundKills: s.player.groundKills, current: s.current, done: s.objectives.map(o => o.done), ground: s.battle.ground.map(g => g.alive), air: s.battle.aircraft.map(a => a.alive && { x: a.pos.x, y: Math.max(a.pos.y, terrainHeight(a.pos.x, a.pos.z) + 400, 400), z: a.pos.z, h: a.heading, hp: a.hp }) });
+function resume(s, back, speed) {
+  const B = s.battle; s.time = back.time; s.current = back.current; s.objectives.forEach((o, i) => o.done = back.done[i]); B.ground.forEach((g, i) => { if (!back.ground[i]) { g.alive = false; g.hp = 0; } });
+  B.aircraft.forEach((a, i) => { const w = back.air[i]; if (!w) return Object.assign(a, { alive: false, crashed: 'gone', wreckDone: true }); a.place(w.x, w.y, w.z, w.h, a.spec.bomber ? speed * 0.8 : speed); if (a.team) a.hp = w.hp; });
+  Object.assign(s.player, { gearDown: false, gear: 0, cat: false, airTime: 9, agl: 400, kills: back.kills, groundKills: back.groundKills }); s.player.input.throttle = s.player.thr = 0.85;
+  Object.assign(s.turn, { on: true, t: 3 });
 }
 
 const CHECK = {
@@ -296,7 +307,7 @@ export function updateMission(s, dt) {
   if (o?.keep?.spared && (o.grace -= dt) < 0) o.keep.spared = false;   // shot about, but not shot down before there was time to help
   if (o && o.lost?.()) { o.missed = true; s.current++; s.battle.events.push({ type: 'missed', text: o.text }); }
   else if (o && CHECK[o.type](s, o)) { o.done = true; s.current++; s.battle.events.push({ type: 'objective', text: o.text, kind: o.type, saved: o.keep?.alive ? o.keep.name : null }); }
-  const T = s.turn; if (T && p.alive && (T.on ||= T.at(s)) && (T.t -= dt) <= 0) { s.turn = null; for (const ac of T.cast) s.battle.join(ac); T.go(s.api, T.cast, s); if (!p.realistic) { p.hp = Math.max(p.hp, p.spec.hp * 0.6); p.ammo = Math.max(p.ammo, p.spec.gun.ammo >> 1); if (p.spec.stores.aam && !s.guns) p.stores.aam = Math.max(p.stores.aam, 3); }   // nobody meets an ace with an empty gun and one wing
+  const T = s.turn; if (T && p.alive && (T.on ||= T.at(s)) && (T.t -= dt) <= 0) { s.turn = null; if (!s.def.from) s.back = snap(s); for (const ac of T.cast) s.battle.join(ac); T.go(s.api, T.cast, s); if (!p.realistic) { p.hp = Math.max(p.hp, p.spec.hp * 0.6); p.ammo = Math.max(p.ammo, p.spec.gun.ammo >> 1); if (p.spec.stores.aam && !s.guns) p.stores.aam = Math.max(p.stores.aam, 3); }   // nobody meets an ace with an empty gun and one wing
     s.battle.events.push({ type: 'turn', says: T.says, aces: T.cast.filter(a => a.ace) }); }   // the level changes
   const left = s.objectives.slice(s.current);
   if (!p.alive) { s.endTimer += dt; if (s.endTimer > 3.5) { s.status = left.every(x => x.optional) && s.objectives.length && p.crashed !== 'wall' ? 'won' : 'lost'; s.why = p.crashWhy ? 'You crashed: ' + p.crashWhy : 'You were shot down'; } return; }

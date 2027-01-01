@@ -65,7 +65,7 @@ export class Run {
     if (this.has('swarm')) many = Math.min(8, many + (n < 5 ? 1 : 3));
     for (let i = 0; i < many; i++) { const weak = this.has('swarm') ? n < 8 ? 'rookie' : 'veteran' : undefined, a = (i % 3 === 2 && add('heavy', weak)) || add('light', weak); if (!a) break;
       if (this.has('ambush')) { api.behind(a, p, (2600 + i * 450) * K); a.pos.x += (i % 2 ? 1 : -1) * 140 * i; } else api.near(a, far + (i % 2) * 700, bearing + (i - many / 2) * 0.09, this.has('low') ? 0 : (i % 3) * 220); }
-    if (this.has('guns')) { this.kept = p.stores.aam; for (const a of battle.aircraft) a.stores.aam = 0; }
+    if (this.has('guns')) { this.kept = p.stores.aam || (p.rearm > 0 ? 2 : 0); p.rearm = 0; for (const a of battle.aircraft) a.stores.aam = 0; }
     if (this.has('glass')) battle.harm = 2.5;
     if (this.has('storm')) { this.air = { ...battle.air }; Object.assign(battle.air, { x: 9, z: 4, gust: 1.5 }); }
     this.left = this.has('clock') ? Math.round((45 + foes.length * 25) / Math.sqrt(K)) : 0; this.high = this.since = 0; this.phase = 'fight'; this.label();
