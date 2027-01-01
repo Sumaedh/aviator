@@ -1,7 +1,7 @@
 // The picture's own sums. The far shadow map (shade.js): every place it should cover falls inside it, whichever way the sun stands, and it moves in whole points. The town's outline (terrain.js): lamps stand only where there is a street, lanes start at the town.
 import * as THREE from 'three';
 import { readFileSync, readdirSync } from 'fs';
-import { TOWN, HOME, LANES, built, lampAt, lane } from '../terrain.js'; import { STANDS, HANGARS, SHELTERS } from '../field.js'; import { BOXES, CELL, LAYERS, ACROSS, DOWN } from '../skylight.js';
+import { TOWN, HOME, LANES, built, lampAt, lane } from '../terrain.js'; import { STANDS, HANGARS, SHELTERS, hedges } from '../field.js'; import { BOXES, CELL, LAYERS, ACROSS, DOWN } from '../skylight.js';
 let bad = 0; const check = (ok, what) => { if (!ok) { bad++; console.log('BAD', what); } };
 const src = readFileSync(new URL('../shade.js', import.meta.url), 'utf8'), body = src.slice(src.indexOf('export function frame'), src.indexOf('export function createShade')).replace('export ', '');   // on its own: the rest of the file wants a browser
 const frame = new Function('THREE', 'REACH', 'AWAY', 'SIZE', body + 'return frame;')(THREE, 1024, 10000, 2048), eye = new THREE.OrthographicCamera(), v = new THREE.Vector3(), was = new THREE.Vector3();
@@ -33,4 +33,8 @@ for (const [set, n] of new Function(readFileSync(new URL('../pack.js', import.me
 { const f = readFileSync(new URL('../assets/skylight.webp', import.meta.url)), w = f.readUInt16LE(26) & 16383, h = f.readUInt16LE(28) & 16383; check(f.toString('latin1', 12, 16) === 'VP8 ' && w === 2 * ACROSS && h === DOWN * (LAYERS + 1), `skylight.webp is ${w} by ${h}`);
   const into = ([x, z, a, b], px, pz) => px > x + 6 && px < x + a * CELL - 6 && pz > z + 6 && pz < z + b * CELL - 6; for (let c = 0; c < TOWN.nx; c++) for (let r = 0; r < TOWN.nz; r++) if (built(c, r)) for (const e of [0, 1]) check(into(BOXES[0], TOWN.x + (c + e) * TOWN.px, TOWN.z + (r + e) * TOWN.pz), `town outside its box of skylight: block ${c}, ${r}`);
   for (const [x, z] of [...STANDS.map(z => [208, z]), ...HANGARS.map(z => [330, z]), ...SHELTERS.map(z => [250, z])]) check(into(BOXES[1], HOME.x + x, HOME.z + z), `airbase outside its box of skylight: ${x}, ${z}`); }
+// Farmland is written twice, for the graphics chip and for the hedge bushes: the same numbers in both, hedges all round the airfield and none on it.
+{ const src = readFileSync(new URL('../field.js', import.meta.url), 'utf8'), nums = t => [...new Set(t.match(/\d+(\.\d+)?/g).map(Number).filter(v => v > 2))].sort((a, b) => a - b).join(' '), row = s => src.slice(src.indexOf(s), src.indexOf('}', src.indexOf(s) + s.length));
+  for (const [glsl, js] of [['vec2 acre(', 'const acre ='], ['float lea(', 'const lea =']]) { const a = nums(row(glsl)).split(' '), b = nums(row(js)).split(' '); check(a.every(v => b.includes(v)), `${glsl}) is not ${js}: ${a} against ${b}`); }
+  let n = 0, on = 0; for (let i = -6; i < 10; i++) for (let j = -32; j < -8; j++) hedges(i * 160, j * 160, 160, 3.4, (x, z) => { n++; if (Math.abs(x - HOME.x) < 200 && Math.abs(z - HOME.z) < HOME.halfLen + 50) on++; }); console.log(n, 'places for hedge bushes round home'); check(n > 20000 && !on, `${n} hedge places, ${on} of them on the airfield`); }
 console.log(bad ? bad + ' bad' : 'all passed'); process.exit(bad ? 1 : 0);

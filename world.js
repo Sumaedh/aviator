@@ -74,7 +74,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
       ${FRAYED}
       ${ISLES_GLSL}
       ${SWARD_GLSL}
-      vec3 mown(vec3 land, vec3 photo, float moist) { return mix(sward(moist) * photo, land, clamp(uClimate.x + uClimate.y + uTropic + 0.45 * uClimate.z, 0.0, 0.9)); }   // kept grass: gardens, which are watered, and the airfield
+      vec3 mown(vec3 land, vec3 photo, float moist) { return mix(mix(sward(moist), vec3(0.2, 0.15, 0.05), 0.4 * uClimate.z) * photo, land, clamp(uClimate.x + uClimate.y + 0.5 * uTropic, 0.0, 0.9)); }   // kept grass: gardens, which are watered, and the airfield
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vWp.x - uHole.x) < uHole.z && abs(vWp.z - uHole.y) < uHole.z) discard;         // a finer grid draws this part
@@ -113,13 +113,14 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         if (h < 12.0 + 12.0 * uTropic) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
         vec3 col = mix(grass, forest, trees);
         // Farmland on the low, level ground: fields of pasture, stubble, plough and crop, with hedges between them.
-        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - open_) * smoothstep(900.0, 1000.0, distance(vWp.xz, vec2(${(HALX + 540).toFixed(1)}, ${(HALZ + 20).toFixed(1)})));   // none on Halcyon: a crest is level too, and a hedge ran along it
+        vec4 B = BASES[abs(vWp.x - BASES[0].x) + abs(vWp.z - BASES[0].y) < abs(vWp.x - BASES[1].x) + abs(vWp.z - BASES[1].y) ? 0 : 1]; vec2 q = vWp.xz - B.xy; float L = B.z;                                         // the nearer airfield
+        float hedge_ = 0.0, farm = (abs(q.x) > 645.0 || abs(q.y) > L + 160.0 ? 1.0 : smoothstep(0.0, 2.0, lea(q, L))) * (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - open_) * smoothstep(900.0, 1000.0, distance(vWp.xz, vec2(${(HALX + 540).toFixed(1)}, ${(HALZ + 20).toFixed(1)})));   // none on Halcyon: a crest is level too, and a hedge ran along it
         if (farm > 0.01) { vec2 fp = acre(vWp.xz, nBig, damp), fi = floor(fp), ff = fract(fp);
           float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0); vec3 crop_ = crop(fr);
           vec2 fm = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z), fdx = vec2(0.8 * dpx.x - 0.6 * dpx.z, 0.6 * dpx.x + 0.8 * dpx.z), fdy = vec2(0.8 * dpy.x - 0.6 * dpy.z, 0.6 * dpy.x + 0.8 * dpy.z);
           bool along = fr > 0.5; vec3 rowsT = textureGrad(uGround, vec3((along ? fm : fm.yx) / 90.0, 7.0), (along ? fdx : fdx.yx) / 90.0, (along ? fdy : fdy.yx) / 90.0).rgb * 4.0;     // crop rows, lying along each field
-          crop_ *= (fr < 0.3 ? rowsT * mix(vec3(1.0), turf, kC) : fr < 0.55 || fr >= 0.75 ? turf : vec3(dot(rowsT, vec3(0.333))) * mix(vec3(1.0), turf, kC)) * (0.9 + 0.2 * nFine);                              // crop, stubble or pasture, and bare furrows
-          col = mix(col, mix(vec3(0.028, 0.055, 0.024) * mix(vec3(1.0), turf * 1.6, kC), crop_, smoothstep(2.0, 4.5, edge - (nFine - 0.5) * 5.0)), farm); }
+          hedge_ = 1.0 - smoothstep(2.0, 4.5, edge - (nFine - 0.5) * 5.0); crop_ *= (fr < 0.3 ? rowsT * mix(vec3(1.0), turf, kC) : fr < 0.55 || fr >= 0.75 ? turf : vec3(dot(rowsT, vec3(0.333))) * mix(vec3(1.0), turf, kC)) * (0.9 + 0.2 * nFine);                              // crop, stubble or pasture, and bare furrows
+          col = mix(col, mix(vec3(0.028, 0.055, 0.024) * mix(vec3(1.0), turf * 1.6, kC), crop_, 1.0 - hedge_), farm); hedge_ *= farm; }
         if (bluff > 0.01 && h < 18.0) sand = mix(sand, rock * textureGrad(uGround, vec3(vWp.xz / 37.0, 2.0), dpx.xz / 37.0, dpy.xz / 37.0).rgb * 4.0, bluff);
         col = mix(sand, col, smoothstep(1.5, 8.0 + 9.0 * uTropic, h + nFine * 3.0));
         float cliff = smoothstep(0.2 + 0.2 * uTropic, 0.38 + 0.24 * uTropic, slope + (nMid - 0.5) * 0.14 + 0.2 * (1.0 + uTropic) * bluff * smoothstep(0.05, 0.14, slope));
@@ -130,7 +131,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           rock *= rt; }
         col = mix(col, rock, cliff);
         float snowLine = mix(1650.0 + nBig * 500.0, -260.0, uClimate.x) + (uClimate.y + uTropic) * 5000.0 - uClimate.w * 700.0 - uClimate.z * 250.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6 - 0.12 * uClimate.x, 0.36 - 0.1 * uClimate.x, slope + (nMid - 0.5) * 0.16 * uClimate.x) * (1.0 - 0.55 * trees * uClimate.x) * mix(1.0, smoothstep(1.0, 5.0, h), uClimate.x);   // winter: snow down to the shore, thinner under the trees
-        snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x);                                                              // winter: wind-blown ground shows through the thin places
+        snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x) * (1.0 - 0.75 * hedge_ * uClimate.x * smoothstep(200.0, 700.0, dCam));                                                              // winter: wind-blown ground shows through the thin places
         if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.88 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.4), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
         float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.35, 1.3, h + (nMid - 0.5) * 0.6);
@@ -138,7 +139,6 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           float lag = sNoise(vWp.xz * 0.013), up = 0.1 + 0.34 * (0.5 + 0.5 * sin(6.2832 * (uTime * 0.085 + lag * 0.47))) * (1.0 - snow), lace = 0.6 * sNoise(vWp.xz * 1.3) + 0.4 * sNoise(vWp.xz * 4.1);
           if (h < up) col = mix(col * 0.85, vec3(0.8), smoothstep(0.62, 0.36, lace + 2.6 * (up - h)) * (1.0 - smoothstep(300.0, 900.0, dCam)) * (1.0 - bluff)); }
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
-        vec4 B = BASES[abs(vWp.x - BASES[0].x) + abs(vWp.z - BASES[0].y) < abs(vWp.x - BASES[1].x) + abs(vWp.z - BASES[1].y) ? 0 : 1]; vec2 q = vWp.xz - B.xy; float L = B.z;                                         // the nearer airfield
         bool land_ = h > 2.5 && tq.x > -640.0 && tq.x < 1000.0 && tq.y > -420.0 && tq.y < 1840.0; vec3 st = land_ ? streets(tq) : vec3(99.0, 99.0, 0.0); vec2 ln = land_ ? lane(tq) : vec2(h > 1.5 ? onIsle.x : 1e3, 0.0);
         bool town = st.z > 0.5 || min(st.x, st.y) < 6.6, strip = abs(q.x) < 30.0 && abs(q.y) < L, field = !strip && q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0;
         float px = 1.0, ay = abs(q.y); vec3 plan = vec3(0.0); vec2 gs = st.xy; vec3 photo = vec3(1.0); bool way = ln.x < 4.2, garden = !town && !field && ln.x < 48.0;   // way: the road from town to the gate, and the lanes; garden: the plots of the cottages along them
@@ -178,7 +178,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           } else if (field) { trees = 0.0;
             float rim = lea(q, L), e_ = max(px, 0.4), dry = moist + 0.03 - 0.25 * (1.0 - smoothstep(30.0, 44.0 + 30.0 * nMid, abs(q.x))) * smoothstep(0.3, 0.6, nMid + 0.3 * (nFine - 0.5));   // blown dry and driven on beside the runway
             vec3 lot = mown(col, photo, dry) * (1.0 - 0.3 * kC) * (0.84 + 0.32 * nMid) * (1.0 + 0.05 * sin(q.x * 0.35) * (1.0 - smoothstep(1.0, 6.0, px)));   // mown in strips
-            col = mix(mix(lot, vec3(0.17, 0.155, 0.125) * photo * (0.8 + 0.4 * nFine), smoothstep(-8.0 - e_, -8.0, rim) * (1.0 - smoothstep(-4.0, -4.0 + e_, rim)) * step(q.x, 30.0) * 0.8), mix(col, vec3(0.028, 0.05, 0.022) * mix(vec3(1.0), photo * 1.6, kC), (1.0 - smoothstep(3.0, 4.5, rim - (nFine - 0.5) * 3.0)) * (1.0 - max(uClimate.x, uClimate.y))), smoothstep(-0.5 * e_, 0.5 * e_, rim));   // the track all round, a hedge, and what the farmers have beyond it
+            col = mix(mix(lot, mix(vec3(0.17, 0.155, 0.125), vec3(0.32, 0.25, 0.16), uClimate.y) * photo * (0.8 + 0.4 * nFine), smoothstep(-8.0 - e_, -8.0, rim) * (1.0 - smoothstep(-4.0, -4.0 + e_, rim)) * step(q.x, 30.0) * 0.8), mix(col, vec3(0.028, 0.05, 0.022) * mix(vec3(1.0), photo * 1.6, kC), (1.0 - smoothstep(3.0, 4.5, rim - (nFine - 0.5) * 3.0)) * (1.0 - max(max(uClimate.x, uClimate.y), uTropic))), smoothstep(-0.5 * e_, 0.5 * e_, rim));   // the track all round, a hedge, and what the farmers have beyond it
             float edge = clamp(px * 0.6, 0.1, 0.5), ragged = (nFine - 0.5) * 0.35, con = smoothstep(0.5 - edge, 0.5 + edge, plan.r + ragged), tar = smoothstep(0.5 - edge, 0.5 + edge, plan.g + ragged);
             col *= 1.0 - 0.3 * smoothstep(0.02, 0.4, plan.r + plan.g);                                                                    // the verge is worn
             if (con > 0.0) {                                                                                                                 // concrete, slab by slab: each batch dried its own shade, a few have been laid again
