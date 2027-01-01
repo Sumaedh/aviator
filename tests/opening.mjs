@@ -40,7 +40,7 @@ try {
     await p.waitForTimeout(1000); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 110), L = lines(seen); check('without the file all five lines are said over the duel', L.length === 5 && seen.at(-2).bars && !seen.at(-1).on, L.map(s => s.w.toFixed(1)).join(' '));
   }); }
   if (!part || part === '3') { film = 'half'; await visit(null, async p => {
-    await p.waitForTimeout(1000); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 130), L = lines(seen), stop = seen.findLast(s => s.t >= 0); check('a film that stops gives way to the duel, and no line is lost or said twice', L.length === 5 && stop.t > 5 && stop.t < 40 && !seen.at(-1).on, `stopped at ${stop.t.toFixed(1)}, lines at ${L.map(s => s.w.toFixed(1)).join(' ')}`);
+    await p.waitForTimeout(1000); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 130), L = lines(seen), stop = seen.findLast(s => s.t >= 0); check('a film that stops gives way to the duel, and no line is lost or said twice', L.map(s => s.said).join(' ') === [...CUES.filter(c => c[0] < stop.t).map(c => c[2]), ...INTRO.map(l => l[1]).filter(l => CUES.find(c => l.startsWith(c[2]))[0] > stop.t)].join(' ') && stop.t > 5 && stop.t < 40 && !seen.at(-1).on, `stopped at ${stop.t.toFixed(1)}, lines at ${L.map(s => s.w.toFixed(1)).join(' ')}`);
   }); }
 } finally { await b.close(); srv.close(); }
 console.log(bad.length ? bad.length + ' failed' : 'all passed'); process.exit(bad.length ? 1 : 0);
