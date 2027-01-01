@@ -2,7 +2,7 @@
 // while the shutter is open, so standing still it falls and at speed it comes at you. The lamps are points that never get smaller than a pixel or two, as far lights do.
 import * as THREE from 'three';
 import { AIR, AIR_GLSL } from './gfx.js';
-import { late } from './post.js';
+import { late, VEIL } from './post.js';
 import { HOME, ENEMY_BASE, CARRIER, edge, TOWN, LAMP, lampAt, terrainHeight } from './terrain.js';
 import { LIGHTS, TOPS } from './bridge.js';
 import { POSTS, ARM } from './isles.js';
@@ -47,11 +47,12 @@ export function createWeather(scene) {
   const fixed = S.length / 2; for (let i = 0; i < NAV; i++) { lamp(0, -900, 0, 1, 0.05, 0.03, 0.26); lamp(0, -900, 0, 0.05, 1, 0.3, 0.26); lamp(0, -900, 0, 1, 1, 1, 0.45, 1.6 + i * 0.07); }
   const sea = S.length / 2; for (let i = 0; i < SEA; i++) lamp(0, -900, 0, 0, 0, 0);   // what boats and buoys carry; who they are is only known once the models have come
   const lg = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array(P), 3); pos.setUsage(THREE.DynamicDrawUsage); lg.setAttribute('position', pos); lg.setAttribute('aCol', new THREE.Float32BufferAttribute(C, 3)); lg.setAttribute('aLamp', new THREE.Float32BufferAttribute(S, 2));
-  const lamps = new THREE.Points(lg, new THREE.ShaderMaterial({ uniforms: { ...AIR, uPx: px }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,   // adds light, leaves the picture's alpha to the sky (see post.js)
+  const lamps = new THREE.Points(lg, new THREE.ShaderMaterial({ uniforms: { ...AIR, uPx: px, ...VEIL }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,   // adds light, leaves the picture's alpha to the sky (see post.js)
     vertexShader: `attribute vec3 aCol; attribute vec2 aLamp; uniform float uPx, uTime, uHazeK, uLamps; varying vec3 vC;
       void main() { vec4 mv = viewMatrix * vec4(position, 1.0); float d = max(-mv.z, 1.0), s = aLamp.x * 2.6 / (d * uPx), on = aLamp.y > 0.0 ? smoothstep(0.75, 0.8, fract(uTime * aLamp.y * 0.7)) * smoothstep(1.0, 0.9, fract(uTime * aLamp.y * 0.7)) : 1.0;
         gl_PointSize = clamp(s, 3.0, 120.0); vC = aCol * on * uLamps * exp(-uHazeK * d * 1.6) * mix(1.0, 0.03, smoothstep(2500.0, 14000.0, d)) * min(1.0, 0.45 + s * 0.2); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `varying vec3 vC; void main() { vec2 p = gl_PointCoord * 2.0 - 1.0; float r = dot(p, p); if (r > 1.0) discard; float g = 1.0 - r; gl_FragColor = vec4(vC * (g * g * g * 0.5 + 3.5 * smoothstep(0.12, 0.0, r)), 0.0); }` }));
+    fragmentShader: `uniform sampler2D tPuff; uniform float uPuff; varying vec3 vC; void main() { vec2 p = gl_PointCoord * 2.0 - 1.0; float r = dot(p, p); if (r > 1.0) discard; float g = 1.0 - r; if (uPuff > 0.5) g *= 1.0 - texture2D(tPuff, gl_FragCoord.xy * 0.5 / vec2(textureSize(tPuff, 0))).a * smoothstep(250.0, 500.0, 1.0 / gl_FragCoord.w);   // shortcut: smoke counts as nearer than any lamp half a kilometre off; give it a distance of its own if that ever shows
+      gl_FragColor = vec4(vC * (g * g * g * 0.5 + 3.5 * smoothstep(0.12, 0.0, r) * g), 0.0); }` }));
   lamps.frustumCulled = false; lamps.renderOrder = 11; lamps.visible = false; scene.add(late(lamps));
   const v = new THREE.Vector3(); let known = null;
   return { fall, lamps,

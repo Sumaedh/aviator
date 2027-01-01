@@ -30,6 +30,8 @@ const blanket = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMa
       vec2 h = gl_FragCoord.xy * 0.5 - 0.5, f = fract(h); ivec2 b = ivec2(floor(h)); float z = far_(P), sum = 0.0; s = vec4(0.0);
       for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), q = clamp(b + o, ivec2(0), H - 1); float y = far_(q * 2), w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) / (0.02 + abs(z - y) / max(z, y)) + 1e-5; s += texelFetch(tPuff, q, 0) * w; sum += w; }
       gl_FragColor = s / sum; }` }));
+/** That smoke, for whatever shines far off and is drawn after it (lamps): uPuff is 1 while there is any. */
+export const VEIL = { tPuff: blanket.material.uniforms.tPuff, uPuff: { value: 0 } };
 MARKS.push(blanket.material); blanket.frustumCulled = false; blanket.renderOrder = 2.5; blanket.visible = false; blanket.layers.set(2);
 
 /** The clouds' block of noise (cloud.js) as a texture, blank until `made` keeps its promise: it takes a laptop two seconds, so another core does it. */
@@ -220,7 +222,7 @@ export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, le
       LATE.lDepth.value = world.depthTexture; LATE.lCloud.value = old[flip].texture; LATE.lDist.value = now.textures[1]; LATE.lD.value = D.uD.value; LATE.lNF.value.set(camera.near, camera.far, pit.on ? 1 : 0, 1);
       const mask = camera.layers.mask; renderer.autoClear = renderer.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = false;
       if (blanket.visible = PUFFS.some(o => o.visible)) { renderer.getClearColor(was); const a = renderer.getClearAlpha(); renderer.setClearColor(0, 0); camera.layers.set(3); renderer.setRenderTarget(puff); renderer.clear(); renderer.render(scene, camera); renderer.setClearColor(was, a); }
-      for (const m of MARKS) m.blendEquationAlpha = THREE.MaxEquation; camera.layers.set(2); renderer.setRenderTarget(lit); renderer.render(scene, camera); blanket.visible = false; for (const m of MARKS) m.blendEquationAlpha = null;
+      VEIL.uPuff.value = +blanket.visible; for (const m of MARKS) m.blendEquationAlpha = THREE.MaxEquation; camera.layers.set(2); renderer.setRenderTarget(lit); renderer.render(scene, camera); blanket.visible = false; VEIL.uPuff.value = 0; for (const m of MARKS) m.blendEquationAlpha = null;
       camera.layers.mask = mask; renderer.autoClear = renderer.shadowMap.autoUpdate = scene.matrixWorldAutoUpdate = true; LATE.lNF.value.w = 0;
       }
       only(null); if (inside) { room.scene.background = blind ? null : lit.texture; renderer.setRenderTarget(world); renderer.clear(); AIR.uStray.value = samples ? 1 : 2; lensU.uOwn.value = samples ? 0 : 1; renderer.render(room.scene, room.camera); AIR.uStray.value = 0; M.copy.uniforms.tDiffuse.value = world.texture; draw(M.copy, lit); lensU.uShutter.value = 0; for (const a of lensU.uMov.value) a.w = -1;
