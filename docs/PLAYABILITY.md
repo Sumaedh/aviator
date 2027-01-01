@@ -34,7 +34,7 @@ Written 2027-01-01 for the owner's "compare it to other flight games and then it
 | Without an end | score missions | a roguelike campaign mode | online | online | endless, a checkpoint every five waves | endless, ten kinds of wave, something to take after each |
 | Online | fights, missions together, computer pilots fill up | none | the whole game | servers never empty, things to capture | not said | fights for up to eight, computer pilots fill up to four |
 | Weapons and repairs in flight | fly over the return line, or land | no | in the air | in the air | land on the carrier | missiles and guns come back by themselves; no repairs |
-| After a mission | a replay, film or radar | no | no | no | landing grade | points, grade, medal; no replay |
+| After a mission | a replay, film or radar | no | no | no | landing grade | points, grade, medal; the flight drawn on the map |
 | To earn | dozens of aircraft and parts | aircraft | a very long tree | better aircraft within minutes | skills | paint; all four aircraft are open from the start |
 
 What is missing in Aviator, most felt first:
@@ -43,7 +43,7 @@ What is missing in Aviator, most felt first:
 2. An online room with nobody in it. Both browser rivals with many players fill theirs. Done in release 73.
 3. Coming home has no use. Land on the runway or the carrier and stop: armed and repaired. It gives the flying home, which this game does well, a reason in the middle of a fight. Done in release 73.
 4. The endless run always begins at the first wave, so a good player repeats ten easy minutes. Begin at the last fifth wave reached. Done in release 73.
-5. No replay. AC shows each flight afterwards as lines on a map: cheap, and it shows a player why he lost. Next.
+5. No replay. AC shows each flight afterwards as lines on a map: cheap, and it shows a player why he lost. Done in release 75.
 6. Friends can only fight each other. Together against computer pilots: what release 73 built carries most of it. After that.
 7. Fewer things to look at and to fly than any bought game: four aircraft, one map in six lands. Each new aircraft is a model, a cockpit and days of tuning. Not promised.
 8. Left out on purpose: a tree of aircraft to buy (everything here is open and free, and unlocking is what players of War Thunder complain about), fuel and refuelling in Assisted flying.

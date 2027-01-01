@@ -1,5 +1,5 @@
 // Hitting things in Assisted flying: node tests/shots.mjs. Everything here is what a person's hand leaves over and the game makes up for. Must print "all passed". (How often a made-up person hits: tests/player.mjs.)
-import './relief.mjs'; import { Vector3 } from 'three'; import { Battle } from '../battle.js'; import { aimAt } from '../sim.js'; import { terrainHeight } from '../terrain.js';
+import './relief.mjs'; import { Vector3 } from 'three'; import { Battle } from '../battle.js'; import { aimAt } from '../sim.js'; import { EVENTS, startMission } from '../missions.js'; import { terrainHeight } from '../terrain.js';
 let bad = 0; const check = (ok, what, detail = '') => { if (!ok) bad++; console.log((ok ? '  ok   ' : '  FAIL ') + what, detail); }, dt = 1 / 60, turn = x => Math.atan2(Math.sin(x), Math.cos(x));
 const dir = (y, p, o) => o.set(Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)), D = new Vector3(), E = new Vector3();
 // Behind an enemy in a steady turn, 450 m off. The hand lays the point near him once and then lies still.
@@ -24,4 +24,7 @@ for (const [key, kind] of [['peregrine', 'rocket'], ['peregrine', 'bomb'], ['swi
 { // wheels left down: no help with them down, so they come up at a speed nobody lands at, whenever that is
   const b = new Battle(), p = b.addAircraft('peregrine', 0, { player: true, mode: 'player' }); p.place(0, 800, 60000, 0, 250); p.assist = true; p.gearDown = true; p.airTime = 40; p.step(dt, b.env); const fast = b.forgot(p), home = b.forgot(p, true); p.place(0, 800, 60000, 0, p.spec.vStall * 1.5); p.airTime = 40; p.gearDown = true; p.step(dt, b.env);
   check(fast && !home && !b.forgot(p), 'wheels left down come up by themselves, and stay down for a landing'); }
+{ // a jet that has only ground targets ahead of it has rockets in hand, and a missile asked for at one says why it stays
+  const strike = EVENTS.find(e => e.id === 'strike').levels, go = l => startMission(l, new Battle(), 'peregrine', {}), a = go(strike[0]), b = go(strike[5]), p = b.player; p.assist = true; p.ai.mode = 'player'; p.target = b.battle.ground.find(g => g.alive); p.trigger.fire = true; b.battle.weapons(p, dt); const e = b.battle.events.find(e => e.type === 'nolock');
+  check(a.player.weapon === 'rocket' && b.player.weapon === 'aam' && e?.ground && p.stores.aam === p.spec.stores.aam, 'rockets in hand where nothing flies, and no missile thrown at a truck', `${a.player.weapon} ${b.player.weapon} ${!!e?.ground}`); }
 console.log(bad ? bad + ' failed' : 'all passed'); process.exit(bad ? 1 : 0);
