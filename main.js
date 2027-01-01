@@ -54,11 +54,11 @@ const ui = { tab: save.seen ? (save.tab || 'campaign') : 'help', set: 'controls'
 let mode = 'menu', mission = null, player = null, paused = false, acc = 0, clock = 0, viewMode = 'chase', mouseAim = false, shake = 0, gLoc = 0, hintT = 0, gen = 0;
 const crafts = [], parked = [], objects = new THREE.Group(); scene.add(objects);
 // What the world is made of comes in side by side; the loading screen's bar counts it in megabytes. Whatever fails is left out and said in the console.
-let here = 0, all = 0; const loads = [], part = (mb, what, p) => { all += mb; loads.push(p = p.catch(e => console.warn(what + ' did not load:', e)).then(() => { here += mb; })); return p; };
+let here = 0, all = 0, closed = null; const loads = [], part = (mb, what, p) => { all += mb; loads.push(p = p.catch(e => console.warn(what + ' did not load:', e)).then(() => { here += mb; if (closed) stage.warm(); })); return p; };   // what has come is handed to the graphics driver while the rest is still on its way
 stage.eager = !TEST;
 part(4, 'relief (flying over the plain formula)', params.get('relief') !== '0' ? loadRelief() : Promise.resolve()).then(chart);   // the jets' map is drawn from the land as it is then
 part(4, 'the people', loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }));
-part(23, 'the town', loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); return pictures; }).then(() => { window.__stock = true; }));
+part(23, 'the town', loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); return pictures; }).then(() => AIR.uVol.value.made).then(() => { window.__stock = true; }));   // and the clouds' pattern
 part(1, 'the trees', loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }));
 part(3, 'the ground', loadGround('assets/ground.webp', PHONE ? 512 : 1024));
 part(8, 'the aircraft', loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return loadBombers(); }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; }));
@@ -91,7 +91,7 @@ const tag = () => ({ name: save.name });   // what is lettered on your aircraft:
 let pilotOK = false; const faces = new Map();   // pilotOK: the modelled pilot has loaded and can be drawn
 function face(shot = 'bust', turn = shot === 'full' ? -0.5 : -0.3) { if (!pilotOK) return ''; const k = JSON.stringify([save.pilot, save.name, !!scene.environment, shot, Math.round(turn * 25)]);   // the pilot's picture, drawn again only for a new look, callsign or angle
   if (!faces.has(k)) { if (faces.size > 48) faces.clear(); try { faces.set(k, portrait(stage.renderer, scene.environment, save.pilot, save.name, shot, turn)); } catch { return ''; } } return faces.get(k); }
-loadPilot().then(ok => { pilotOK = ok; if (ok && mode === 'menu') { record(); if (ui.tab === 'hangar') drawMenu(); } });
+loadPilot().then(f => { pilotOK = !!f; if (!f) return; if (stage.eager) { f.scene.environment = scene.environment; stage.warm(f.scene, f.cam, f.scene); } if (mode === 'menu' && ui.tab === 'hangar') drawMenu(); });
 const LINES = [[HOME, HOME.elev, [...STANDS.filter(z => z !== 95).map(z => [200, z, 4.71]), ...[380, 464, 548].map(z => [178, z, 4.71])]], [CARRIER, CARRIER.deck, SPOTS]];   // the flight line at home, and aircraft on the carrier's deck: [east, south, heading] of each; the place at 95 is the player's own
 function drawn(ac) { const [key] = shape(ac.spec); if (key === ac.spec.frame) return buildBomber(key, ac.team, ac.tag === 'drone'); detail.lite = stage.lite; return buildAircraft(ac.spec.model, ac.team, ac.spec.scale || 1, ac.scheme || (ac === player || (mode === 'menu' && ac.team === 0) ? skin() : 'standard'), ac === player, ac === player ? tag() : ac.remote && ac.name ? { name: ac.name } : null); }
 function addCraft(ac) { const group = drawn(ac); objects.add(group); crafts.push({ ac, group }); }
@@ -822,14 +822,15 @@ let fpsN = 0, fpsT = 0;
 // through a message to ourselves, which the browser does not hold back to the screen's rate; a hidden tab goes back to the display's clock so it stops drawing.
 // The loading screen. The world stands still behind it until the graphics driver has translated everything the next picture needs (`stage.eager` in gfx.js): on Intel graphics under Windows that is a third of a second
 // for each of about 90 programs, and three.js does it one at a time with the page frozen. ready(): whatever else has to be there first. Nothing is shown when nothing is missing.
-let closed = null;
-function curtain(text, then, { ready = () => true, share = () => 1, most = 20 } = {}) { if (!stage.eager) return void then?.(); stage.warm(); $('loadText').textContent = text; closed = { then, ready, share, end: performance.now() + most * 1000, most: 1, drawn: 0, here: false }; }
-function curtainStep(now) { const H = closed, late = now > H.end; if (!H.here && (late || H.ready())) { H.here = true; stage.warm(); H.end = Math.max(H.end, now + 12000); }
-  const left = stage.pending; H.most = Math.max(H.most, left); if (!H.here || left) $('loading').classList.remove('done'); $('loadBar').style.transform = `scaleX(${(H.here ? 0.8 + 0.2 * (1 - left / H.most) : H.share() * 0.8).toFixed(3)})`;
+function curtain(text, then, { ready = () => true, share = () => 1, most = 20 } = {}) { if (!stage.eager) return void then?.(); stage.warm(); $('loadText').textContent = text; closed = { then, ready, share, end: performance.now() + most * 1000, most: 1, drawn: 0, asked: 0, left: 1, here: false }; }
+function curtainStep(now) { const H = closed, late = now > H.end; if (!H.here && (late || H.ready())) { H.here = true; stage.warm(); H.end = Math.max(H.end, now + 12000); H.asked = 0;
+    stage.draft(() => { world.shade.all(); stage.whole = true; advance(0); }); }   // drawn once with what is there: that asks for the shadows', the mirror's and the land's programs as well, side by side with all others
+  stage.feed(12); if (now - H.asked > 100) { H.left = stage.pending; H.asked = now; }   // asking the driver after a hundred programs takes longer than it looks
+  const left = H.left; H.most = Math.max(H.most, left); if (!H.here || left) $('loading').classList.remove('done'); $('loadBar').style.transform = `scaleX(${(H.here ? 0.8 + 0.2 * (1 - left / H.most) : H.share() * 0.8).toFixed(3)})`;
   if (!H.here || (left && now < H.end)) return;
   stage.whole = !stage.pending && H.drawn === 0;   // once with everything in the picture, seen or not: the driver finishes a program only when something is drawn with it, and that was half a second at the first cut to something new
   if (stage.whole) world.shade.all();
-  advance(0); if ((stage.pending || ++H.drawn < 3) && now < H.end) return;   // pictures made behind the screen ask for the rest (shadows) and send everything to the graphics memory
+  advance(0); H.asked = 0; if ((stage.pending || ++H.drawn < 3) && now < H.end) return;   // pictures made behind the screen ask for the rest (shadows) and send everything to the graphics memory
   closed = null; $('loading').classList.add('done'); H.then?.(); }
 const tickCh = new MessageChannel(); tickCh.port1.onmessage = () => frame(performance.now());
 function frame(now) { if (save.rate === 'max' && !document.hidden) tickCh.port2.postMessage(0); else requestAnimationFrame(frame); if (closed) { curtainStep(now); last = performance.now(); return; } const dt = Math.min((now - last) / 1000, 0.1); if (dt <= 0) return; last = now; advance(dt); if (save.fps && ++fpsN && now - fpsT >= 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps'; fpsN = 0; fpsT = now; } }

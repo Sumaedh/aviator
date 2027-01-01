@@ -26,17 +26,18 @@ export const AIR = {
 };
 // Mountain shadows. One picture of the whole map holds, for every spot, the height below which the land to sunward blocks the sun.
 // It is worked out again whenever the sun moves: each row takes its answer from the row next to it on the sunward side, so one sweep does it.
-const SH = { x0: -22000, z0: -55000, nx: 384, nz: 705, cell: 115 }; let heights, shadeTex; const MIST = { value: null };
+const SH = { x0: -22000, z0: -55000, nx: 384, nz: 705, cell: 115 }; let heights, shadeTex, coming = false; const MIST = { value: null };
 AIR.uRelief.value.needsUpdate = AIR.uReliefN.value.needsUpdate = true;
 // The erosion bake: height change for physics and the vertex shader, normals and sky visibility for the land's shading. The game runs on the plain formula until both pictures are in.
-export async function loadRelief(base = 'assets/') {
+export function loadRelief(base = 'assets/') { coming = true; const shades = () => { coming = false; castShadows(AIR.uSunDir.value); }; return relief(base).then(shades, e => { shades(); throw e; }); }   // no shadows are worked out for the land before it has its final shape
+async function relief(base) {
   const get = url => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; }), [a, b] = await Promise.all([get(base + 'relief.png'), get(base + 'relief_n.webp')]), { nx, nz, unit } = RELIEF;
   if (a.width !== nx || a.height !== nz) throw new Error('relief.png is not the size terrain.js expects');
   const c = document.createElement('canvas'); c.width = nx; c.height = nz; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0); const px = x.getImageData(0, 0, nx, nz).data, n = nx * nz, D = new Int16Array(n), half = new Uint16Array(n), shore = new Uint8Array(n);
   for (let i = 0; i < n; i++) { const v = (px[i * 4] << 8 | px[i * 4 + 1]) - 32768; D[i] = v; shore[i] = px[i * 4 + 2]; half[i] = THREE.DataUtils.toHalfFloat(v * unit); }
   const h = new THREE.DataTexture(half, nx, nz, THREE.RedFormat, THREE.HalfFloatType); h.magFilter = h.minFilter = THREE.LinearFilter; h.needsUpdate = true;
   const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true;
-  RELIEF.data = D; RELIEF.shore = shore; AIR.uRelief.value = h; AIR.uReliefN.value = t; AIR.uReliefOn.value = 1; heights = null; castShadows(AIR.uSunDir.value);
+  RELIEF.data = D; RELIEF.shore = shore; AIR.uRelief.value = h; AIR.uReliefN.value = t; AIR.uReliefOn.value = 1; heights = null;
 }
 // Where mist gathers: over ground that lies deep between hills. For every spot, the height it reaches up to there; far below ground where there is none.
 export function mistTops(heights, nx, nz) {
@@ -54,7 +55,7 @@ export function shadowHeights(heights, nx, nz, cell, dir) {
     const p = at(a - step, b0), q = at(a - step, b0 + 1); hs[at(a, b)] = Math.max(heights[p], hs[p]) * (1 - t) + Math.max(heights[q], hs[q]) * t - drop; }
   return hs;
 }
-function castShadows(dir) {
+function castShadows(dir) { if (coming) return;
   const { nx, nz, cell } = SH, n = nx * nz;
   if (!heights) { heights = new Float32Array(n); for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) heights[j * nx + i] = Math.max(0, terrainHeight(SH.x0 + i * cell, SH.z0 + j * cell));
     shadeTex = new THREE.DataTexture(new Uint16Array(n), nx, nz, THREE.RedFormat, THREE.HalfFloatType); shadeTex.magFilter = shadeTex.minFilter = THREE.LinearFilter; AIR.uShade.value = shadeTex; AIR.uShadeBox.value.set(SH.x0 - cell / 2, SH.z0 - cell / 2, 1 / (nx * cell), 1 / (nz * cell));
@@ -313,12 +314,16 @@ export function createStage(canvas) {
   { const g = renderer.getContext().getExtension('WEBGL_provoking_vertex'); g?.provokingVertexWEBGL(g.FIRST_VERTEX_CONVENTION_WEBGL); }   // a flat varying takes its value from a triangle's first corner, as Direct3D does it. WebGL's rule is the last one, and for that the browser puts a geometry shader in front of every such material: a second of waiting each at the first draw, and slower ever after
   // Shaders are translated by the graphics driver, a third of a second each on Intel graphics under Windows. three.js waits for each one where it is first used: on a first visit the page stood still for half a minute.
   // Handed over together the driver does them side by side in the background. So while `stage.eager` is on, whatever needs a program that is not done yet is left out of the picture until it is.
-  const WAIT = {}, programs = renderer.info.programs, direct = renderer.renderBufferDirect; let open = false;
+  const WAIT = {}, programs = renderer.info.programs, direct = renderer.renderBufferDirect; let open = false; renderer.missed = 0;   // missed: how often something was left out. Whoever draws a picture once and keeps it looks whether the number moved
   programs.push = function (p) { const get = p.getUniforms; p.getUniforms = () => { if (open && !p.isReady()) throw WAIT; p.getUniforms = get; return get.call(p); }; return Array.prototype.push.call(this, p); };   // the first thing three.js asks of a program it is about to use, before it has changed anything
-  renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => { try { direct(camera, scene, geometry, material, object, group); } catch (e) { if (e !== WAIT) throw e; } };
+  renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => { try { direct(camera, scene, geometry, material, object, group); } catch (e) { if (e !== WAIT) throw e; renderer.missed++; } };
   /** Hands over every program the given things will need, seen or not, without waiting for any. */
   function warm(root, eye = camera, all = scene) { const seen = new Set(), list = []; root.traverse(o => { const m = o.material; if (m) for (const x of Array.isArray(m) ? m : [m]) { const k = [x.id, o.isInstancedMesh, !!o.instanceColor, o.isBatchedMesh, o.isSkinnedMesh, o.geometry?.attributes.color?.itemSize].join(); if (!seen.has(k)) { seen.add(k); list.push(o); } } });
-    const was = renderer.getRenderTarget(); renderer.setRenderTarget(mirror); renderer.compile({ traverse: f => list.forEach(f), traverseVisible() {} }, eye, all); renderer.setRenderTarget(was); }
+    const was = renderer.getRenderTarget(); renderer.setRenderTarget(mirror); renderer.compile({ traverse: f => list.forEach(f), traverseVisible() {} }, eye, all); renderer.setRenderTarget(was); for (const o of list) for (const m of [o.material].flat()) stuff.add(m); }
+  // The pictures of everything handed over go to the graphics chip in the same wait, a few milliseconds' worth at a time: sent at the first draw they were another three seconds.
+  const stuff = new Set(), sent = new Set(); let bag = [], look = 0;
+  function feed(ms) { const now = performance.now(), end = now + ms; if (!bag.length && now > look) { look = now + 400; for (const m of stuff) for (const v of [...Object.values(m), ...Object.values(renderer.properties.get(m).uniforms || {}).map(u => u?.value)].flat()) if (v?.isTexture && !sent.has(v) && v.version && v.image && v.image.complete !== false && !v.isRenderTargetTexture && !v.isDepthTexture && !v.isVideoTexture) { sent.add(v); bag.push(v); } }
+    while (bag.length && performance.now() < end) { const t = bag.pop(); if (renderer.properties.get(t).__version !== t.version) renderer.initTexture(t); } return bag.length; }
   const ms = new THREE.Vector2(), scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xffffff, 1e-5); // only switches the shared air on
   const camera = new THREE.PerspectiveCamera(60, 1, 2, 160000);
 
@@ -441,7 +446,7 @@ export function createStage(canvas) {
     lens.uDrops.value += ((falling === 'rain' && pit.on && camera.position.y < 1900 ? 1 : 0) - lens.uDrops.value) * (dt ? Math.min(1, dt * 2) : 1); weather.update(dt, camera, falling, drawnH);
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
-    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); } post.render(dt, movers, room, undo.length > 0); }); open = false; for (const f of undo) f(); pace(dt);
+    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; const shut = !open; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); } post.render(dt, movers, room, undo.length > 0); }); if (shut) open = false; for (const f of undo) f(); pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
   // Where the browser can time the graphics chip, a slow processor is not mistaken for slow graphics.
@@ -454,6 +459,6 @@ export function createStage(canvas) {
     if (stage.lockQuality || dt <= 0) return; const was = SHARE[quality] * scale, want = judge(dt, gpu, was); if (want === was) return;
     quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
-  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
+  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, feed, /** Draws without waiting for programs: whatever has none yet is left out. */ draft(draw) { open = true; try { draw(); } finally { open = false; } }, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
   return stage;
 }

@@ -101,7 +101,7 @@ export function createTrees(scene, renderer, climate) {
     const was = renderer.getRenderTarget(), shadow = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; let i = 0;
     names.forEach((name, s) => { const [wide, tall] = SIZE[name], r = wide / 2, dye = DYE.value[SHAPES.get(name).attributes.aT.getX(SHAPES.get(name).attributes.aT.count - 1)]; sitter.geometry = SHAPES.get(name); ground.material.uniforms.c.value.setRGB(dye.x, dye.y, dye.z).multiplyScalar(0.07); for (const c of ['r', 'g', 'b']) ground.material.uniforms.c.value[c] = Math.sqrt(ground.material.uniforms.c.value[c]); BOX.value[s].set(r, tall, s * VIEWS, dye.x > dye.y && land === 'autumn' ? 1 : 0);
       for (const [el, turns] of ROWS) for (let a = 0; a < turns; a++, i++) { const e = el * Math.PI / 180, th = a / turns * Math.PI * 2, h = (tall * Math.cos(e) + wide * Math.sin(e)) / 2; eye.left = -r; eye.right = r; eye.top = h; eye.bottom = -h; eye.updateProjectionMatrix(); eye.position.set(Math.sin(th) * Math.cos(e), Math.sin(e), Math.cos(th) * Math.cos(e)).multiplyScalar(100).add({ x: 0, y: tall / 2, z: 0 }); eye.lookAt(0, tall / 2, 0);
-        if (i === n - 1) shots.texture.generateMipmaps = true; renderer.setRenderTarget(shots, i); renderer.clear(); renderer.render(studio, eye); } });
+        if (i === n - 1) shots.texture.generateMipmaps = true; renderer.setRenderTarget(shots, i); renderer.clear(); if (due) continue; const left = renderer.missed; renderer.render(studio, eye); due = renderer.missed !== left; } });
     renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = shadow; SHOTS.value = shots.texture; }
 
   /** Dresses the trees for a land and says who grows there. */
