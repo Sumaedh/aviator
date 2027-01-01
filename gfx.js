@@ -416,7 +416,7 @@ export function createStage(canvas) {
     const away = new THREE.Color(), toward = new THREE.Color();
     look(-dir.z, 0.03, dir.x, away); look(dir.x, 0.05, dir.z, toward); look(-dir.x * 0.3, 1, -dir.z * 0.3, AIR.uZenith.value);
     scene.add(sky);
-    if (P.tint) { const t = new THREE.Color(...P.tint); away.multiply(t); toward.multiply(t); } AIR.uHaze.value.copy(away); AIR.uGlow.value.copy(toward).sub(away).multiplyScalar(0.9); AIR.uGlow.value.r = Math.max(0, AIR.uGlow.value.r); AIR.uGlow.value.g = Math.max(0, AIR.uGlow.value.g); AIR.uGlow.value.b = Math.max(0, AIR.uGlow.value.b);
+    if (P.tint && !time.moon) { const t = new THREE.Color(...P.tint); away.multiply(t); toward.multiply(t); } AIR.uHaze.value.copy(away); AIR.uGlow.value.copy(toward).sub(away).multiplyScalar(0.9); AIR.uGlow.value.r = Math.max(0, AIR.uGlow.value.r); AIR.uGlow.value.g = Math.max(0, AIR.uGlow.value.g); AIR.uGlow.value.b = Math.max(0, AIR.uGlow.value.b);
     AIR.uHazeK.value = time.haze; AIR.uCover.value = SKY.cover = time.cover; post.cloudU.uMistK.value = ({ golden: 1, day: 0.45, dusk: 0.8, night: 0.6 }[name] ?? 1) * ({ autumn: 1.5, spring: 1.2, desert: 0, tropic: 1.3 }[land] ?? 1) * (weather === 'rain' ? 1.6 : 1);
     // Sunlight reddens and dims as it sinks: it comes through more air (so many times the thickness overhead), and the air takes blue first, then green.
     // On a clear day a face turned to the sun gets three to five times the light of the whole sky (tests: light.js numbers in CLAUDE.md): that is what makes a shadow read as one.
