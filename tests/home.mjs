@@ -7,4 +7,7 @@ for (const A of ACTS) { THINGS = A.set === 'pub' ? PUB : HOME; const at = {}; fo
   for (const n in at) if (at[n] && !sits(at[n][3])) check(n, at[n], at[n]);
   for (const [, , o] of A.beats) for (const [n, a] of Object.entries(o?.act || {})) { if (Array.isArray(a)) { check(n, at[n], a); at[n] = a; } else if (a.at && typeof a !== 'string') { at[n] = a.at; if (!sits(a.at[3])) check(n, a.at, a.at); } else if (a.gone) at[n] = null; }
     for (const n in at) for (const m in at) if (n < m && at[n] && at[m] && Math.hypot(at[n][0] - at[m][0], at[n][1] - at[m][1]) < 0.42) { bad++; console.log('FAIL', A.id, n, 'stands in', m); at[m] = null; } }
+// every face the hangar offers moves with the story's clips: the same bones, those of the face among them, and the same materials as the pilot's own figure
+const { readFileSync } = await import('node:fs'), glb = n => { const b = readFileSync(new URL(`../assets/people/${n}.glb`, import.meta.url)); return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12))); }, bones = j => j.nodes.map(n => n.name).filter(n => /^Bip01/.test(n)).sort().join(), own = glb('pilot');
+for (const n of readFileSync(new URL('../pilot.js', import.meta.url), 'utf8').match(/HEADS = \{(.*?)\}/)[1].match(/'\w+'/g).map(t => t.slice(1, -1))) { const j = glb(n); if (!bones(j) || bones(j) !== bones(own) || j.materials.length !== own.materials.length) { bad++; console.log('FAIL', n, 'is not built like the pilot'); } }
 console.log(bad ? bad + ' failed' : 'all passed'); process.exit(bad ? 1 : 0);
