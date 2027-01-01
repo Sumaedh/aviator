@@ -71,6 +71,7 @@ void main() {
       vec2 lq = p.xz + uDrift + uTime * vec2(11.0, 5.0); float lid = textureLod(uVol, vec3(lq * 0.00013, 0.62), 0.0).r * 0.55 + textureLod(uVol, vec3(lq * 0.0007, p.y * 0.0005 + 0.17), 0.0).r * 0.45 + (textureLod(uVol, vec3(lq * 0.0034, p.y * 0.003 + 0.44), 0.0).r - 0.45) * 0.4;   // how much cloud lies overhead: the underside of a big cloud is light and dark in patches, not one grey
       float light = exp(-od * 1.5) * 0.75 + exp(-od * 0.38) * 0.32, powder = 1.0 - 0.55 * exp(-d * 5.0) * (1.0 - max(mu, 0.0));   // once straight through, once after bouncing about inside
       vec3 c = uSunCol * light * powder * (0.35 + 0.65 * hg) * 1.25 + mix(uHaze * 0.5, uZenith * 0.95 + uHaze * 0.3, h) * (0.55 + 0.45 * h) * (0.6 + 0.6 * exp(-od * 0.6)) * mix(1.0, mix(1.75, 0.35, smoothstep(0.22, 0.66, lid)), low);
+      if (uStrike.w > 0.0) { vec3 b = (p - uStrike.xyz) * vec3(1.0, 1.6, 1.0); c += vec3(0.62, 0.72, 1.0) * uStrike.w * 2.6 / (1.0 + dot(b, b) / 2.2e6); }   // lightning lights a cloud from within
       float a = 1.0 - exp(-d * dt * 0.0085); acc += T * a * c; tm += T * a * (t - dt); T *= 1.0 - a;
     } else in_ -= 1.0;
   }

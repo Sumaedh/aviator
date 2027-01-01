@@ -8,7 +8,7 @@ import { createPost, cloudVolume, MOVERS } from './post.js';
 import { SKY, cloudAt } from './cloud.js'; import { POCKET } from './pocket.js';
 import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, TOWN_GLSL, LAMP, built } from './terrain.js';
 import { POSTS } from './isles.js'; import { FIRES, X as HX, Z as HZ } from './halcyon.js';
-import { createWeather } from './weather.js'; import { OPEN_GLSL, ACROSS, DOWN, LAYERS } from './skylight.js';
+import { createWeather } from './weather.js'; import { createStorm } from './storm.js'; import { OPEN_GLSL, ACROSS, DOWN, LAYERS } from './skylight.js';
 
 // Uniforms every material shares: where the sun is and what the air looks like.
 export const BEHIND = { uBehind: { value: null }, uBehindOn: { value: 0 }, uBehindM: { value: new THREE.Matrix4() } };   // what the cockpit's mirrors show: the picture, whether there is one, and the way from the cabin's axes into it
@@ -18,7 +18,7 @@ export const AIR = {
   uShade: { value: null }, uShadeBox: { value: new THREE.Vector4() },
   uFar: { value: null }, uFarM: { value: new THREE.Matrix4() }, uFarAt: { value: new THREE.Vector4(1e9, 1e9, 1, 1) }, uFarNear: { value: new THREE.Vector4(0, 0, 0, 1) }, uFarLift: { value: new THREE.Vector3(1, 1, 1) },   // the far shadows (shade.js): the picture, world to picture, its middle (x, z) with reach and a margin in depth; the middle of the sun's own shadow map and how far that reaches, as a share of 70 m; a texel and a half in metres, each way
   uReflect: { value: null }, uReflectM: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uMirrorY: { value: 0 },   // the mirror picture of land, ships and aircraft, and the height of the water it was made for: the sea, or a wet runway
-  uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
+  uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uStrike: { value: new THREE.Vector4(0, 1500, 0, 0) }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
   uNear: { value: null }, uNearAt: { value: new THREE.Vector4() },   // what stands round an aircraft on the ground, as its paint mirrors it: the picture, where it was taken and how much of it to show
   uSky9: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },   // the light of the whole sky and ground on a surface, by the way it faces
   uRows: { value: Array.from({ length: TOWN.nz }, (_, r) => Array.from({ length: TOWN.nx }, (_, c) => built(c, r) << c).reduce((a, b) => a | b)) }, uPosts: { value: [...POSTS.map(([x, y, z, a, b]) => new THREE.Vector3(x + a * 0.65, y + 5.9, z + b * 0.65)), ...FIRES.map(([u, v, h]) => new THREE.Vector3(HX + u, h + 2, HZ + v))] }, uPostsN: { value: POSTS.length + FIRES.length },   // the town's outline, a bit for each block of a row; the lamps on the bridge's islands and the fires on Halcyon. Handed over and not written into the shader: Direct3D's translator unrolls every loop and table it knows the length of, in every material, and that was half of a first start
@@ -69,7 +69,7 @@ function castShadows(dir) { if (coming) return;
   const out = shadeTex.image.data; for (let i = 0; i < n; i++) out[i] = THREE.DataUtils.toHalfFloat(Math.max(-1e4, hs[i])); shadeTex.needsUpdate = true;
 }
 export const AIR_GLSL = `
-uniform vec3 uSunDir, uSunCol, uHaze, uGlow, uZenith; uniform float uHazeK, uTime, uCover; uniform sampler2D uNoise, uShade, uReflect; uniform sampler3D uVol; uniform vec4 uShadeBox; uniform mat4 uReflectM; uniform float uReflectOn, uMirrorY, uWet, uRainOn, uFlakes, uLamps, uNight; uniform vec3 uBeamP; uniform vec4 uBeamD, uCap; uniform vec2 uDrift;
+uniform vec3 uSunDir, uSunCol, uHaze, uGlow, uZenith; uniform float uHazeK, uTime, uCover; uniform sampler2D uNoise, uShade, uReflect; uniform sampler3D uVol; uniform vec4 uStrike; uniform vec4 uShadeBox; uniform mat4 uReflectM; uniform float uReflectOn, uMirrorY, uWet, uRainOn, uFlakes, uLamps, uNight; uniform vec3 uBeamP; uniform vec4 uBeamD, uCap; uniform vec2 uDrift;
 // 1 in sunlight, 0 where a mountain stands between this point and the sun.
 float sunlit(vec3 wp) { return smoothstep(-14.0, 30.0, wp.y - textureLod(uShade, (wp.xz - uShadeBox.xy) * uShadeBox.zw, 0.0).r); }
 // 1 in sunlight, 0 in the shadow of a building or a tree up to a kilometre off (shade.js). n: which way the surface faces. Near the aircraft the sun's own, finer shadow map does the work.
@@ -123,6 +123,8 @@ vec3 lamplight(vec3 wp, vec3 n) {
   if (max(abs(wp.x + 7010.0) - 200.0, abs(wp.z + 7350.0) - 130.0) < 0.0 || max(abs(wp.x + 2860.0) - 80.0, abs(wp.z + 8020.0) - 120.0) < 0.0 || max(abs(wp.x - ${HX + 130}.0) - 190.0, abs(wp.z - ${HZ + 20}.0) - 110.0) < 0.0) for (int i = 0; i < uPostsN; i++) { vec3 d = uPosts[i] - wp; float r2 = dot(d, d); if (r2 < 2500.0) L += vec3(1.0, 0.68, 0.34) * 26.0 * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0) * smoothstep(2500.0, 1200.0, r2); }   // the village on the west island, the hamlet on the east one, the temple hill
   vec3 c = vec3(${CARRIER.x + 14}.0, ${CARRIER.deck + 24}.0, ${CARRIER.z + 92}.0) - wp; float c2 = dot(c, c); if (c2 < 40000.0) L += vec3(1.0, 0.8, 0.58) * 1500.0 * max(dot(n, c / sqrt(c2)), 0.0) / (c2 + 900.0);                                                                                        // the carrier's island
   return L * uLamps; }
+// A stroke of lightning (storm.js): uStrike is where it is brightest and how bright.
+vec3 flash(vec3 wp, vec3 n) { vec3 d = uStrike.xyz - wp; float r2 = dot(d, d); return vec3(0.72, 0.82, 1.0) * uStrike.w * (0.3 + 0.7 * max(dot(n, d) / sqrt(r2), 0.0)) * 3.0 / (1.0 + r2 / 2.0e7); }
 // The landing light, a cone out of the nose.
 vec3 beam(vec3 wp, vec3 n) { vec3 d = wp - uBeamP; float r = length(d); d /= r; return vec3(1.0, 0.95, 0.85) * uBeamD.w * smoothstep(0.955, 0.995, dot(d, uBeamD.xyz)) * max(-dot(n, d) + 0.05, 0.0) / (r * r + 40.0) * smoothstep(6.0, 12.0, r); }   // the lamp hangs inside the nose: it must not light the nose itself
 // Aerial perspective: haze is thick near the sea and thins with height, and glows toward the sun.
@@ -132,7 +134,7 @@ vec3 applyAir(vec3 col, vec3 wp) {
   float t = exp(-uHazeK * d * exp(-max(cameraPosition.y, 0.0) / 1700.0) * k);
   float s = max(dot(v, uSunDir), 0.0);
   float g = pow(s, 5.0) * 0.5 + pow(s, 48.0) * 0.8; if (g > 0.01) g *= 0.25 * sunlit(cameraPosition) + 0.5 * sunlit(mix(cameraPosition, wp, 0.5)) + 0.25 * sunlit(wp);   // air in a mountain's shadow does not glow
-  return mix(uHaze + uGlow * g, col, t);
+  vec3 hz = uHaze + uGlow * g; if (uStrike.w > 0.0) hz += flash(mix(cameraPosition, wp, 0.7), vec3(0.0)) * 0.22; return mix(hz, col, t);
 }`;
 // Land, sea and grass lie all round the camera, and two thirds of that is behind it. They are kept in order of bearing, the whole round twice over, so that what the camera faces is one unbroken run of them.
 export const SECTORS = 64; const TURN = Math.PI * 2, ray = new THREE.Vector3(), slice = { from: 0, n: SECTORS };
@@ -169,7 +171,7 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   #endif
   #ifdef STANDARD
     vec3 up_ = inverseTransformDirection(normal, viewMatrix);
-    if (uLamps + uBeamD.w > 0.0) gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_));
+    if (uLamps + uBeamD.w > 0.0) gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_) + flash(vFogWorld, up_));
     #ifdef FLOOR   // only what is a runway or a deck, or lies on one
       if (uWet > 0.0 && uReflectOn > 0.0 && uMirrorY > 0.5 && up_.y > 0.9 && abs(vFogWorld.y - uMirrorY) < 0.35 && roughnessFactor < 0.45) {   // wet tarmac or deck: what stands on it, mirrored: sharp in the puddles, drawn out toward the eye where it is only damp
         vec3 e_ = cameraPosition - vFogWorld; float far_ = length(e_), pud_ = puddle(vFogWorld.xz), f_ = 0.02 + 0.98 * pow(1.0 - max(e_.y / far_, 0.0), 5.0); vec2 rp_ = far_ < 45.0 && uRainOn > 0.0 ? rings(vFogWorld.xz) * uRainOn * (1.0 - far_ / 45.0) * mix(0.3, 1.0, pud_) : vec2(0.0);
@@ -240,7 +242,7 @@ export const TIMES = { // sun elevation and azimuth in degrees, haze, cloud cove
   golden: { elev: 8, az: 318, turbidity: 8, rayleigh: 3, haze: 0.000028, cover: 0.4, exposure: 0.52, sun: 12, warm: 0.42, mie: 0.005 },
   day: { elev: 42, az: 200, turbidity: 3, rayleigh: 1.1, haze: 0.000014, cover: 0.36, exposure: 0.31, sun: 12 },
   dusk: { elev: 3, az: 300, turbidity: 10, rayleigh: 3.4, haze: 0.000034, cover: 0.46, exposure: 0.74, sun: 12, warm: 0.38, mie: 0.006, lamps: 0.6 },
-  storm: { elev: 24, az: 160, turbidity: 14, rayleigh: 0.7, haze: 0.00007, cover: 0.66, exposure: 0.45, sun: 1.8, lamps: 0.7, bolts: true, grey: 0.6 },
+  storm: { elev: 24, az: 160, turbidity: 14, rayleigh: 0.7, haze: 0.00007, cover: 0.66, exposure: 0.45, sun: 1.8, lamps: 0.7, bolts: 1, grey: 0.6 },
   night: { elev: 34, az: 215, turbidity: 3, rayleigh: 1, haze: 0.000016, cover: 0.34, exposure: 1.7, sun: 0.42, moon: true, lamps: 1 }
 };
 // Weather on top of the hour: cloud closes in, the sun goes, the air thickens. A storm brings its own rain, or snow where the land is winter.
@@ -364,7 +366,7 @@ export function createStage(canvas) {
   scene.add(sun, sun.target);
   const pmrem = new THREE.PMREMGenerator(renderer), probe = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType }), probeCam = new THREE.PerspectiveCamera(20, 1, 1, 400000), px = new Float32Array(64);
   const skyScene = new THREE.Scene(), floor = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 12, 0, 6.2832, 1.63, 1.52), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false })), veil = new THREE.Mesh(new THREE.SphereGeometry(1100, 24, 12), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, transparent: true }));   // veil: the clouds' share of the skylight, which is white, not blue; floor: the land and sea as the sky's lower half, so light comes up off the ground onto bellies and under wings
-  let envRT = null, time = TIMES.golden, falling = 'clear'; const weather = createWeather(scene);
+  let envRT = null, time = TIMES.golden, falling = 'clear'; const weather = createWeather(scene), storm = createStorm(scene, weather.width);
 
   const noise = new Uint8Array(256 * 256 * 4);
   for (let i = 0; i < 65536; i++) noise[i * 4] = Math.random() * 256;
@@ -407,7 +409,7 @@ export function createStage(canvas) {
     for (let i = 0; i < 512; i++) { const y = ((i >> 5) + 0.5) / 8 - 1, a = ((i & 31) + 0.5) * Math.PI / 16, q = Math.sqrt(1 - y * y), x = q * Math.cos(a), z = q * Math.sin(a), k = [1, 3 * x, 3 * y, 3 * z, 15 * x * y, 15 * y * z, 15 * x * z, 1.25 * (3 * y * y - 1), 3.75 * (x * x - z * z)];
       AIR.uSky9.value.forEach((c, j) => { c.x += petals[i * 4] * k[j] / 512; c.y += petals[i * 4 + 1] * k[j] / 512; c.z += petals[i * 4 + 2] * k[j] / 512; }); } }
   function setTime(name, land = 'temperate', weather = 'clear', sunAt) {   // sunAt { az, elev }: the sun somewhere else than the hour puts it
-    time = { ...(TIMES[name] || TIMES.golden), ...sunAt }; if (time.bolts) weather = land === 'winter' ? 'snow' : 'rain'; else if (WEATHER[weather]) { const W = WEATHER[weather]; time.cover = W.cover; time.sun *= W.sun; time.haze *= W.haze; time.warm = (time.warm || 0) * W.warm; time.lamps = Math.max(time.lamps || 0, W.lamps); time.exposure *= time.elev > 12 && !time.moon ? 1.5 : 1.15;   /* the hour's own exposure counts on the sun */ time.grey = W.grey; } grey.value = time.grey || 0;
+    time = { ...(TIMES[name] || TIMES.golden), ...sunAt }; if (time.bolts) weather = land === 'winter' ? 'snow' : 'rain'; else if (WEATHER[weather]) { const W = WEATHER[weather]; time.cover = W.cover; time.sun *= W.sun; time.haze *= W.haze; time.warm = (time.warm || 0) * W.warm; time.lamps = Math.max(time.lamps || 0, W.lamps); time.exposure *= time.elev > 12 && !time.moon ? 1.5 : 1.15;   /* the hour's own exposure counts on the sun */ time.grey = W.grey; } if (weather === 'rain' && time.moon) time.bolts = 0.7; grey.value = time.grey || 0;
     const P = PLACE[land] || {}, cap = P.cap || (weather === 'snow' ? [0.8, 0.84, 0.9, 0.6] : [0, 0, 0, 0]); time.haze *= P.haze || 1; if (time.elev > 12) time.elev *= P.sun || 1; if (weather === 'clear') { time.cover += P.cover || 0; time.warm = (time.warm || 0) + (P.warm || 0) * (time.moon ? 0 : 1); } AIR.uCap.value.fromArray(cap); { const k = Object.keys(GROUND).indexOf(land) * 5 + Object.keys(TIMES).indexOf(name); SKY.x = (k * 17300) % 47000; SKY.z = (k * 29900) % 53000; SKY.cold = { winter: 1.6, desert: 0.7, tropic: 0.6 }[land] || 1; }   // no two skies the same
     falling = weather; AIR.uWet.value = weather === 'rain' ? 1 : 0; AIR.uFlakes.value = weather === 'snow' ? 1 : 0; AIR.uLamps.value = time.lamps || 0; AIR.uNight.value = time.moon ? 1 : 0;
     const el = time.elev * Math.PI / 180, az = time.az * Math.PI / 180, dir = AIR.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)); castShadows(dir);
@@ -483,7 +485,7 @@ export function createStage(canvas) {
     lens.uSunVis.value += ((inFront ? Math.min(1, time.sun / 5) * (1 - 0.6 * Math.max(0, time.cover - 0.45) / 0.25) : 0) - lens.uSunVis.value) * (dt ? Math.min(1, dt * 6) : 1); if (inFront) lens.uSunUv.value.set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5); // a still frame (dt 0) shows the glare a moving one would have settled to
     const mist = cloudAt(camera.position.x, camera.position.y, camera.position.z), damp = Math.max(falling === 'rain' && camera.position.y < 1900 ? 1 : 0, Math.min(1, mist * 1.6), stage.spray || 0) * (pit.on ? 1 : 0.6), was = lens.uDrops.value; lens.uDrops.value = Math.max(0, was + Math.min(Math.max(damp - was, dt ? -dt * 0.4 : -1), dt ? dt * 1.6 : 1));
     weather.update(dt, camera, falling, drawnH, mist); lens.uFlow.value = (lens.uFlow.value + dt * Math.min(1.8, weather.speed / 130)) % 4096; lens.uIce.value = stage.ice;
-    lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
+    lens.uBolt.value = storm.tick(dt, camera, time.bolts || 0, time.exposure, stage.onThunder);
     cast(reach(focus, movers)); sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
     const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = lens.uIce.value = 0; lens.uDim.value.x = room?.on ? 0 : AIR.uNight.value * 0.8; const shut = !open; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); behind(all); } post.render(dt, movers, room, undo.length > 0); }); if (shut) open = false; for (const f of undo) f(); pace(dt);
   }
@@ -498,6 +500,6 @@ export function createStage(canvas) {
     if (stage.lockQuality || dt <= 0) return; const was = SHARE[quality] * scale, want = judge(dt, gpu, was); if (want === was) return;
     quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
-  const stage = { ice: 0, weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, feed, /** Draws without waiting for programs: whatever has none yet is left out. */ draft(draw) { open = true; try { draw(); } finally { open = false; } }, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
+  const stage = { ice: 0, weather, storm, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, feed, /** Draws without waiting for programs: whatever has none yet is left out. */ draft(draw) { open = true; try { draw(); } finally { open = false; } }, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
   return stage;
 }

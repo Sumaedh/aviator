@@ -19,7 +19,7 @@ export function createWeather(scene) {
         vec2 along = a.xy / z - b.xy / max(-b.z, 0.01); along = length(along) > 1e-5 ? normalize(along) : vec2(0.0, 1.0); vec3 c = mix(a, b, position.y); c.xy += vec2(-along.y, along.x) * position.x * W + along * W * (0.5 - position.y) * 2.0 * uSnow;
         vQ = vec2(position.x, position.y * 2.0 - 1.0); vA = min(1.0, w / W * 1.4) / (1.0 + length(uRel) * mix(0.15, 0.55, uSnow)) * smoothstep(0.7, 2.5, min(-a.z, -b.z)) * smoothstep(${BOX / 2}.0, ${BOX * 0.36}, distance(p, uMid)); gl_Position = projectionMatrix * vec4(c, 1.0); }`,
     fragmentShader: `varying vec2 vQ; varying float vA; uniform float uSnow, uAmt;\n${AIR_GLSL}
-      void main() { float a = max(1.0 - vQ.x * vQ.x, 0.0) * max(0.0, 1.0 - pow(abs(vQ.y), mix(6.0, 3.0, uSnow))) * vA * uAmt * mix(0.44, 0.95, uSnow); gl_FragColor = vec4((uHaze * 0.55 + uZenith * 0.6 + uSunCol * 0.2) * mix(1.25, 1.5, uSnow), a); }` }));
+      void main() { float a = max(1.0 - vQ.x * vQ.x, 0.0) * max(0.0, 1.0 - pow(abs(vQ.y), mix(6.0, 3.0, uSnow))) * vA * uAmt * mix(0.44, 0.95, uSnow); gl_FragColor = vec4((uHaze * 0.55 + uZenith * 0.6 + uSunCol * 0.2 + flash(cameraPosition, vec3(0.0)) * 0.5) * mix(1.25, 1.5, uSnow), a); }` }));
   fall.frustumCulled = false; fall.renderOrder = 5; fall.visible = false; scene.add(late(fall));
   // Inside a cloud: thicker and thinner billows of it that come at you and go by, or it would be one even grey in which nothing moves.
   const wg = new THREE.InstancedBufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); wg.setIndex([0, 1, 2, 0, 2, 3]); wg.setAttribute('aSeed', g.getAttribute('aSeed')); wg.instanceCount = 34;
@@ -55,7 +55,7 @@ export function createWeather(scene) {
       gl_FragColor = vec4(vC * (g * g * g * 0.5 + 3.5 * smoothstep(0.12, 0.0, r) * g), 0.0); }` }));
   lamps.frustumCulled = false; lamps.renderOrder = 11; lamps.visible = false; scene.add(late(lamps));
   const v = new THREE.Vector3(); let known = null;
-  return { fall, lamps,
+  return { fall, lamps, width: px,
     px(camera, h) { px.value = 2 / (camera.projectionMatrix.elements[5] * h); },   // how wide one pixel is a metre away, for the picture about to be drawn
     get speed() { return cam.length(); },
     update(dt, camera, kind, h, mist) {   // mist: how much cloud there is where the camera is
