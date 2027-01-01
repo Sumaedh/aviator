@@ -5,7 +5,7 @@ def on(s, d, h):   # a place s metres along the fjord, d to the right of its mid
     f = lambda k: float(np.interp(s, W_['s'], W_[k])); a = f('th'); return Vector((f('x') + d * math.cos(a), f('y') - d * math.sin(a), h)), a
 bend = lambda s: float(np.interp(s + 30, W_['s'], W_['th']) - np.interp(s - 30, W_['s'], W_['th'])) / 60
 if __name__ == '__main__':
-    A, w, s = opt(); hi = float(A.get('high', 5.5)); SUN = float(A.get('sun', -46)); n = 115; S0 = float(A.get('s0', 930)); sky('kloppenheim_06_puresky', SUN, float(A.get('sky', .7)), (SUN, hi, float(A.get('sune', 12)), (1, .55, .28), .6)); land(HERE + '/dem/fj.npz', landmat()); m, _ = on(S0 + 700, 0, 0); sea((m.x, m.y), size=340, res=20, rep=20, wind=7, way=.9)
+    A, w, s = opt(); hi = float(A.get('high', 5.5)); SUN = float(A.get('sun', -46)); n = 115; S0 = float(A.get('s0', 930)); sky('klop16', SUN, float(A.get('sky', .7)), (SUN, hi, float(A.get('sune', 12)), (1, .55, .28), .6)); land(HERE + '/dem/fj.npz', landmat()); m, _ = on(S0 + 700, 0, 0); sea((m.x, m.y), size=340, res=20, rep=20, wind=7, way=.9)
     j = take('peregrine_up'); jets = []
     for i, (b, d, h) in enumerate(eval(A.get('form', '((0,-4,27),(-46,24,33),(-88,-26,30),(-142,14,39))'))):
         o = j if i == 0 else bpy.data.objects.new('j', j.data); i and bpy.context.collection.objects.link(o); r = np.random.default_rng(i + 5).random(5) * 6.28; o.rotation_mode = 'QUATERNION'

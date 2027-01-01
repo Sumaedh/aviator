@@ -22,7 +22,7 @@ def snowskin(name, m):   # a light fall lies on an aircraft that stood out all n
 def opt(): A = dict(a.split('=', 1) for a in sys.argv[1:]); w = int(A.get('w', 960)); return A, w, new(w, int(w / 2.39 / 2) * 2, spp=int(A.get('spp', 16)))
 def shot(A, s, n): s.frame_end = n; s.render.use_motion_blur = 'nb' not in A; s.render.motion_blur_shutter = .5; T = time.time(); render(A['tag'], range(1, n + 1, int(A.get('step', 1))) if 'all' in A else eval('[' + A.get('f', '1') + ']'), 'all' not in A)
 if __name__ == '__main__':
-    A, w, s = opt(); T = time.time(); SUN = float(A.get('sun', 50)); sky('kloppenheim_06_puresky', SUN, .8, (SUN, float(A.get('high', 5)), 9, (1, .55, .26), .6)); apron(); peaks(turn=float(A.get('turn', 88)), down=float(A.get('down', 6))); station(lambda n, x, y: x < 640 and y > -210 and not (n in ('tower', 'deflector')))
+    A, w, s = opt(); T = time.time(); SUN = float(A.get('sun', 50)); sky('klop16', SUN, .8, (SUN, float(A.get('high', 5)), 9, (1, .55, .26), .6)); apron(); peaks(turn=float(A.get('turn', 88)), down=float(A.get('down', 6))); station(lambda n, x, y: x < 640 and y > -210 and not (n in ('tower', 'deflector')))
     j = take('peregrine_down', snowskin); z = .02 - low(j); print('tyres', z); j.location = (0, 0, -500)
     for y in (105, 80, 55, 30, 5, -45, -70, -95, -120, -145): again(j, (199, y, -low(j)), 270)
     put('tower', (372, 62, 0), 90)
