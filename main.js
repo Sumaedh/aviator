@@ -2,7 +2,7 @@
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
 import { AIR, createStage, loadRelief, air } from './gfx.js';
-import { createWorld, loadGround, loadStock, loadCrowd, loadTrees, holed, capped } from './world.js';
+import { createWorld, loadGround, loadStock, hands, loadCrowd, loadTrees, holed, capped } from './world.js';
 import { watch as radar, chart } from './mfd.js';
 import { buildAircraft, buildParked, enter, holdfast, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
 import { busy, loadPit } from './pit.js';
@@ -30,7 +30,7 @@ import { ACES } from './aces.js';
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator', PHONE = matchMedia('(pointer: coarse)').matches;
 // A phone has the memory for half of it: every model's picture over 1024 points is halved as it comes in.
 if (PHONE && window.createImageBitmap) { const make = createImageBitmap; window.createImageBitmap = async (from, ...how) => { const full = await make(from, ...how); if (Math.max(full.width, full.height) <= 1024) return full; const half = await make(full, { resizeWidth: full.width >> 1, resizeHeight: full.height >> 1, resizeQuality: 'medium', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); full.close(); return half; }; }
-const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage;
+const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage; hands(stage.renderer);
 const world = createWorld(scene, stage.renderer), fx = createFx(scene, camera, stage), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle(), solid = battle.solid = createSolid(world, battle, fx);
 radar(battle);   // the jets' screens show who is up there
 const breaks = (o, what, stuff, fell) => solid.add(o, what, (p, d, r) => { const cut = fell?.(p); fx.debris(p, d, cut ? 90 : 44, 0.8, stuff); if (cut) p.y -= r * 0.3; fx.burn(p, r, battle.time + 75); p.addScaledVector(d, r * 0.3); if (cut) p.y += r * 0.9; holed(p, cut ? -r : r); });

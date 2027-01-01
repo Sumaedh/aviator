@@ -18,7 +18,7 @@ export { loadTrees } from './trees.js';
 import { createSkerry, HEAD } from './skerry.js';
 import { createBridge } from './bridge.js';
 import { ISLES, ISLES_GLSL, BASIN } from './isles.js';
-export { loadStock } from './stock.js';
+export { loadStock, hands } from './stock.js';
 export { loadCrowd } from './crowd.js';
 import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, terrainHeight, inland, RELIEF, WAVES, dotPixels, DOTS_GLSL } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
