@@ -24,6 +24,7 @@ const hidden = (g, p) => { const n = Math.ceil(Math.hypot(p.x - g.x, p.z - g.z) 
 const rnd = (s = 1) => (Math.random() * 2 - 1) * s, ZERO = new Vector3();
 
 // Where to point so that rounds fired now meet the target: bullets keep the shooter's velocity and drop with gravity.
+const LATE = [{ n: 0.6, g: 0.52, wait: 0.9 }, { n: 0.7, g: 0.62, wait: 0.5 }, { n: 0.65, g: 0.57, wait: 0.7 }], OUT = [[null, 0.06], [null, 0.3], [0, 0.6], [0.4, 0.1], [-0.4, 0.1], [0.8, 0.15], [-0.8, 0.15], [0.5, 0.6], [-0.5, 0.6], [0, 1.1], [1.5, 0.3], [-1.5, 0.3]], upA = new Vector3();   // late(): the pull it counts on (share of what the wing can do, share of the limit), seconds until it bites; the ways out: how far round (null: the way he asks to go), how steeply
 const RELOAD = 12, CATCH = 0.13, HOLD = 0.2, REACH = 0.35;   // seconds; radians off the nose where sight() takes hold and lets go; radians a second it follows
 export function leadDirection(from, fromVel, to, toVel, muzzle, out) {
   let t = from.distanceTo(to) / muzzle;
@@ -171,19 +172,32 @@ export class Battle {
     ac.pastT = past ? (ac.pastT || 0) + dt : 0; if (ac.pastT > 0.5) return ac.sighted = false; if (!ac.sighted) S.copy(e);   // straight onto him: led there at a steady rate the nose arrived still turning and went 15 degrees past
     const off = Math.acos(clamp(S.dot(e), -1, 1)), k = off < 1e-4 ? 1 : Math.min(1, REACH * dt / off); S.lerp(e, k).normalize(); ac.sighted = true; return out.copy(S) && true;
   }
-  /** Assisted, wheels up: is this the last moment to pull up? Follows the path of a pull that begins once the wings are level, half a second at a time, against the ground under it; until the wings are level the lift goes on pulling where it pulls now (`fall`). */
-  late(ac) {
-    if (ac.onGround || ac.gearDown || !ac.alive) { ac.saving = 0; return false; }
-    const s = ac.spec, v = ac.vel, V = Math.max(1, v.length()), n = clamp(0.6 * (ac.ias / s.vStall) ** 2, 1.3, s.gMax * 0.52), up = clamp(a.set(0, 1, 0).applyQuaternion(ac.quat).y, -1, 1), wait = 0.9 + Math.acos(up) / s.pMax * 1.2, fall = Math.min(0, ac.g * up - 1) * G, room = ac.saving ? 40 : clamp(ac.agl * 0.5, 3, 15), flat = Math.max(1, Math.hypot(v.x, v.z));   // once it has hold it climbs to 40 m before it lets go
-    if (ac.saving && v.y < 3) return true;
-    for (let t = 0.5, y = ac.pos.y, x = ac.pos.x, z = ac.pos.z, path = Math.asin(clamp(v.y / V, -1, 1)); t <= 10; t += 0.5) {
-      const c = Math.cos(path), on = clamp(t - wait, 0, 0.5); path = Math.min(1.1, path + (fall * c * (0.5 - on) + (n - c) * G * on) / V); y += Math.sin(path) * V * 0.5; const k = Math.cos(path) * V / flat * 0.5; x += v.x * k; z += v.z * k;
-      if (y < surface(x, z, y).h + room) { ac.saving = 1; return true; } if (path > 0.5 && y > ac.pos.y + 200 && !ac.saving) break;
-    }
-    return (ac.saving = Math.max(0, (ac.saving || 0) - 1 / 60)) > 0;   // the way is clear: another second, or somebody still pushing brings it straight back. Never below zero: a leftover of -0.01 counted as still saving, and took the nose whenever it pointed down, at any height (release 52)
+  /** Flies on in thought: after `delay` seconds the flight path swings toward heading h1 and climb angle g1, pulling n g. Seconds until it is less than `room` metres over the ground, 99 when it stays clear for T seconds and until it has come round. */
+  trace(ac, h1, g1, n, delay, T, room) {
+    const v = ac.vel, V = Math.max(30, v.length()), swing = (n - 1) * G / V, fall = Math.min(0, ac.g * a.set(0, 1, 0).applyQuaternion(ac.quat).y - 1) * G / V, q = 0.25; let h = Math.atan2(v.x, -v.z), g = Math.asin(clamp(v.y / V, -1, 1)), { x, y, z } = ac.pos;
+    for (let t = q; t <= 14; t += q) {
+      const on = clamp(t - delay, 0, q), c = Math.max(0.15, Math.cos(g)), dh = Math.atan2(Math.sin(h1 - h), Math.cos(h1 - h)), dg = g1 - g, k = Math.min(1, swing * on / Math.max(1e-6, Math.hypot(dh * c, dg))); if (t > T && Math.abs(dh) < 0.05 && dg < 0.05) return 99;
+      h += dh * k; g += dg * k + fall * c * (q - on); const s = V * q; y += Math.sin(g) * s; x += Math.sin(h) * Math.cos(g) * s; z -= Math.cos(h) * Math.cos(g) * s; if (y < surface(x, z, y).h + room) return t;
+    } return 99; }
+  /** Assisted, wheels up: has he run out of ways to miss the ground? `want` is where he asks to point the nose (the path lies below it by the angle of attack). If that meets the ground within eight seconds, the ways out are tried one after another: the same way a little higher, straight up, a turn to either side.
+   *  While one of them is still open nothing happens, however low or close to a wall he is: in a fjord there is always a wall ahead. The way he is already turning counts at once, the others only after the roll into them.
+   *  When the last one closes, haul() flies the one that comes off best. `meets`: seconds to the ground the way he is going, for the warning; `helped`: when it last had hold of him (missile sites do not count what it makes him show). */
+  late(ac, want) {
+    ac.meets = 99; if (ac.onGround || ac.gearDown || !ac.alive) { ac.saving = 0; return false; }
+    const s = ac.spec, v = ac.vel, V = Math.max(1, v.length()), nA = ((ac.ias || V) / s.vStall) ** 2, hard = clamp(0.9 * nA, 1.5, s.gMax * 0.85), h0 = Math.atan2(v.x, -v.z), g0 = Math.asin(clamp(v.y / V, -1, 1)), bank = Math.atan2(-a.set(1, 0, 0).applyQuaternion(ac.quat).y, upA.set(0, 1, 0).applyQuaternion(ac.quat).y), still = (ac.spun = Math.abs(ac.omega.z) > s.pMax * 0.6 ? (ac.spun || 0) + 1 : 0) < 42, calm = still && g0 > -0.35, L = LATE[calm ? 1 : still && Math.abs(bank) < 0.8 ? 2 : 0], easy = clamp(L.n * nA, 1.5, s.gMax * L.g), h = want ? Math.atan2(want.x, -want.z) : h0, g = want ? Math.asin(clamp(want.y, -1, 1)) - clamp(ac.alpha / Math.max(1, ac.g), 0, 0.15) : g0, room = clamp(ac.agl * 0.5, 3, 15);
+    const turn = Math.atan2(Math.sin(h - h0), Math.cos(h - h0)); ac.meets = this.trace(ac, h, g, hard * 0.8, 0.35, 8, clamp(ac.agl * 0.4, 2, 12)); if (ac.meets > (ac.saving && g > -0.1 ? 7 : 8) && (!ac.saving || v.y > -1)) { ac.saving = 0; return false; }
+    const his = Math.abs(turn) > 0.05 && calm && (Math.abs(bank) > 0.3 || Math.abs(ac.omega.z) > 0.5) ? Math.sign(turn) : 0, W = ac.way ??= [0, 0];
+    const roll = side => L.wait + Math.abs(bank - Math.sign(side || 0) * 1.3) / s.pMax * 1.2;
+    if (!ac.saving && Math.abs(bank) > 0.8 && ac.meets > 0.8 * (L.wait + Math.abs(bank) / s.pMax * 1.2 + clamp(0.5 - g0, 0.1, 2) * V / (easy - 1) / G)) return false;   // not soon enough to matter
+    if (!ac.saving || (ac.meets > 4 && g > -0.25 && ac.held++ > 30)) for (let i = -1; i < OUT.length; i++) { const k = i < 0 ? ac.open || 0 : i, [side, climb] = OUT[k], mine = his && (side == null || Math.sign(side) === his); if (this.trace(ac, side == null ? h : h0 + side, Math.max(climb, side == null ? g : 0), mine ? clamp(0.7 * nA, 1.5, s.gMax * 0.65) : easy, (mine ? 0.3 + Math.abs(bank - his * 1.3) / s.pMax : roll(side)) + (ac.saving ? 0.3 : 0), Math.abs(bank) > 0.3 && Math.abs(bank) < 2 ? 4 : 7, mine ? 10 : room) === 99) { ac.open = k; ac.saving = 0; return false; } }
+    if (!ac.saving || (ac.saving += 1) > 15) { ac.helped = this.time; if (!ac.saving) ac.held = 0; let best = ac.saving ? this.trace(ac, W[0], W[1], hard, 0.2, 6, 3) + 0.5 + W[1] / 2 : -1; ac.saving = 1;   // looked at again four times a second; a way once taken is kept unless another is clearly better
+      for (const [side, climb] of OUT) { const to = side == null ? h : h0 + side, up = Math.max(climb, 0.3), t = this.trace(ac, to, up, hard, roll(side), 6, 3) + up / 2; if (t > best) { best = t; W[0] = to; W[1] = up; } } }
+    return true;
   }
-  /** Where the nose goes while late() holds: up and ahead, and steeper than the path it is already on when a hillside is in the way. shortcut: it never turns, so a propeller fighter low and slow against a cliff still hits it; look to both sides if that turns out to happen to people. */
-  haul(ac, out) { const v = ac.vel, h = Math.atan2(v.x, -v.z), e = clamp(Math.asin(v.y / Math.max(1, v.length())) + 0.35, 0.45, 1.2); return out.set(Math.sin(h) * Math.cos(e), Math.sin(e), -Math.cos(h) * Math.cos(e)); }
+  /** The same look ahead for who flies without the help: on round the bend he is in, for the warning. */
+  ahead(ac) { const v = ac.vel, bank = Math.atan2(-a.set(1, 0, 0).applyQuaternion(ac.quat).y, upA.set(0, 1, 0).applyQuaternion(ac.quat).y), on = Math.abs(bank) > 0.3 && ac.g > 1.3; return ac.meets = ac.onGround ? 99 : this.trace(ac, Math.atan2(v.x, -v.z) + (on ? Math.sign(bank) * 1.5 : 0), Math.asin(clamp(v.y / Math.max(1, v.length()), -1, 1)), on ? ac.g : 1.05, 0, 4, 10); }
+  /** Where the nose goes while late() holds. Out of a dive it is led further up than the way needs, or the pull would ease off before the ground is missed. */
+  haul(ac, out) { const v = ac.vel, g = Math.asin(clamp(v.y / Math.max(1, v.length()), -1, 1)), [h, climb] = ac.way, e = clamp(climb + Math.max(0, climb - g) * 1.5, climb, 1.2); return out.set(Math.sin(h) * Math.cos(e), Math.sin(e), -Math.cos(h) * Math.cos(e)); }
   shoot(owner, pos, dir, gun, ownerIdx) {
     if (this.nb >= MAXB) return;
     const i = this.nb++, B = this.b, vel = owner.vel || ZERO;
@@ -277,8 +291,8 @@ export class Battle {
       g.t -= dt;
       let best = null, bd = g.range;
       if (g.ridge && (g.peek = (g.peek || 0) - dt) > 0) { best = g.aim?.alive ? g.aim : null; if (best) bd = best.pos.distanceTo(g.pos); }   // (looking is a walk over the land: four times a second is enough)
-      else for (const ac of this.aircraft) { if (!ac.alive || ac.team === g.team || ac.agl < (g.kind === 'sam' && !g.ridge ? 160 : 15)) continue; const dist = ac.pos.distanceTo(g.pos); if (dist < bd && !(g.ridge && hidden(g.pos, ac.pos))) { bd = dist; best = ac; } }
-      if (g.ridge) { if (g.peek <= 0) g.peek = 0.25; const was = g.seen || 0; g.seen = best ? was + dt : Math.max(0, was - dt); if (best?.player && was < 0.4 && g.seen >= 0.4) this.events.push({ type: 'seen', g }); }   // `ridge`: it sees whatever no hill hides from it, and needs a moment to make sure
+      else for (const ac of this.aircraft) { if (!ac.alive || ac.team === g.team || ac.agl < (g.kind === 'sam' && !g.ridge ? 160 : 15) || (g.ridge && this.time - ac.helped < 4)) continue; const dist = ac.pos.distanceTo(g.pos); if (dist < bd && !(g.ridge && hidden(g.pos, ac.pos))) { bd = dist; best = ac; } }
+      if (g.ridge) { if (g.peek <= 0) g.peek = 0.25; if (best && best !== g.who) { g.who = best; g.seen = 0; } const was = g.seen || 0; g.seen = best ? was + dt : Math.max(0, was - dt); if (best?.player && was < 0.4 && g.seen >= 0.4) this.events.push({ type: 'seen', g }); }   // `ridge`: it sees whatever no hill hides from it, and needs a moment to make sure, for each one anew
       g.aim = best;
       if (!best || (g.ridge && g.seen < g.ridge)) continue;
       if (g.kind === 'aaa') { // bursts of flak with imperfect lead
