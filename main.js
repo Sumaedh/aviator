@@ -1,7 +1,7 @@
 // Aviator: ties the flight and combat core to the picture, the controls, the menus, the save file, the network and the sound.
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
-import { AIR, createStage, loadRelief, air } from './gfx.js';
+import { AIR, createStage, loadRelief, loadSkylight, air } from './gfx.js';
 import { SKY } from './cloud.js';
 import { createWorld, loadGround, loadStock, hands, handed, loadCrowd, loadTrees, holed, capped } from './world.js';
 import { watch as radar, chart } from './mfd.js';
@@ -59,6 +59,7 @@ const crafts = [], parked = [], objects = new THREE.Group(); scene.add(objects);
 let here = 0, all = 0, closed = null; const loads = [], part = (mb, what, p) => { all += mb; loads.push(p = p.catch(e => console.warn(what + ' did not load:', e)).then(() => { here += mb; if (closed) stage.warm(); })); return p; };   // what has come is handed to the graphics driver while the rest is still on its way
 stage.eager = !TEST;
 part(4, 'relief (flying over the plain formula)', params.get('relief') !== '0' ? loadRelief(handed('relief')) : Promise.resolve()).then(chart);   // the jets' map is drawn from the land as it is then
+part(1, 'the light among the buildings', loadSkylight(handed('skylight')));
 part(4, 'the people', loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }));
 part(4, 'fire and smoke', loadBillows(stage.renderer).then(() => { window.__billows = true; }).catch(e => console.warn('fire and smoke did not load:', e)));
 part(26, 'the town', loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); return pictures; }).then(() => AIR.uVol.value.made).then(() => { window.__stock = true; }));   // and the clouds' pattern

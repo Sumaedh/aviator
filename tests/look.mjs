@@ -1,7 +1,7 @@
 // The picture's own sums. The far shadow map (shade.js): every place it should cover falls inside it, whichever way the sun stands, and it moves in whole points. The town's outline (terrain.js): lamps stand only where there is a street, lanes start at the town.
 import * as THREE from 'three';
 import { readFileSync, readdirSync } from 'fs';
-import { TOWN, LANES, built, lampAt, lane } from '../terrain.js';
+import { TOWN, HOME, LANES, built, lampAt, lane } from '../terrain.js'; import { STANDS, HANGARS, SHELTERS } from '../field.js'; import { BOXES, CELL, LAYERS, ACROSS, DOWN } from '../skylight.js';
 let bad = 0; const check = (ok, what) => { if (!ok) { bad++; console.log('BAD', what); } };
 const src = readFileSync(new URL('../shade.js', import.meta.url), 'utf8'), body = src.slice(src.indexOf('export function frame'), src.indexOf('export function createShade')).replace('export ', '');   // on its own: the rest of the file wants a browser
 const frame = new Function('THREE', 'REACH', 'AWAY', 'SIZE', body + 'return frame;')(THREE, 1024, 10000, 2048), eye = new THREE.OrthographicCamera(), v = new THREE.Vector3(), was = new THREE.Vector3();
@@ -29,4 +29,8 @@ for (const [a, b, c, d] of LANES) { check(lane(TOWN.x + (a + c) / 2, TOWN.z + (b
   const psnr = 10 * Math.log10(255 ** 2 / (e / (S * S * 3))), a = Math.sqrt(ea / S / S); console.log('phone picture', psnr.toFixed(1), 'dB, alpha', a.toFixed(1)); check(psnr > 25 && a < 4, `a phone's packed picture is the picture (${psnr.toFixed(1)} dB, alpha off by ${a.toFixed(1)})`); }
 // The picture workers ask for the pictures before anything else has come that says how many there are.
 for (const [set, n] of new Function(readFileSync(new URL('../pack.js', import.meta.url), 'utf8').match(/const SETS = .*?;/)[0] + 'return SETS;')()) { const k = readdirSync(new URL(`../assets/${set}`, import.meta.url)).filter(f => /^\d+\.webp$/.test(f)).length; check(k === n, `pack.js asks for ${n} pictures of assets/${set}, there are ${k}`); }
+// The worked-out skylight: its picture has the size skylight.js says, and its boxes cover the town and everything on the airbase.
+{ const f = readFileSync(new URL('../assets/skylight.webp', import.meta.url)), w = f.readUInt16LE(26) & 16383, h = f.readUInt16LE(28) & 16383; check(f.toString('latin1', 12, 16) === 'VP8 ' && w === 2 * ACROSS && h === DOWN * (LAYERS + 1), `skylight.webp is ${w} by ${h}`);
+  const into = ([x, z, a, b], px, pz) => px > x + 6 && px < x + a * CELL - 6 && pz > z + 6 && pz < z + b * CELL - 6; for (let c = 0; c < TOWN.nx; c++) for (let r = 0; r < TOWN.nz; r++) if (built(c, r)) for (const e of [0, 1]) check(into(BOXES[0], TOWN.x + (c + e) * TOWN.px, TOWN.z + (r + e) * TOWN.pz), `town outside its box of skylight: block ${c}, ${r}`);
+  for (const [x, z] of [...STANDS.map(z => [208, z]), ...HANGARS.map(z => [330, z]), ...SHELTERS.map(z => [250, z])]) check(into(BOXES[1], HOME.x + x, HOME.z + z), `airbase outside its box of skylight: ${x}, ${z}`); }
 console.log(bad ? bad + ' bad' : 'all passed'); process.exit(bad ? 1 : 0);
