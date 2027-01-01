@@ -55,7 +55,7 @@ body.flying:not(.bars):not(.walk)::after { display: none; }   /* a blended layer
 <canvas id="view"></canvas>
 <canvas id="hud"></canvas><button id="hold" class="pb" tabindex="-1" data-key="KeyP">Pause</button>
 <div id="iris"></div>
-<div id="cap" hidden data-size="m"><b id="capWho"></b><p id="capText"></p><small id="capGo"></small></div>
+<div id="cap" hidden data-size="m"><b id="capWho"></b><p id="capText"></p><div id="capPick" hidden></div><small id="capGo"></small></div>
 <div id="dip" hidden></div><div id="cine" hidden><div id="cineText"></div></div><div id="photo" hidden>Drag to look round · wheel to zoom · S saves the picture · Esc goes back</div>
 
 <style>
@@ -97,6 +97,7 @@ body.flying:not(.bars):not(.walk)::after { display: none; }   /* a blended layer
 #cap[data-size="s"] { --cs: 14px; } #cap[data-size="l"] { --cs: 21px; } #cap[data-size="xl"] { --cs: 26px; } #cap.bare { background: none; border-color: transparent; text-shadow: 0 1px 3px #000, 0 0 14px #000; } #cap.in { opacity: 0; clip-path: inset(0 100% 0 0); translate: 0 10px; transition: none; }
 @media (min-height: 1200px) and (pointer: fine) { #cap { --cs: 20px; width: min(950px, calc(100vw - 32px)); } #cap[data-size="s"] { --cs: 17px; } #cap[data-size="l"] { --cs: 26px; } #cap[data-size="xl"] { --cs: 32px; } #cap.radio { width: min(680px, calc(100vw - 520px)); } }   /* a tall screen: the instruments grow with it, so the words do too */
 #capWho { display: block; font: 700 calc(var(--cs) * .68)/1 var(--mono); color: var(--lit); margin-bottom: 7px; } #capText { margin: 0; font: 400 var(--cs)/1.45 var(--sans); color: var(--text); } #capText em { display: block; margin-top: 8px; font-style: normal; font-size: .82em; color: var(--dim); } #capText kbd { font-size: .85em; }
+#capPick { display: flex; flex-wrap: wrap; gap: 10px; } #capPick[hidden] { display: none; } #capPick .chip { flex: 1 1 250px; justify-content: flex-start; min-height: 44px; padding: 11px 14px; font-size: calc(var(--cs) * .94); line-height: 1.25; } #capPick .chip:hover { filter: brightness(1.3); } @media (pointer: coarse) { #capPick kbd { display: none; } }
 #capGo { display: block; min-height: 1em; margin-top: 8px; font: 400 calc(var(--cs) * .62)/1 var(--mono); color: var(--go); text-align: right; }
 #capText span { display: inline-block; animation: capWord .34s cubic-bezier(.2, .8, .2, 1) var(--t) both, capSaid .5s ease-out calc(var(--t) + .1s) both; } #capText em { animation: capRest .5s ease-out var(--end) both; } #cap.in span, #cap.in em, #cap.in u { animation: none; }
 #capWho i { display: inline-flex; align-items: center; gap: 2px; height: 1em; margin-left: 10px; vertical-align: -.12em; } #capWho u { width: 2px; height: 100%; background: var(--lit); transform: scaleY(.15); animation: capBar .34s ease-in-out calc(var(--k) * -.13s) infinite alternate, capDone .3s linear var(--end) forwards; } #capWho u:nth-child(1) { --k: 1; } #capWho u:nth-child(2) { --k: 4; } #capWho u:nth-child(3) { --k: 2; } #capWho u:nth-child(4) { --k: 5; } #capWho u:nth-child(5) { --k: 3; }

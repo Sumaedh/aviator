@@ -2,6 +2,9 @@
 // A scene: id, the chapter it comes before, title and place for the black card, `sky` [land, hour, weather, sun straight in at the window], `light` (what each kind of light looks like on the screen),
 // `lay` (what lies about: see home.js), `cast` { name: [x, z, turn, clip, tuck] } (tuck: how far the feet are drawn back under a chair, degrees) and `beats`. A beat is [who, words, more]; `who` null is a silence of `secs`.
 // more: as (how it is meant: a feeling from FACES in people.js; the face, the body and the recorded voice all take it), feel { name: feeling } for those who listen, cam (a name in CAMS or [from, at, lens]), to (where the camera drifts), act { name: clip | [x, z, turn, clip] to walk there | { once: clip } | { at: [x, z, turn, clip] } to be there | { gone: true } }, look { name: whom or [x, y, z] }, fx { flash, shake, light, lay, sound }, secs, off (heard, not seen).
+// The story is not one line. A silence may carry `ask: [[label, [beats]], ...]` and `pick: 'key'`: the scene waits there for the player's own answer, plays that answer's beats and keeps its number in save.tale[key] (home.js, ask() in main.js).
+// Answer 0 is always the story as it was first written, so a save with no answer in it reads as 0. A beat with `when: tale => ...` is only played if that is true: what was answered before, and what the flying left behind
+// (tale.owed: you shot the fighter off Sabre in chapter 9; tale.dry: Rook had to break the doors; tale.mercy: the Magpie was let go in chapter 10). A scene seen before this was built is played once more for its question.
 // Metres indoors: +x right, +z away from the big window. The pilot speaks as 'pilot' and is shown under the player's own callsign: no line may need his name.
 export const CAMS = {
   wide: [[2.6, 1.6, 2.2], [-0.8, 0.95, -1.2], 60], kitchen: [[-2.35, 1.5, 0.7], [1, 0.85, -1.5], 50], hearth: [[0.7, 1.3, 1.5], [-2.6, 0.85, 0.2], 46], table: [[0.3, 1.5, 1.2], [0.3, 0.95, -2.4], 46],
@@ -27,8 +30,9 @@ export const ACTS = [
       ['nell', 'That one’s for you. He wrote it at Christmas and wouldn’t let me post it. It’s been on the mantel ever since.', { as: 'sad', cam: 'mantel', to: [[-2.0, 1.42, 0.3], [-2.66, 1.38, 0.4], 24], off: true }],
       ['pilot', 'And the lamp? I looked for it from the boat. There was nothing there.', { as: 'hurt', cam: [[-0.5, 1.45, -1.9], [0.75, 1.42, 0.3], 30] }],
       ['nell', 'It went out with him. I’m selling, when somebody wants it. How long are you home for?', { as: 'angry', cam: 'a' }],
-      ['pilot', 'As long as they need me at the field.', { as: 'hard', cam: [[-0.5, 1.45, -1.9], [0.75, 1.42, 0.3], 28] }],
-      ['nell', 'Then you’ll be able to watch me sell it.', { as: 'angry', cam: 'a', to: [[0.5, 1.26, -1.8], [-0.86, 1.14, -1.4], 26] }]] },
+      [null, '', { pick: 'h1', cam: [[-0.5, 1.45, -1.9], [0.75, 1.42, 0.3], 28], feel: { pilot: 'hurt' }, look: { pilot: 'nell', nell: 'pilot' }, ask: [
+        ['As long as they need me.', [['pilot', 'As long as they need me at the field.', { as: 'hard', cam: [[-0.5, 1.45, -1.9], [0.75, 1.42, 0.3], 28] }], ['nell', 'Then you’ll be able to watch me sell it.', { as: 'angry', cam: 'a', to: [[0.5, 1.26, -1.8], [-0.86, 1.14, -1.4], 26] }]]],
+        ['Longer than last time.', [['pilot', 'Longer than last time. If you’ll have me.', { as: 'hurt', cam: [[-0.5, 1.45, -1.9], [0.75, 1.42, 0.3], 28] }], ['nell', 'Your bed’s made up. It’s been made up for ten years. Don’t read anything into it.', { as: 'wry', cam: 'a', to: [[0.5, 1.26, -1.8], [-0.86, 1.14, -1.4], 26] }]]]] }]] },
   { id: 'h2', before: 'n2', title: 'They All Do', place: 'Skerry Point. The same evening', sky: ['spring', 'golden', 'clear'], light: EVE, lay: [...tea, letter, ['plate', 0.75, 0.745, -1.42, 0]],
     cast: { nell: [-0.86, -1.42, 90, 'sit', 15], pilot: [0.3, -0.7, 180, 'sit'] }, beats: [
       [null, '', { cam: 'wide', to: [[2.3, 1.55, 1.8], [-0.8, 0.95, -1.2], 56], secs: 3.4 }],
@@ -38,8 +42,9 @@ export const ACTS = [
       ['nell', 'Dad had a thing he used to say about that.', { tune: 'count', as: 'sad', cam: 'overA' }],
       ['pilot', 'Anyone can leave.', { as: 'hard', cam: 'c' }],
       ['nell', 'Finish it.', { as: 'angry', cam: 'a' }],
-      ['pilot', 'You know how it ends.', { as: 'hurt', cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 30] }],
-      ['nell', 'I do. I wanted to know if you did.', { as: 'hurt', cam: 'a' }],
+      [null, '', { pick: 'h2', cam: 'c', feel: { pilot: 'hurt' }, look: { pilot: 'nell', nell: 'pilot' }, ask: [
+        ['You know how it ends.', [['pilot', 'You know how it ends.', { as: 'hurt', cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 30] }], ['nell', 'I do. I wanted to know if you did.', { as: 'hurt', cam: 'a' }]]],
+        ['He never finished it.', [['pilot', 'I can’t. He never finished it. The boat had gone.', { as: 'hurt', cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 30] }], ['nell', 'He finished it. You weren’t there to hear it. That’s all.', { as: 'sad', cam: 'a' }]]]] }],
       [null, '', { cam: 'glass', to: [[0.7, 1.45, -0.9], [-0.1, 1.42, -2.9], 38], secs: 3.4 }]] },
   { id: 'h3', before: 'n3', title: 'Rook Comes to Tea', place: 'Skerry Point. 10:40', sky: ['temperate', 'day', 'clear'], light: DAY, lay: [...tea, ['cup', 0.95, 0.745, -1.35, 130], ['cake', 0.05, 0.745, -1.6, 10], letter],
     cast: { nell: [-0.86, -1.42, 90, 'sit', 15], pilot: [0.3, -0.7, 180, 'sit'], rook: [1.46, -1.42, -90, 'chair', 15] }, beats: [
@@ -47,7 +52,8 @@ export const ACTS = [
       ['rook', 'So this is the house with the light. My whole first winter I came home on it.', { as: 'warm', cam: 'b' }],
       ['nell', 'It was a good light. More cake?', { as: 'warm', cam: 'a' }],
       ['rook', 'I’ve had three. Yes. Your brother flies like a man late for something.', { as: 'glad', cam: 'b' }],
-      ['nell', 'He’s flying away from something. He’s always been good at it.', { tune: 'lamp', as: 'wry', cam: 'overA' }],
+      ['nell', 'He’s flying away from something. He’s always been good at it.', { tune: 'lamp', as: 'wry', cam: 'overA', when: t => t.h1 !== 1 }],
+      ['nell', 'He’s flying away from something. He says he isn’t, this time. We’ll see.', { tune: 'lamp', as: 'wry', cam: 'overA', when: t => t.h1 === 1 }],
       ['pilot', 'I’m sitting here, you know.', { as: 'wry', cam: 'c' }],
       ['rook', 'Sabre says he turns in too close. Young Pike says he wants to be him. I say he’ll learn, or he won’t.', { as: 'wry', cam: 'b', act: { rook: { once: 'chair_shrug' } } }],
       ['nell', 'And who watches him while he learns?', { as: 'afraid', cam: 'a' }],
@@ -64,13 +70,16 @@ export const ACTS = [
       ['nell', 'It’s what he did, every night, with the boats. He never went to bed on a wrong number.', { as: 'sad', cam: 'a', to: [[0.45, 1.26, -1.8], [-0.86, 1.14, -1.4], 25] }],
       ['pilot', 'I used to think he was working.', { as: 'sad', cam: [[-0.6, 1.5, -1.95], [0.9, 1.45, 0.2], 15] }],
       ['nell', 'So did I. The voice on your radio does it too. Ines. She rang here to tell me you were all in. She didn’t need to do that.', { as: 'warm', cam: 'a' }],
-      ['pilot', 'I’ll come on Sunday. A proper dinner. I promise.', { as: 'warm', cam: [[-0.6, 1.5, -1.95], [0.9, 1.45, 0.2], 30] }],
+      [null, '', { pick: 'h4', cam: [[-0.6, 1.5, -1.95], [0.9, 1.45, 0.2], 30], feel: { pilot: 'tired' }, look: { pilot: 'nell', nell: 'pilot' }, ask: [
+        ['Promise her Sunday.', [['pilot', 'I’ll come on Sunday. A proper dinner. I promise.', { as: 'warm', cam: [[-0.6, 1.5, -1.95], [0.9, 1.45, 0.2], 30] }]]],
+        ['Don’t promise.', [['pilot', 'I’d say Sunday, and I’d mean it, and then there’d be a siren. When I can, Nell.', { as: 'tired', cam: [[-0.6, 1.5, -1.95], [0.9, 1.45, 0.2], 30] }], ['nell', 'That’s the first true thing anybody’s said in this kitchen all year.', { as: 'wry', cam: 'a' }]]]] }],
       ['nell', 'Drink your tea.', { as: 'warm', cam: 'overA' }]] },
   { id: 'h5', before: 'n5', title: 'Sunday', place: 'Skerry Point. Sunday, 16:30', sky: ['autumn', 'golden', 'clear', true], light: LOW, lay: [['plate', -0.3, 0.745, -1.42, 0], ['plate', 0.3, 0.745, -1.24, 0], ['pot', 0.42, 0.745, -1.55, 40], ['bottle', 0.7, 0.745, -1.7, 0], letter],
     cast: { nell: [-0.55, -0.55, 30, 'stand'], pilot: [1.5, 2.0, 200, 'stand'] }, beats: [
       [null, '', { cam: 'table', to: [[0.3, 1.45, 0.8], [0.3, 0.9, -2.4], 44], secs: 3.4 }],
       ['pilot', 'I can’t stay. They’re flying us out to the carrier tonight.', { as: 'hard', cam: 'door' }],
-      ['nell', 'You promised me Sunday.', { as: 'hurt', cam: [[1.0, 1.5, 0.95], [-0.55, 1.42, -0.55], 32] }],
+      ['nell', 'You promised me Sunday.', { as: 'hurt', cam: [[1.0, 1.5, 0.95], [-0.55, 1.42, -0.55], 32], when: t => t.h4 !== 1 }],
+      ['nell', 'You said when you could. I laid the table anyway.', { as: 'hurt', cam: [[1.0, 1.5, 0.95], [-0.55, 1.42, -0.55], 32], when: t => t.h4 === 1 }],
       ['pilot', 'There’s a war, Nell.', { as: 'angry', cam: [[-0.2, 1.52, 0.4], [1.5, 1.5, 2.0], 28] }],
       ['nell', 'There was always something, with you. It was school, and then it was flying, and now it’s a war.', { as: 'angry', cam: [[0.9, 1.5, 0.75], [-0.55, 1.42, -0.55], 30], act: { nell: 'sad' } }],
       ['pilot', 'There are four hundred men on that convoy. Somebody has to count them in as well.', { tune: 'lamp', as: 'angry', cam: [[-0.2, 1.52, 0.4], [1.5, 1.5, 2.0], 26] }],
@@ -161,7 +170,8 @@ export const ACTS = [
       ['nell', 'He lit it every night. Even in the fog, when there was nothing out there to see it. I thought he was being stubborn.', { as: 'hurt', cam: [[-0.7, 1.48, 0.0], [-1.9, 1.44, 0.75], 15] }],
       ['pilot', 'I’ve written one too. To the Magpie’s mother. Ines knew the name of the town.', { as: 'sad', cam: 'c' }],
       ['nell', 'What do you say to her?', { as: 'sad', cam: [[-0.7, 1.48, 0.0], [-1.9, 1.44, 0.75], 15], act: { nell: 'stand' } }],
-      ['pilot', 'That he was the best I ever saw. That I went round once more, in case. And that there’s a house here, with a light.', { as: 'hurt', cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 29] }],
+      ['pilot', 'That he was the best I ever saw. That I went round once more, in case. And that there’s a house here, with a light.', { as: 'hurt', cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 29], when: t => !t.mercy }],
+      ['pilot', 'That her son is the best I ever saw. That I’d sooner not meet him twice. And that there’s a house here, with a light.', { as: 'warm', cam: 'c', to: [[-0.36, 1.28, -1.94], [0.3, 1.14, -0.72], 29], when: t => t.mercy === 1 }],
       ['ines', 'All stations, this is Lighthouse. All stations. Ostrand has asked for terms. The cease-fire is from seventeen ten tomorrow. Bring them home.', { tune: 'lit', as: 'hurt', cam: [[-0.75, 1.22, 1.4], [-1.35, 0.92, 2.57], 38], off: true, fx: { sound: 'set' } }],
       ['nell', 'Go to bed. You’ve got one more to fly, and I’ll be counting.', { as: 'warm', cam: 'wide' }]] },
   { id: 'h12', title: 'Seven Came Back', place: 'Skerry Point. Sunday, three weeks later', sky: ['spring', 'golden', 'clear', true], light: LOW, lay: [['plate', -0.3, 0.745, -1.42, 0], ['plate', 0.3, 0.745, -1.24, 0], ['plate', 0.95, 0.745, -1.42, 0], ['cake', 0.3, 0.745, -1.45, 10], ['bottle', 0.62, 0.745, -1.68, 0], ['cup', -0.15, 0.745, -1.7, 20], ['pot', 0.0, 0.745, -1.55, 40]],
@@ -175,8 +185,11 @@ export const ACTS = [
       ['pilot', 'Is that all right, Nell? His chair?', { as: 'hurt', cam: [[-2.2, 1.5, -1.2], [-1.2, 1.5, -0.25], 32] }],
       ['nell', 'It’s a chair. Somebody ought to be sitting in it.', { as: 'warm', cam: 'a', act: { pilot: { at: [-1.67, -0.69, 72, 'chair', -6] } } }],
       ['corrie', 'There. I’ve waited ten years to see that.', { as: 'warm', cam: 'rocker', off: true }],
-      ['irena', 'Forgive me. The door was open. I had a letter, from this house. It said there was a light.', { tune: 'lit', as: 'afraid', cam: [[0.1, 1.5, 0.7], [1.6, 1.42, 2.1], 32], act: { irena: { at: [1.6, 2.1, 195, 'talk2'] } } }],
+      ['irena', 'Forgive me. The door was open. I had a letter, from this house. It said there was a light.', { tune: 'lit', as: 'afraid', cam: [[0.1, 1.5, 0.7], [1.6, 1.42, 2.1], 32], act: { irena: { at: [1.6, 2.1, 195, 'talk2'] } }, when: t => !t.mercy }],
+      ['irena', 'Forgive me. The door was open. I had a letter, from this house. My son is home, and he will not say who let him go. It said there was a light.', { tune: 'lit', as: 'warm', cam: [[0.1, 1.5, 0.7], [1.6, 1.42, 2.1], 32], act: { irena: { at: [1.6, 2.1, 195, 'talk2'] } }, when: t => t.mercy === 1 }],
       ['nell', 'There is. Come in out of the wind. Pike, up. Let the lady sit.', { as: 'warm', cam: 'a', look: { nell: 'irena' } }],
+      ['nell', 'I took the board down this morning. It was only frightening the gulls.', { as: 'glad', cam: 'a', look: { nell: 'pilot' }, when: t => (t.h1 === 1) + (t.h2 === 1) + (t.h4 === 1) >= 2 }],   // the house: kept if he was open with her at least twice, and still for sale if not
+      ['nell', 'The man comes about the house on Monday. You could be here, when he comes.', { as: 'sad', cam: 'a', look: { nell: 'pilot' }, when: t => (t.h1 === 1) + (t.h2 === 1) + (t.h4 === 1) < 2 }],
       ['nell', 'You’ve left the lamp on. It’s still light out.', { as: 'wry', cam: 'overA', look: { nell: 'pilot' } }],
       ['pilot', 'Somebody might be late.', { as: 'warm', cam: 'rocker', to: [[-0.5, 1.18, -0.17], [-1.75, 1.12, -0.72], 33] }],
       [null, '', { cam: 'glass', to: [[0.6, 1.45, -1.0], [-0.1, 1.42, -2.9], 36], secs: 4 }]] }];
@@ -208,8 +221,9 @@ ACTS.push(
       ['sabre', 'Very touching. You turned in at two hundred yards today.', { tune: null, as: 'hard', cam: P.sabre, look: { sabre: 'pilot' } }],
       ['pilot', 'I hit what I was shooting at.', { as: 'angry', cam: [[1.85, 1.52, -1.85], [1.1, 1.52, -0.8], 28], look: { pilot: 'sabre' } }],
       ['sabre', 'It was a target. It wasn’t shooting back. One day you’ll get somebody killed, and it won’t be you.', { as: 'angry', cam: P.sabre, to: [[1.6, 1.52, -1.8], [2.3, 1.5, -0.78], 23], look: { sabre: 'pilot' } }],
-      ['pilot', 'You’ve got the best score on that board. What are you afraid of?', { as: 'hard', cam: [[1.85, 1.52, -1.85], [1.1, 1.52, -0.8], 26], look: { pilot: 'sabre' } }],
-      ['sabre', 'Counting. My last number two flew just like you. His is the third from the left.', { as: 'hurt', cam: P.sabre, look: { sabre: [0.49, 1.9, -1.4] }, then: [3.4, { cam: P.dusty, to: [[0.6, 1.88, -0.85], [0.49, 1.93, -1.4], 20] }] }],
+      [null, '', { pick: 'p1', cam: [[1.85, 1.52, -1.85], [1.1, 1.52, -0.8], 26], look: { pilot: 'sabre' }, feel: { pilot: 'angry', sabre: 'hard' }, ask: [
+        ['What are you afraid of?', [['pilot', 'You’ve got the best score on that board. What are you afraid of?', { as: 'hard', cam: [[1.85, 1.52, -1.85], [1.1, 1.52, -0.8], 26], look: { pilot: 'sabre' } }], ['sabre', 'Counting. My last number two flew just like you. His is the third from the left.', { as: 'hurt', cam: P.sabre, look: { sabre: [0.49, 1.9, -1.4] }, then: [3.4, { cam: P.dusty, to: [[0.6, 1.88, -0.85], [0.49, 1.93, -1.4], 20] }] }]]],
+        ['Then show me.', [['pilot', 'Then fly with me tomorrow, and show me where it goes wrong.', { as: 'hard', cam: [[1.85, 1.52, -1.85], [1.1, 1.52, -0.8], 26], look: { pilot: 'sabre' } }], ['sabre', 'I showed the last one. He flew just like you. His is the third from the left.', { as: 'hurt', cam: P.sabre, look: { sabre: [0.49, 1.9, -1.4] }, then: [3.4, { cam: P.dusty, to: [[0.6, 1.88, -0.85], [0.49, 1.93, -1.4], 20] }] }]]]] }],
       ['rook', 'Right! No funerals in here before ten. Pike! Count them in!', { as: 'glad', cam: [[-0.95, 1.5, -0.3], [-2.1, 1.52, -1.0], 30], act: { rook: { at: [-2.1, -1.0, 100, 'stand'] } }, look: { rook: 'pike' }, fx: { sound: 'low' }, feel: { pike: 'glad', bess: 'warm', corrie: 'warm', pilot: 'calm' } }],
       ['crowd', 'One!', { cam: P.pike, all: ['pike'], hooks: 'mmdmmmm....w', give: { pike: 'mug' }, act: { pike: 'hold' }, fx: { sound: 'hook' } }],
       ['crowd', 'Two!', { cam: [[0.95, 1.5, 0.0], [0.27, 1.52, 1.1], 34], all: ['ned', 'pike'], hooks: 'mmd.mmm....w', give: { ned: 'mug' }, act: { ned: { at: [0.27, 1.1, 150, 'hold'] } }, fx: { sound: 'hook' } }],
@@ -263,10 +277,12 @@ ACTS.push(
       ['bess', 'You’ve had a glass for a fortnight. I’ve been dusting that.', { as: 'hurt', cam: P.bess, look: { bess: 'pilot' } }],
       ['sabre', 'I’m not counting nine. I’ve counted nine before.', { as: 'hard', cam: [[1.25, 1.52, -1.5], [1.95, 1.5, -0.72], 36], look: { sabre: 'pilot' }, act: { sabre: 'stand' }, give: { sabre: null }, then: [1.5, { cam: P.mine, reach: { sabre: [1.49, 1.86, -1.33] } }, [2.5, { hooks: '..d........w', give: { sabre: 'mug' }, fx: { sound: 'hook' } }]] }],
       ['pilot', 'I thought I was going to get somebody killed.', { as: 'hurt', cam: P.pilot, look: { pilot: 'sabre' } }],
-      ['sabre', 'I haven’t changed my mind. Take the mug.', { as: 'wry', cam: [[1.25, 1.52, -1.5], [1.95, 1.5, -0.72], 33], look: { sabre: 'pilot' }, act: { sabre: 'hold' } }],
+      ['sabre', 'I haven’t changed my mind. Take the mug.', { as: 'wry', cam: [[1.25, 1.52, -1.5], [1.95, 1.5, -0.72], 33], look: { sabre: 'pilot' }, act: { sabre: 'hold' }, when: t => !t.owed }],
+      ['sabre', 'You got somebody home instead. Me. Take the mug.', { as: 'warm', cam: [[1.25, 1.52, -1.5], [1.95, 1.5, -0.72], 33], look: { sabre: 'pilot' }, act: { sabre: 'hold' }, when: t => t.owed === 1 }],
       ['pilot', 'Ten.', { as: 'warm', cam: P.pilot, give: { pilot: 'mug', sabre: 'pint' }, fx: { sound: 'down' } }],
       ['crowd', 'Ten!', { tune: 'pub', cam: P.crowd, all: ['pike', 'ned', 'gil', 'jo', 'may', 'rook', 'corrie', 'bess'], fx: { sound: ['cheer', 'clink', 'murmur'] }, give: { pilot: 'pint', may: 'pint' }, toast: ['pike', 'ned', 'gil', 'jo', 'may', 'corrie', 'pilot', 'sabre'], feel: { pilot: 'glad', pike: 'glad', rook: 'glad', corrie: 'glad', sabre: 'warm', bess: 'glad', ned: 'glad', gil: 'glad', jo: 'glad', may: 'glad', hale: 'warm' } }],
       [null, '', { cam: [[-2.3, 1.6, 1.9], [0.9, 1.35, -0.9], 52], to: [[-1.9, 1.6, 1.5], [0.9, 1.4, -0.9], 48], give: { rook: 'pint' }, look: { rook: 'jo' }, toast: ['rook', 'pike', 'ned', 'gil', 'jo', 'may', 'corrie', 'pilot', 'sabre'], secs: 3.4 }],
+      ['pike', 'Rook says the second bomb was his. He’s told the whole bar. Twice.', { as: 'glad', cam: [[0.05, 1.5, -1.85], [-0.1, 1.52, -0.55], 28], look: { pike: 'pilot' }, feel: { rook: 'wry', pilot: 'wry' }, when: t => t.dry === 1 }],
       ['hale', 'One more, Bess. The white one.', { tune: null, as: 'hard', cam: [[2.0, 1.55, -1.95], [2.75, 1.58, -0.75], 28], look: { hale: 'bess' }, fx: { sound: 'quiet' }, feel: { pilot: 'afraid', bess: 'sad', corrie: 'hurt', pike: 'calm', rook: 'calm', sabre: 'calm' } }],
       ['bess', 'Nobody’s touched that since February.', { as: 'hurt', cam: P.bess, look: { bess: 'hale' } }],
       ['hale', 'No. I think it’s time somebody did.', { as: 'warm', cam: [[2.0, 1.55, -1.95], [2.75, 1.58, -0.75], 26], look: { hale: 'bess' } }],
