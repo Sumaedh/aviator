@@ -18,7 +18,7 @@ export { loadTrees } from './trees.js';
 import { createSkerry, HEAD } from './skerry.js';
 import { createBridge } from './bridge.js';
 import { ISLES, ISLES_GLSL, BASIN } from './isles.js';
-export { loadStock } from './stock.js';
+export { loadStock, hands, handed } from './stock.js';
 export { loadCrowd } from './crowd.js';
 import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, terrainHeight, inland, RELIEF, WAVES, dotPixels, DOTS_GLSL } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -29,10 +29,8 @@ const DOTS = { value: new THREE.DataTexture(dotPixels(), 512, 512) }; DOTS.value
 // through a single sampler. Layers: 0 grass, 1 alpine meadow, 2 rock, 3 sand, 4 snow, 5 asphalt, 6 forest canopy, 7 crop rows, 8 apron concrete, 9 old tarmac. Each tile averages a quarter of white,
 // so until the sheet has loaded a flat quarter-grey stands in and the land looks as it did without photographs.
 const GROUND_N = 10, GROUND = { value: groundArray(new Uint8Array(GROUND_N * 4).fill(137), 1) };
-function groundArray(data, size) { const t = new THREE.DataArrayTexture(data, size, size, GROUND_N); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; }
-export function loadGround(url, size = 1024) { return new Promise((done, fail) => { const im = new Image(); im.onerror = () => fail(new Error(url)); im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d', { willReadFrequently: true }), data = new Uint8Array(size * size * 4 * GROUND_N);
-  for (let i = 0; i < GROUND_N; i++) { x.drawImage(im, (i % 2) * 1024, (i >> 1) * 1024, 1024, 1024, 0, 0, size, size); data.set(x.getImageData(0, 0, size, size).data, i * size * size * 4); }
-  GROUND.value.dispose(); GROUND.value = groundArray(data, size); done(); }; im.src = url; }); }
+function groundArray(data, size) { const t = new THREE.DataArrayTexture(data, size, size, GROUND_N); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.onUpdate = () => { t.image.data = null; }; t.needsUpdate = true; return t; }   // 42 MB, only weight once the chip has them
+export const loadGround = come => come.then(data => { GROUND.value.dispose(); GROUND.value = groundArray(data, Math.sqrt(data.length / 4 / GROUND_N)); });
 
 // ---------------------------------------------------------------- terrain: nested grids, heights computed in the vertex shader
 const N = 128, CELLS = [12, 48, 192, 768];
@@ -226,7 +224,7 @@ export function createTerrain(scene, renderer) {
   return { near: exact ? levels[0] : null, update(p) {
     const all = relief !== AIR.uReliefOn.value; relief = AIR.uReliefOn.value;
     levels.forEach(l => { const snap = l.cell * 4, x = Math.round(p.x / snap) * snap, z = Math.round(p.z / snap) * snap, c = l.centre.value; if (!all && c.x === x && c.y === z) return; c.set(x, z);
-      if (exact) { const was = renderer.getRenderTarget(), u = quad.material.uniforms; u.uCell.value = l.cell; u.uCentre.value = c; renderer.setRenderTarget(l.grid); quad.render(renderer); renderer.setRenderTarget(was); } });
+      if (exact) { const was = renderer.getRenderTarget(), u = quad.material.uniforms; u.uCell.value = l.cell; u.uCentre.value = c; renderer.setRenderTarget(l.grid); const n = renderer.missed; quad.render(renderer); if (renderer.missed !== n) relief = -1; renderer.setRenderTarget(was); } });
     levels.forEach((l, i) => { if (i) { const f = levels[i - 1]; l.hole.set(f.centre.value.x, f.centre.value.y, N / 2 * f.cell - f.cell * 2.5, 0); } });   // they overlap a little: with only their edges touching, a dotted line of daylight showed between the two
   } };
 }
@@ -234,10 +232,10 @@ export function createTerrain(scene, renderer) {
 // ---------------------------------------------------------------- sea: Gerstner swell near the camera, wave normals, sky reflection, foam
 const WATER_COMMON = `const vec4 WV[6] = vec4[](${WAVES.map(w => `vec4(${w.map(v => v.toFixed(5))})`)});
   float calm(vec2 p) { vec2 d = abs(p - vec2(${(BASIN[0] + BASIN[1]) / 2}.0, ${(BASIN[2] + BASIN[3]) / 2}.0)) - vec2(${(BASIN[1] - BASIN[0]) / 2}.0, ${(BASIN[3] - BASIN[2]) / 2}.0); return smoothstep(0.0, 26.0, max(d.x, d.y)); }   // 0 in the harbour, behind its breakwater\n`;
-const DEPTH = { value: null };   // over the whole map, one pixel to 24 m, drawn once: the land's height (how deep the water is) and how far the shore is, in metres, below nothing at sea
+const DEPTH = { value: null }; let plumb = null;   // over the whole map, one pixel to 24 m, drawn once: the land's height (how deep the water is) and how far the shore is, in metres, below nothing at sea
 function sound(renderer) { const S = RELIEF.shore, far = S && new THREE.DataTexture(S, RELIEF.nx, RELIEF.nz, THREE.RedFormat); if (far) { far.unpackAlignment = 1; far.needsUpdate = true; } const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'), t = new THREE.WebGLRenderTarget(RELIEF.nx, RELIEF.nz, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RGFormat, depthBuffer: false }), was = renderer.getRenderTarget();
-  const quad = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { ...AIR, uFar: { value: far } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: `${TERRAIN_GLSL}\nuniform sampler2D uFar; void main() { float h = max(terrainH(uReliefBox.xy + gl_FragCoord.xy * ${RELIEF.cell}.0), -400.0); gl_FragColor = vec4(h, ${far ? '(texelFetch(uFar, ivec2(gl_FragCoord.xy), 0).r * 255.0 - 128.0) * 2.0' : 'clamp(h * 12.0, -254.0, 254.0)'}, 0.0, 1.0); }`, depthTest: false, depthWrite: false }));
-  renderer.setRenderTarget(t); quad.render(renderer); renderer.setRenderTarget(was); quad.material.dispose(); far?.dispose(); DEPTH.value?.dispose(); DEPTH.value = t.texture; }
+  const n = renderer.missed, quad = plumb ||= new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { ...AIR, uFar: { value: null }, uHas: { value: false } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: `${TERRAIN_GLSL}\nuniform sampler2D uFar; uniform bool uHas; void main() { float h = max(terrainH(uReliefBox.xy + gl_FragCoord.xy * ${RELIEF.cell}.0), -400.0); gl_FragColor = vec4(h, uHas ? (texelFetch(uFar, ivec2(gl_FragCoord.xy), 0).r * 255.0 - 128.0) * 2.0 : clamp(h * 12.0, -254.0, 254.0), 0.0, 1.0); }`, depthTest: false, depthWrite: false }));
+  quad.material.uniforms.uFar.value = far; quad.material.uniforms.uHas.value = !!far; renderer.setRenderTarget(t); quad.render(renderer); renderer.setRenderTarget(was); far?.dispose(); DEPTH.value?.dispose(); DEPTH.value = t.texture; if (renderer.missed !== n) return false; quad.material.dispose(); plumb = null; return true; }
 const NEAR = [[0, 0], [250, 0], [-250, 0], [0, 250], [0, -250]];
 export function createSea(scene, renderer) { let relief = -1;
   const R = 128, pos = [], idx = [], n = 2 * R + 1, warp = i => Math.sign(i) * Math.pow(Math.abs(i) / R, 2.7) * 150000;
@@ -302,7 +300,7 @@ export function createSea(scene, renderer) { let relief = -1;
       }` });
   const clear = new THREE.ShaderMaterial({ uniforms: { ...mat.uniforms, uSheer: { value: 1 } }, vertexShader: mat.vertexShader, fragmentShader: mat.fragmentShader, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });   // the water round the camera, where a shore is near: laid over the bottom, not in place of it
   const mesh = new THREE.Mesh(fine.g, mat), core = new THREE.Mesh(fine.core, mat); mesh.name = 'sea'; mesh.add(core); for (const m of [mesh, core]) { m.frustumCulled = false; m.renderOrder = 6; } mesh.onBeforeRender = (r, s, camera) => now.aim(camera); scene.add(mesh);
-  return { tone(c) { const u = mat.uniforms; u.uShoal.value.fromArray(c.shoal); u.uDeep.value.setRGB(...c.deep); u.uSand.value.setRGB(...(c.ice ? [0.72, 0.76, 0.82] : c.hot ? [0.8, 0.74, 0.6] : c.mix[1] ? [0.55, 0.4, 0.24] : [0.48, 0.43, 0.32])); u.uIce.value = c.ice || 0; }, update(p, lite) { now = lite ? coarse : fine; mesh.geometry = now.g; core.geometry = now.core; if (relief !== AIR.uReliefOn.value) { relief = AIR.uReliefOn.value; sound(renderer); } mat.uniforms.uOrigin.value.set(p.x, p.z); core.material = p.y < 460 && NEAR.some(([a, b]) => Math.abs(inland(p.x + a, p.z + b)) < 254) ? clear : mat; } };
+  return { tone(c) { const u = mat.uniforms; u.uShoal.value.fromArray(c.shoal); u.uDeep.value.setRGB(...c.deep); u.uSand.value.setRGB(...(c.ice ? [0.72, 0.76, 0.82] : c.hot ? [0.8, 0.74, 0.6] : c.mix[1] ? [0.55, 0.4, 0.24] : [0.48, 0.43, 0.32])); u.uIce.value = c.ice || 0; }, update(p, lite) { now = lite ? coarse : fine; mesh.geometry = now.g; core.geometry = now.core; if (relief !== AIR.uReliefOn.value) { relief = sound(renderer) ? AIR.uReliefOn.value : -1; } mat.uniforms.uOrigin.value.set(p.x, p.z); core.material = p.y < 460 && NEAR.some(([a, b]) => Math.abs(inland(p.x + a, p.z + b)) < 254) ? clear : mat; } };
 }
 
 // ---------------------------------------------------------------- built things

@@ -31,8 +31,8 @@ const blanket = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMa
       gl_FragColor = s / sum; }` }));
 MARKS.push(blanket.material); blanket.frustumCulled = false; blanket.renderOrder = 2.5; blanket.visible = false; blanket.layers.set(2);
 
-// Two kinds of cellular noise and one smooth one in a block that repeats in every direction: r billowy cloud shape, g b a ever finer wisps. Made once, at start-up.
-export function cloudVolume(n = 64) {
+// Two kinds of cellular noise and one smooth one in a block that repeats in every direction: r billowy cloud shape, g b a ever finer wisps. Worked out once, at start-up, on another core: it takes a laptop two seconds.
+function billows(n) {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, out = new Uint8Array(n * n * n * 4);
   const cells = f => { const p = new Float32Array(f * f * f * 3).map(rnd); return (x, y, z) => { x *= f; y *= f; z *= f; const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z); let m = 9;   // distance to the nearest of a set of scattered points
     for (let c = -1; c < 2; c++) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const o = (((k + c + f) % f * f + (j + b + f) % f) * f + (i + a + f) % f) * 3, dx = i + a + p[o] - x, dy = j + b + p[o + 1] - y, dz = k + c + p[o + 2] - z, d = dx * dx + dy * dy + dz * dz; if (d < m) m = d; }
@@ -42,7 +42,13 @@ export function cloudVolume(n = 64) {
   const w4 = cells(4), w8 = cells(8), w14 = cells(14), w20 = cells(20), s4 = lattice(4), s8 = lattice(8), s16 = lattice(16);
   for (let k = 0, o = 0; k < n; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++, o += 4) { const x = i / n, y = j / n, z = k / n, a = w4(x, y, z), b = w8(x, y, z), c = w14(x, y, z), d = w20(x, y, z);
     const smooth = s4(x, y, z) * 0.55 + s8(x, y, z) * 0.3 + s16(x, y, z) * 0.15, bill = a * 0.6 + b * 0.3 + c * 0.1; out[o] = 255 * Math.min(1, Math.max(0, bill * 0.62 + smooth * 0.5)); out[o + 1] = 255 * b; out[o + 2] = 255 * c; out[o + 3] = 255 * d; }
-  const t = new THREE.Data3DTexture(out, n, n, n); t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.needsUpdate = true; return t;
+  return out;
+}
+/** The block as a texture, blank until `made` keeps its promise. */
+export function cloudVolume(n = 64) {
+  const t = new THREE.Data3DTexture(null, n, n, n); t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  const fill = out => { t.image.data = out; t.needsUpdate = true; };
+  t.made = new Promise((ok, no) => { const src = URL.createObjectURL(new Blob([`${billows}\npostMessage(billows(${n}));`])), w = new Worker(src); w.onmessage = e => { w.terminate(); URL.revokeObjectURL(src); ok(e.data); }; w.onerror = no; }).catch(() => billows(n)).then(fill); return t;
 }
 
 const DEPTH = `uniform sampler2D tDepth; uniform vec4 uProj; uniform vec2 uNF, uSize; uniform float uD;   // uProj: how wide the view is and where its middle lies; uNF: near and far; uD: full pixels to one small one
