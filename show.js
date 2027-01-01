@@ -1,8 +1,8 @@
-// First Light: two of the squadron's best fight through the morning cloud, seen from outside, before chapter 3. Both flights were flown once by the game's own physics and pilots (tools/show.mjs writes assets/show/<era>.bin)
+// Loser Buys: two of the squadron's best fight through the morning cloud, seen from outside, before chapter 3. Both flights were flown once by the game's own physics and pilots (tools/show.mjs writes assets/show/<era>.bin)
 // and are only played back here: nothing is simulated while it runs, so every player sees the same fight through the same clouds (main.js holds the clouds' clock to the record's).
 import { Vector3, Quaternion } from 'three';
 
-export const SHOW = { before: 'n3', bit: 15, title: 'First Light', place: 'Over Kestrel Field. 06:40', sky: ['golden', 'temperate', 'clear'] };   // the record was flown under this sky: cloud.js SKY cover 0.4, x 0, z 0
+export const SHOW = { before: 'n3', bit: 15, title: 'Loser Buys', place: 'Over Kestrel Field. 07:10', sky: ['golden', 'temperate', 'clear'] };   // the record was flown under this sky: cloud.js SKY cover 0.4, x 0, z 0
 const RATE = 20, ROW = 12, STAMP = new URL(import.meta.url).search;   // the record: 20 rows a second, twelve numbers for each of the two (place, attitude, throttle, reheat, g, aileron, elevator)
 const CAST = { jet: ['peregrine', 'condor'], prop: ['swift', 'marlin'] }, NAMES = ['Sabre', 'Pike'], PAINT = { jet: ['airshow', 'aggressor'], prop: ['testpilot', 'aggressor'] };   // pale against blue in both eras: from below the Swift's airshow paint is as blue as the Marlin
 const HALE = 'Wing Commander Hale';
@@ -25,7 +25,7 @@ const SHOTS = {
     { t: 42, on: 1, at: [2.5, 3, 12], fov: 7, to: 1, lag: 0.4 },   // what he sees: she goes into the grey
     { t: 45.6, on: 1, at: [7, 1.6, -17], fov: 32, roll: 0.9, lag: 0.3 },   // him, in it
     { t: 48.4, on: 0, at: [-6, 9, 28], fov: 40, aim: [0, -5, -30], roll: 0.35, lag: 0.4 },   // she is over the top of it, in the sun, and rolls in
-    { t: 53, on: 0, line: 1, at: [5, 2.5, 110], fov: 9, to: 0.65, lag: 0.35 },   // behind her: down on to his tail
+    { t: 53, on: 0, line: 1, at: [5, 2.5, 110], fov: 9, to: 0.45, lag: 0.22 },   // behind her: down on to his tail
     { t: 58, on: 0, at: [-5, 1.5, -22], fov: 26, roll: 0.8, lag: 0.3 },   // her: guns
     { t: 61.6, on: 1, line: 1, at: [6, 2.5, 74], fov: 16, to: 0.12, lag: 0.5 },   // him from ahead, her behind him
     { t: 64.6, on: 0, line: 1, at: [18, 10, 110], fov: 11, to: 0.5, lag: 1 },   // both, going home
@@ -42,9 +42,9 @@ const SHOTS = {
     { t: 72.7, on: 1, at: [6, 1.4, -13], fov: 32, roll: 0.9, lag: 0.3 },
     { t: 78, on: 0, at: [-5, 7, 22], fov: 40, aim: [0, -4, -30], roll: 0.35, lag: 0.4 },
     { t: 84, on: 1, line: 1, at: [8, 3, 60], fov: 10, to: 0.12, lag: 0.5 },
-    { t: 89.5, on: 0, line: 1, at: [3, 1.8, 24], fov: 20, to: 0.5, lag: 0.5 },   // over her shoulder, and not through a long lens: down there is only the sea's glitter, which a long lens turns into blotches
+    { t: 89.5, on: 0, at: [-4, 1.2, -16], fov: 26, roll: 0.8, lag: 0.3 },
     { t: 94, on: 1, at: [-5, 1.6, -14], fov: 30, roll: 0.8, lag: 0.3 },
-    { t: 99, on: 0, at: [-4, 1.2, -16], fov: 26, roll: 0.8, lag: 0.3 },
+    { t: 99, on: 0, line: 1, at: [3, 1.8, 24], fov: 20, to: 0.5, lag: 0.5 },   // over her shoulder as she calls guns, and not through a long lens: down there is only the sea's glitter, which a long lens turns into blotches
     { t: 103.4, on: 1, line: 1, at: [5, 2, 30], fov: 16, to: 0.12, lag: 0.5 },
     { t: 106.6, on: 0, line: 1, at: [16, 9, 90], fov: 13, to: 0.5, lag: 1 },
     { t: 113, on: 0, line: 1, at: [-10, 3, 24], by: [1.5, 0.8, 22], fov: 24, to: 0.5, lag: 1 }

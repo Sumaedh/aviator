@@ -1,4 +1,4 @@
-// First Light, the cloud scene before chapter 3 (show.js): both records are whole, the fight in them happens as the game's own rule says (lost when cloud hides her for 0.8 s),
+// Loser Buys, the cloud scene before chapter 3 (show.js): both records are whole, the fight in them happens as the game's own rule says (lost when cloud hides her for 0.8 s),
 // and every camera shot shows what it is for: its subject in the picture and not hidden by cloud, nobody through the lens, and every cut far enough for post.js to see it as one.
 //   node tests/show.mjs            "all passed"
 //   VERBOSE=1 node tests/show.mjs  a table of every shot: how far the camera is from both, how large they are, where they lie, how much cloud is in the way
