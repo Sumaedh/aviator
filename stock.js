@@ -75,8 +75,10 @@ const material = (far, capped) => air(new THREE.MeshStandardMaterial({ side: THR
 // The picture workers (pack.js, started in index.html) are told once which format the chip reads; what they send before anyone has asked for it waits in SETS.
 const SETS = {}, set = k => SETS[k] ??= { come: [], take: null }; let FORM = null, dead = null;
 /** Sets the picture workers going. Call it as soon as there is a renderer: they work while the page is busy. */
-export function hands(renderer) { if (FORM) return FORM; const has = k => renderer.extensions.has(k), how = has('WEBGL_compressed_texture_s3tc') && has('WEBGL_compressed_texture_s3tc_srgb') ? 'bc' : has('WEBGL_compressed_texture_etc') ? 'etc' : ''; FORM = { how, n: how === 'bc' ? 1024 : 512 };
+export function hands(renderer, tile) { if (FORM) return FORM; const has = k => renderer.extensions.has(k), how = has('WEBGL_compressed_texture_s3tc') && has('WEBGL_compressed_texture_s3tc_srgb') ? 'bc' : has('WEBGL_compressed_texture_etc') ? 'etc' : ''; FORM = { how, n: how === 'bc' ? 1024 : 512, tile };
   for (const w of window.__hands) { w.onmessage = ({ data: [k, ...job] }) => { const s = set(k); if (s.take) s.take(job); else s.come.push(job); }; w.onerror = e => { dead = new Error('picture worker: ' + e.message); for (const k in SETS) SETS[k].fail?.(dead); }; w.postMessage(FORM); } return FORM; }
+/** What a hand makes in one piece: 'relief' or 'ground'. */
+export const handed = name => new Promise((done, fail) => { if (dead) return fail(dead); const s = set(name); s.fail = fail; s.take = ([what, why]) => what ? done(what) : fail(new Error(why)); s.come.splice(0).forEach(s.take); });
 /** The pictures in assets/<name>/ as one texture array, once all of them are there. cut: they are cut from sheets of numbers, not of colours, and a quarter as large (the smoke's: pack.js). */
 export function loadPictures(renderer, name, count, cut) { const { how, n: full } = hands(renderer), n = cut ? full >> 2 : full, s = set(name);
   const size = l => { const s = n >> l; return how ? Math.max(1, s >> 2) ** 2 * 16 : s * s * 4; }, mips = Array.from({ length: Math.log2(n) + 1 }, (_, l) => ({ data: new Uint8Array(size(l) * count).fill(how ? 0 : 160), width: n >> l, height: n >> l }));

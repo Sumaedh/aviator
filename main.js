@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { AIR, createStage, loadRelief, air } from './gfx.js';
 import { SKY } from './cloud.js';
-import { createWorld, loadGround, loadStock, hands, loadCrowd, loadTrees, holed, capped } from './world.js';
+import { createWorld, loadGround, loadStock, hands, handed, loadCrowd, loadTrees, holed, capped } from './world.js';
 import { watch as radar, chart } from './mfd.js';
 import { buildAircraft, buildParked, enter, holdfast, animateAircraft, SCHEMES, loadSkins, reskin, repaint, retag, dress, detail, hull } from './models.js';
 import { busy, loadPit } from './pit.js';
@@ -32,7 +32,7 @@ import { ACES } from './aces.js';
 const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator', PHONE = matchMedia('(pointer: coarse)').matches;
 // A phone has the memory for half of it: every model's picture over 1024 points is halved as it comes in.
 if (PHONE && window.createImageBitmap) { const make = createImageBitmap; window.createImageBitmap = async (from, ...how) => { const full = await make(from, ...how); if (Math.max(full.width, full.height) <= 1024) return full; const half = await make(full, { resizeWidth: full.width >> 1, resizeHeight: full.height >> 1, resizeQuality: 'medium', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); full.close(); return half; }; }
-const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage; hands(stage.renderer);
+const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage; hands(stage.renderer, PHONE ? 512 : 1024);
 const world = createWorld(scene, stage.renderer), fx = createFx(scene, camera, stage), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle(), solid = battle.solid = createSolid(world, battle, fx);
 radar(battle);   // the jets' screens show who is up there
 const breaks = (o, what, stuff, fell) => solid.add(o, what, (p, d, r) => { const cut = fell?.(p); fx.debris(p, d, cut ? 90 : 44, 0.8, stuff); if (cut) p.y -= r * 0.3; fx.burn(p, r, battle.time + 75); p.addScaledVector(d, r * 0.3); if (cut) p.y += r * 0.9; holed(p, cut ? -r : r); });
@@ -58,13 +58,13 @@ const crafts = [], parked = [], objects = new THREE.Group(); scene.add(objects);
 // What the world is made of comes in side by side; the loading screen's bar counts it in megabytes. Whatever fails is left out and said in the console.
 let here = 0, all = 0, closed = null; const loads = [], part = (mb, what, p) => { all += mb; loads.push(p = p.catch(e => console.warn(what + ' did not load:', e)).then(() => { here += mb; if (closed) stage.warm(); })); return p; };   // what has come is handed to the graphics driver while the rest is still on its way
 stage.eager = !TEST;
-part(4, 'relief (flying over the plain formula)', params.get('relief') !== '0' ? loadRelief() : Promise.resolve()).then(chart);   // the jets' map is drawn from the land as it is then
+part(4, 'relief (flying over the plain formula)', params.get('relief') !== '0' ? loadRelief(handed('relief')) : Promise.resolve()).then(chart);   // the jets' map is drawn from the land as it is then
 part(4, 'the people', loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }));
 part(4, 'fire and smoke', loadBillows(stage.renderer).then(() => { window.__billows = true; }).catch(e => console.warn('fire and smoke did not load:', e)));
 part(23, 'the town', loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); return pictures; }).then(() => AIR.uVol.value.made).then(() => { window.__stock = true; }));   // and the clouds' pattern
 part(1, 'the trees', loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }));
-part(3, 'the ground', loadGround('assets/ground.webp', PHONE ? 512 : 1024));
-part(8, 'the aircraft', loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return loadBombers(); }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; }));
+part(3, 'the ground', loadGround(handed('ground')));
+const large = loadBombers(); part(8, 'the aircraft', loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return large; }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; }));
 part(2, 'the cockpit', loadPit(save.aircraft)); part(1, 'the sounds', audio.tape);
 let headYaw = 0, headPitch = 0;
 let slowmo = 0, slow = 0.3, killCam = null, radioT = 0, score = null;
@@ -442,7 +442,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 57, NEWS = ['On keys, a gamepad or a phone the nose settles on the enemy you turn onto and no longer swings past him', 'The first bomber level can be won in a propeller fighter without a mouse', 'Grades are fairer: an S in a propeller fighter now has to be earned as in a jet', 'The loading screen takes a little over half the time it did'];
+const RELEASE = 58, NEWS = ['The game opens sooner: pictures, land and clouds are made ready side by side from the first moment', 'On keys, a gamepad or a phone the nose settles on the enemy you turn onto and no longer swings past him', 'The first bomber level can be won in a propeller fighter without a mouse', 'Grades are fairer: an S in a propeller fighter now has to be earned as in a jet'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });

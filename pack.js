@@ -3,13 +3,23 @@
 // to read; without either, plain) makes the smaller copies and packs them.
 const SETS = [['shore', 16], ['stock', 89], ['trees', 17], ['crowd', 28], ['smoke', 42, 6]];   // how many there are in each folder of assets/ (tests/look.mjs counts them); a third number: each is a sheet of that many rows of eight grey pictures, a quarter as large, and four of those make one layer (billow.js)
 const get = async (url, again) => { const r = await fetch(url).catch(e => ({ status: e })); if (r.ok) return r.blob(); if (again) throw new Error('fetch ' + r.status); await new Promise(k => setTimeout(k, 1500)); return get(url, true); };
-let mine = [];
-onmessage = async ({ data: { hand, of, base, how, n } }) => {
-  if (of) { mine = SETS.flatMap(([set, count, rows]) => Array.from({ length: count }, (_, i) => [set, i, rows])).filter((_, j) => j % of === hand).map(([set, i, rows]) => [set, i, get(`${base}${set}/${i}.webp`).catch(e => e), rows]); return; }   // all asked for at once: one after another, the way there and back was most of the wait
+// The land's two large pictures as well: as <img> they came in only as fast as the page's own thread took them off the line, half a megabyte a turn, and were the last to arrive (33 s on the owner's laptop).
+const bare = b => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+async function relief(base) { const [a, normals] = await Promise.all([get(base + 'relief.png').then(bare), get(base + 'relief_n.webp').then(bare)]), { width: w, height: h } = a, x = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0); a.close();
+  const px = x.getImageData(0, 0, w, h).data, rise = new Int16Array(w * h), shore = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) { rise[i] = (px[i * 4] << 8 | px[i * 4 + 1]) - 32768; shore[i] = px[i * 4 + 2]; } return [{ w, h, rise, shore, normals }, [rise.buffer, shore.buffer, normals]]; }
+async function ground(sheet, n) { const a = await bare(await sheet), x = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true }), t = a.width >> 1, count = a.height / t * 2, data = new Uint8Array(n * n * 4 * count);
+  for (let i = 0; i < count; i++) { x.drawImage(a, (i % 2) * t, (i >> 1) * t, t, t, 0, 0, n, n); data.set(x.getImageData(0, 0, n, n).data, i * n * n * 4); } a.close(); return [data, [data.buffer]]; }
+const hand_ = (name, work) => work.then(([what, own]) => postMessage([name, what], own), e => postMessage([name, null, String(e)]));
+let mine = [], land = null, sheet = null;
+onmessage = async ({ data: { hand, of, base, how, n, tile } }) => {
+  if (of) { if (!hand) (land = relief(base)).catch(() => {}); if (hand === Math.min(1, of - 1)) (sheet = get(base + 'ground.webp')).catch(() => {});
+    mine = SETS.flatMap(([set, count, rows]) => Array.from({ length: count }, (_, i) => [set, i, rows])).filter((_, j) => j % of === hand).map(([set, i, rows]) => [set, i, get(`${base}${set}/${i}.webp`).catch(e => e), rows]); return; }   // all asked for at once: one after another, the way there and back was most of the wait
+  if (land) land = hand_('relief', land);   // not before stock.js listens: a word said to nobody is lost
+  if (sheet) await hand_('ground', ground(sheet, tile));
   for (const job of mine) { const [set, i, come, rows] = job, each = rows * 2 || 1; try { const b = await come; job[2] = null; if (b instanceof Error) throw b;
     const c = rows ? n >> 2 : n, W = rows ? c * 8 : c, H = rows ? c * rows : c, im = await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: W, resizeHeight: H }), x = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); im.close(); const all = x.getImageData(0, 0, W, H).data;
     if (!rows) send(set, i, all, n, how); else for (let r = 0; r < each; r++) { const o = new Uint8ClampedArray(c * c * 4), at = (r >> 1) * c * W + (r & 1) * c * 4; for (let y = 0, q = 0; y < c; y++) for (let x = 0; x < c; x++) for (let k = 0; k < 4; k++) o[q++] = all[(at + y * W + x + k * c) * 4]; send(set, i * each + r, o, c, how); } } catch (e) { for (let r = 0; r < each; r++) postMessage([set, i * each + r, null, String(e)]); } }
-  close(); };
+  await land; close(); };
 function send(set, i, d, s, how) { const mips = [];
   for (;;) { mips.push(how === 'bc' ? pack(d, s) : how === 'etc' ? etc(d, s) : new Uint8Array(d.buffer.slice(0))); if (s === 1) break; const h = s >> 1, o = new Uint8ClampedArray(h * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) for (let k = 0; k < 4; k++) { const p = (y * 2 * s + x * 2) * 4 + k; o[(y * h + x) * 4 + k] = (d[p] + d[p + 4] + d[p + s * 4] + d[p + s * 4 + 4] + 2) >> 2; } d = o; s = h; }
   postMessage([set, i, mips], mips.map(m => m.buffer)); }
