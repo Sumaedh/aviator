@@ -4,13 +4,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { AIR } from './gfx.js';
+import { person, self } from './people.js';
 
 export const HELMETS = { white: ['White', '#e8e6df'], black: ['Black', '#17191c'], grey: ['Grey', '#7d858c'], red: ['Red', '#b3201c'], blue: ['Blue', '#1d3f86'], gold: ['Gold', '#c8a15a'], olive: ['Olive', '#4a5536'], orange: ['Orange', '#e8601c'] };
 export const ARTS = { plain: 'Plain', stripe: 'Stripe', twin: 'Twin stripes', split: 'Two-tone', checker: 'Chequers', rays: 'Chevrons' };
 export const VISORS = { smoke: ['Smoke', '#0b0c0e'], gold: ['Gold mirror', '#d9a441'], blue: ['Blue mirror', '#2f6fd0'], silver: ['Silver mirror', '#cfd3d6'], rose: ['Rose mirror', '#c4506a'] };
 export const SUITS = { olive: ['Olive', '#4a5440'], sand: ['Sand', '#a48f68'], navy: ['Navy', '#1f2c44'], black: ['Black', '#1b1d20'], orange: ['Orange', '#c8571b'], grey: ['Grey', '#9aa0a4'] };
-export const LOOK = { helmet: 'white', trim: 'red', art: 'stripe', visor: 'gold', suit: 'olive' };
-export const look = o => { const p = { ...LOOK, ...(o && typeof o === 'object' ? o : {}) }; for (const [k, T] of [['helmet', HELMETS], ['trim', HELMETS], ['art', ARTS], ['visor', VISORS], ['suit', SUITS]]) if (!T[p[k]]) p[k] = LOOK[k]; return p; };   // a saved look with anything unknown put back to the default
+export const HAIRS = { own: 'Natural', black: ['Black', '#12100f'], dark: ['Dark brown', '#2c1b10'], brown: ['Brown', '#54341c'], blond: ['Blond', '#a98752'], red: ['Red', '#5c2c14'], grey: ['Grey', '#85827e'] };
+export const HEADS = { 1: 'pilot', 2: 'pilot1', 3: 'pilot2', 4: 'pilot3', 5: 'pilot4', 6: 'pilot5' };   // the face under the helmet: a file in assets/people each
+export const LOOK = { helmet: 'white', trim: 'red', art: 'stripe', visor: 'gold', suit: 'olive', face: '1', hair: 'own' };
+export const look = o => { const p = { ...LOOK, ...(o && typeof o === 'object' ? o : {}) }; for (const [k, T] of [['helmet', HELMETS], ['trim', HELMETS], ['art', ARTS], ['visor', VISORS], ['suit', SUITS], ['face', HEADS], ['hair', HAIRS]]) if (!T[p[k]]) p[k] = LOOK[k]; return p; };   // a saved look with anything unknown put back to the default
 
 const INFO = { head: [-0.0023, 0.925, -0.0127], min: [-0.4442, -0.0008, -0.1375], max: [0.4405, 0.9999, 0.1024], tall: 1.83 };   // measured by tools/pilot.py on the model at rest: 1 unit tall, face toward +z
 const U = { uMask: { value: null }, uName: { value: null }, uHelm: { value: new THREE.Color() }, uTrim: { value: new THREE.Color() }, uVisor: { value: new THREE.Color() }, uSuit: { value: new THREE.Color() }, uInk: { value: new THREE.Color() },
@@ -64,3 +68,17 @@ export function portrait(renderer, env, o, name, shot = 'bust', turn = -0.3) {
   for (let y = 0; y < h * 2; y++) for (let x = 0; x < w * 2; x++) { const s = ((h * 2 - 1 - y) * w * 2 + x) * 4, d = (y * w * 2 + x) * 4; im.data[d] = lut[px[s]]; im.data[d + 1] = lut[px[s + 1]]; im.data[d + 2] = lut[px[s + 2]]; im.data[d + 3] = px[s + 3]; }   // the buffer is upside down and in linear light
   big.getContext('2d').putImageData(im, 0, 0); out.getContext('2d').drawImage(big, 0, 0, w, h); return out.toDataURL('image/png');
 }
+
+// The pilot without the helmet: one of the six heads of the story's people, in front of a plain backdrop. unmask() fetches the head (1 MB each) and says true once bare() can draw it.
+let booth = null; const sat = new Map(), W = 270, H = 360;
+function backdrop() { const c = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }), x = c.getContext('2d'), g = x.createRadialGradient(128, 104, 10, 128, 120, 190); g.addColorStop(0, '#56616a'); g.addColorStop(1, '#14181b'); x.fillStyle = g; x.fillRect(0, 0, 256, 256); return Object.assign(new THREE.CanvasTexture(c), { colorSpace: THREE.SRGBColorSpace }); }
+/** What the story and the hangar show of a saved look. */
+export function bareLook(p) { self.head = HEADS[p.face]; self.hair = HAIRS[p.hair][1].length > 1 ? HAIRS[p.hair][1] : null; }
+export async function unmask(renderer, p) {
+  const n = HEADS[p.face]; if (sat.get(n)?.root) return true; if (!sat.has(n)) sat.set(n, person('pilot', { head: n })); const P = await sat.get(n); sat.set(n, P); P.play('stand', 0); P.feel('warm', 0.35); for (let i = 0; i < 40; i++) P.tick(1 / 30);
+  if (!booth) { const scene = new THREE.Scene(), key = new THREE.DirectionalLight(0xffe6c8, 4.2), rim = new THREE.DirectionalLight(0xc4d6ee, 1.1), cam = new THREE.PerspectiveCamera(10.5, W / H, 0.1, 30); scene.background = backdrop(); key.position.set(-1.9, 2.9, 2.6); key.target.position.set(0, 1.6, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -0.5, right: 0.5, top: 0.5, bottom: -0.5, near: 0.5, far: 6 }); key.shadow.bias = -0.0006; key.shadow.normalBias = 0.006; rim.position.set(1.8, 2.5, -2.2); rim.target.position.set(0, 1.6, 0); scene.add(key, key.target, rim, rim.target, new THREE.HemisphereLight(0xc9d6e4, 0x40342a, 1.5)); cam.position.set(0, 1.72, 2.3); cam.lookAt(0, 1.665, 0); booth = { scene, cam, rt: new THREE.WebGLRenderTarget(W * 2, H * 2, { type: THREE.HalfFloatType, samples: 4 }) }; }
+  const prev = renderer.getRenderTarget(); booth.scene.add(P.root); renderer.setRenderTarget(booth.rt); const made = renderer.compileAsync(booth.scene, booth.cam); renderer.setRenderTarget(prev); booth.scene.remove(P.root); await made; return true; }
+export function bare(renderer, p, turn = -0.35) { const P = sat.get(HEADS[p.face]); if (!P?.root || !booth) return '';
+  bareLook(p); P.dye(self.hair); P.root.rotation.y = turn; booth.scene.add(P.root); P.root.updateMatrixWorld(true); const prev = renderer.getRenderTarget(), stray = AIR.uStray.value, w = W * 2, h = H * 2, px = new Uint16Array(w * h * 4); AIR.uStray.value = 0; renderer.setRenderTarget(booth.rt); renderer.clear(); renderer.render(booth.scene, booth.cam); renderer.readRenderTargetPixels(booth.rt, 0, 0, w, h, px); renderer.setRenderTarget(prev); AIR.uStray.value = stray; booth.scene.remove(P.root);
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), im = new ImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = ((h - 1 - y) * w + x) * 4, d = (y * w + x) * 4; for (let k = 0; k < 3; k++) { const v = THREE.DataUtils.fromHalfFloat(px[s + k]) * 0.62; im.data[d + k] = 255 * (Math.min(1, v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14))) ** (1 / 2.2); } im.data[d + 3] = 255; }   // a film curve: light skin keeps its colour
+  c.getContext('2d').putImageData(im, 0, 0); return c.toDataURL('image/jpeg', 0.93); }
