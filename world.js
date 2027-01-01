@@ -146,8 +146,8 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           float lag = sNoise(vWp.xz * 0.013), up = 0.1 + 0.34 * (0.5 + 0.5 * sin(6.2832 * (uTime * 0.085 + lag * 0.47))) * (1.0 - snow), lace = 0.6 * sNoise(vWp.xz * 1.3) + 0.4 * sNoise(vWp.xz * 4.1);
           if (h < up) col = mix(col * 0.85, vec3(0.8), smoothstep(0.62, 0.36, lace + 2.6 * (up - h)) * (1.0 - smoothstep(300.0, 900.0, dCam)) * (1.0 - bluff)); }
         float spray_ = wetted(vWp) * (1.0 - smoothstep(0.4, 0.8, snow) * (1.0 - uClimate.x));                          // the waterfall (falls.js): black wet rock beside it, moss where there is a hold, ice in winter
-        if (spray_ > 0.0) { float hold = smoothstep(0.42, 0.68, nMid * 0.5 + dB.x * 0.5) * (1.0 - smoothstep(0.55, 0.85, sheer)) * (1.0 - uClimate.x); col = mix(col, col * mix(0.34, 0.5, uClimate.x), spray_); col = mix(col, vec3(0.022, 0.05, 0.012) * (0.6 + 0.8 * nFine), hold * spray_ * 0.75);
-          float ice = uClimate.x * smoothstep(0.45, 0.62, spray_ * 0.6 + sNoise(vec2(vWp.x + vWp.z, vWp.y * 0.16) * 0.11) * 0.55); col = mix(col, mix(vec3(0.34, 0.5, 0.56), vec3(0.74, 0.82, 0.86), sNoise(vec2(vWp.x + vWp.z, vWp.y * 0.1) * 0.35)), ice); trees *= 1.0 - spray_; snow *= 1.0 - spray_ * (1.0 - ice); wet = max(wet, spray_ * 0.85); }
+        if (spray_ > 0.0) { float hold = smoothstep(0.42, 0.68, nMid * 0.5 + dB.x * 0.5) * (1.0 - smoothstep(0.55, 0.85, sheer)) * (1.0 - uClimate.x); col = mix(col, col * mix(0.24, 0.42, uClimate.x), spray_); col = mix(col, vec3(0.022, 0.05, 0.012) * (0.6 + 0.8 * nFine), hold * spray_ * 0.75);
+          float ice = uClimate.x * smoothstep(0.45, 0.62, spray_ * 0.6 + sNoise(vec2(vWp.x + vWp.z, vWp.y * 0.16) * 0.11) * 0.55); col = mix(col, mix(vec3(0.34, 0.5, 0.56), vec3(0.74, 0.82, 0.86), sNoise(vec2(vWp.x + vWp.z, vWp.y * 0.1) * 0.35)), ice); trees *= 1.0 - spray_; snow *= 1.0 - spray_ * (1.0 - ice); wet = max(wet, spray_ * (0.3 + 0.25 * dB.x)); }
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
         bool land_ = h > 2.5 && tq.x > -640.0 && tq.x < 1000.0 && tq.y > -420.0 && tq.y < 1840.0; vec3 st = land_ ? streets(tq) : vec3(99.0, 99.0, 0.0); vec2 ln = land_ ? lane(tq) : vec2(h > 1.5 ? onIsle.x : 1e3, 0.0);
         bool town = st.z > 0.5 || min(st.x, st.y) < 6.6, strip = abs(q.x) < 30.0 && abs(q.y) < L, field = !strip && q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0;
@@ -278,7 +278,7 @@ ${BOIL_GLSL}
           surf = run * mix(max(back, face), 0.24, smoothstep(3.0, 14.0, px));
           surf = max(surf, 0.85 * smoothstep(0.55 + 0.35 * sin(6.2832 * (uTime * 0.085 + lag * 0.47)), 0.0, vDepth) * (1.0 - rocky));
           surf = max(surf, rocky * smoothstep(20.0, 1.0, off + 16.0 * (sNoise(vWp.xz * 0.06 + uTime * vec2(0.11, -0.07)) - 0.5) + 4.0 * sin(uTime * 0.53 + 9.0 * lag))); surf *= open; }
-        vec2 push = vec2(0.0), wake = wake_(vWp.xz, px, push); surf = max(max(surf, wake.x), boil(vWp.xz, px, push)); g = g * (1.0 - 0.55 * wake.y) + push;
+        vec2 push = vec2(0.0), wake = wake_(vWp.xz, px, push); float churn = boil(vWp.xz, px, push); surf = max(max(surf, wake.x), churn); g = g * (1.0 - 0.55 * wake.y) + push;
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
         float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
         vec3 r = reflect(-v, n); r.y = abs(r.y);
@@ -303,7 +303,7 @@ ${BOIL_GLSL}
           float pack = clamp(1.5 - vDepth / 26.0, 0.0, 1.0), D = clamp(pack + smoothstep(0.34, 0.62, sNoise(vWp.xz * 0.0004 + 4.7) * 0.65 + sNoise(vWp.xz * 0.0017) * 0.35) * 0.9, 0.0, 1.0);
           vec2 q = vWp.xz / 52.0 + (r3.yz + r4.yz) * 0.35, c0 = floor(q); float d1 = 9.0, d2 = 9.0, id = 0.0;
           if (dist < 7000.0) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = c0 + vec2(float(i), float(j)); vec3 h = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9)))) * 43758.5453); float d = length(c + 0.15 + 0.7 * h.xy - q); if (d < d1) { d2 = d1; d1 = d; id = h.z; } else d2 = min(d2, d); }
-          float px = dist / 52000.0, gap = mix(0.42, 0.03, D), rim = d2 - d1 - gap, floe = smoothstep(-px, px + 0.015, rim) * step(id, D * 1.15), ice = mix(floe, D * D * 0.85, smoothstep(2500.0, 7000.0, dist)) * uIce; solid = mix(solid, 1.0, ice);
+          float px = dist / 52000.0, gap = mix(0.42, 0.03, D), rim = d2 - d1 - gap, floe = smoothstep(-px, px + 0.015, rim) * step(id, D * 1.15), ice = mix(floe, D * D * 0.85, smoothstep(2500.0, 7000.0, dist)) * uIce * smoothstep(0.55, 0.1, churn); solid = mix(solid, 1.0, ice);
           vec3 snowy = mix(vec3(0.3, 0.52, 0.6), vec3(0.78, 0.83, 0.88) * (0.86 + 0.28 * sNoise(vWp.xz * 0.13)), max(smoothstep(0.0, 0.09, rim), smoothstep(1500.0, 4000.0, dist)));   // blue at the edge where the sea washes it, snow on top
           col = mix(col, snowy * (uSunCol * max(uSunDir.y, 0.05) * cs * sl * 0.95 + uZenith * 0.75 + uHaze * 0.12), ice); }
         col = mix(mix(uSand * light * 0.9, vec3(0.0), sheer), col, edge); solid = mix(1.0 - sheer, solid, edge);   // and what is really beach, though the coarse far mesh dips under the water there, is painted as beach
