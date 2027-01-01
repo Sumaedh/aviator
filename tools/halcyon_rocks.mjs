@@ -6,8 +6,11 @@ import { terrainHeight as T, inland } from '../terrain.js';
 import { X, Z, kept, floor, FLIGHTS, PADS, TEMPLES } from '../halcyon.js';
 const FILE = new URL('../assets/shore.bin', import.meta.url), W = { 4: 2.4, 5: 9, 6: 2.5, 7: 1.3, 3: 21 }, H = { 4: 1.45, 5: 1.3, 6: 1.85, 7: 0.93, 3: 1.6 }, X0 = -22000, Z0 = -55000, FOOT = 6;
 let seed = 61; const R = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-const old = fs.readFileSync(FILE), rocks = []; let gone = 0;
-for (let i = 0; i < old.length; i += 16) { const x = old.readFloatLE(i), z = old.readFloatLE(i + 4), u = x - X, v = z - Z; if (u > -45 && u < 560 && v > -140 && v < 260 && T(x, z) > FOOT || kept(x, z, 2)) { gone++; continue; } rocks.push([x, z, old.subarray(i, i + 16)]); }
+const old = fs.readFileSync(FILE), rocks = [], LONG = [92, 40, 86, 21]; let gone = 0, moved = 0;
+/** A piece of cliff is up to 100 m long: one whose end would come up through a floor is pushed along its own length until it is clear. Null: nowhere to go. */
+function clear(x, z, b) { const k = (b[15] & 7) + (b[13] >> 7) * 8, half = (b.readUInt16LE(12) & 32767) / 1000 * (LONG[k] || 0) / 2; if (!half) return kept(x, z, 2) ? null : [x, z]; const turn = b.readUInt16LE(10) / 65536 * Math.PI * 2, c = Math.cos(turn), n = -Math.sin(turn);
+  for (let t = 0; t < half * 2; t = t > 0 ? -t : 3 - t) { let hit = false; for (let q = -half; q <= half && !hit; q += 3) hit = kept(x + c * (t + q), z + n * (t + q), 9); if (!hit) return [x + c * t, z + n * t]; } return null; }
+for (let i = 0; i < old.length; i += 16) { const x = old.readFloatLE(i), z = old.readFloatLE(i + 4), u = x - X, v = z - Z, b = old.subarray(i, i + 16), at = u > -45 && u < 560 && v > -140 && v < 260 && T(x, z) > FOOT ? null : clear(x, z, b); if (!at) { gone++; continue; } if (at[0] !== x || at[1] !== z) { moved++; b.writeFloatLE(at[0], 0); b.writeFloatLE(at[1], 4); } rocks.push([at[0], at[1], b]); }
 /** How far a place is from the nearest edge of a flight of stairs, and from the nearest floor. */
 const off = (a, b, c, d, u, v) => Math.hypot(Math.max(a - u, u - b, 0), Math.max(c - v, v - d, 0));
 const stairs = (u, v) => Math.min(...FLIGHTS.map(([a, b, c, w]) => off(a, b, c - w, c + w, u, v))), floors = (u, v) => Math.min(...Object.values(PADS).map(p => off(p[0], p[1], p[2], p[3], u, v)));
@@ -28,12 +31,12 @@ function crag(k, u, v, s, cap, close) { const gu = (T(X + u + 5, Z + v) - T(X + 
 const heap = (u, v) => { const f = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); }, a = u / 34, b = v / 34, i = Math.floor(a), j = Math.floor(b), x = a - i, y = b - j; return (f(i, j) * (1 - x) + f(i + 1, j) * x) * (1 - y) + (f(i, j + 1) * (1 - x) + f(i + 1, j + 1) * x) * y; };
 const under = (u, v, h, r, free) => { let cap = 1e3; for (const q of Object.values(PADS)) if (off(q[0], q[1], q[2], q[3], u, v) < r && h < q[4] - 1) cap = Math.min(cap, q[4] - free); return cap; }; let big = 0;
 for (const [n, k, from, to] of [[12000, 8, 1.1, 1.6], [12000, 8, 0.75, 1.1], [16000, 9, 0.75, 1.15], [12000, 9, 0.45, 0.75]]) for (let i = 0; i < n; i++) { const u = -30 + 575 * R(), v = -125 + 365 * R(), d = stairs(u, v), p = floors(u, v), h = T(X + u, Z + v);
-  const belt = Math.max(1 - Math.max(0, d - 16) / 16, 1 - Math.max(0, p - 15) / 15, 0), loose = Math.max(0, heap(u, v) - 0.72) * (u > 360 ? 3 : 1); if (R() < Math.max(belt, loose)) big += crag(k, u, v, from + (to - from) * R(), under(u, v, h, 26, 1.1), belt > 0.4 ? 0.8 : 1); }
+  const belt = Math.max(1 - Math.max(0, d - 16) / 16, 1 - Math.max(0, p - 15) / 15, 0), loose = u > 330 && v < 160 ? Math.max(0, heap(u, v) - 0.72) * 3 : 0; if (R() < Math.max(belt, loose)) big += crag(k, u, v, from + (to - from) * R(), under(u, v, h, 26, 1.1), belt > 0.4 ? 0.8 : 1); }
 for (const [n, from, to] of [[16000, 10, 19], [20000, 5.5, 10], [26000, 2.6, 5.5], [12000, 1, 2.6]]) for (let i = 0; i < n; i++) {
-  const u = -30 + 575 * R(), v = -125 + 365 * R(), x = X + u, z = Z + v, d = stairs(u, v), p = floors(u, v), size = from + (to - from) * R() ** 1.4, h = T(x, z); if (h < 4) continue;
+  const u = -30 + 575 * R(), v = -125 + 365 * R(), x = X + u, z = Z + v, d = stairs(u, v), p = floors(u, v), size = from + (to - from) * R() ** 1.4, h = T(x, z); if (h < 4 || (v > 160 && size > 1.8)) continue;   // the village starts there (town.js)
   const belt = Math.max(1 - Math.max(0, d - 14) / 14, 1 - Math.max(0, p - 11) / 12, 0), loose = Math.max(0.02, Math.min(1, (heap(u, v) - 0.6) * 5) * (from > 9 ? 0.25 : 0.6));
   if (R() > Math.max(belt, loose) || kept(x, z, size * 0.46 + 0.4) || TEMPLES.some(t => Math.hypot(u - t[1], v - t[2]) < 20 && p < 4)) continue;
   const cap = under(u, v, h, 24, 3.6), slack = belt > 0.5 ? (from > 5 ? 0.5 : 0.62) : 0.9; if (near(u, v, o => Math.hypot(o[0] - u, o[1] - v) < (o[2] + size / 2) * slack)) continue;
-  const q = R(); lay(u, v, size, size > 8 && q < 0.12 ? 5 : q < 0.5 ? 4 : q < 0.9 || size > 2.5 ? 6 : 7, cap); }
+  const q = R(); lay(u, v, size, q < 0.5 ? 4 : q < 0.9 || size > 2.5 ? 6 : 7, cap); }
 rocks.sort((a, b) => Math.floor((a[0] - X0) / 512) - Math.floor((b[0] - X0) / 512) || Math.floor((a[1] - Z0) / 512) - Math.floor((b[1] - Z0) / 512)); fs.writeFileSync(FILE, Buffer.concat(rocks.map(r => r[2])));
-console.log(`${gone} taken out, ${big} crags and ${laid.length} boulders laid (each block of a crag counted); ${rocks.length} rocks in all`);
+console.log(`${gone} taken out, ${moved} pushed aside, ${big} crags and ${laid.length} boulders laid (each block of a crag counted); ${rocks.length} rocks in all`);

@@ -22,7 +22,7 @@ const in_ = ([a, b, c, d], u, v, m) => Math.hypot(Math.max(a - u, u - b, 0), Mat
 /** Whether anything of the hill stands within m metres of here (world metres). */
 export function kept(x, z, m = 0) { const u = x - X, v = z - Z; return u > -60 && u < 420 && v > -140 && v < 170 && (Math.hypot(u - ROUND[0], v - ROUND[1]) < ROUND[2] + m || Object.values(PADS).some(p => in_(p, u, v, m)) || FLIGHTS.some(([a, b, c, w]) => in_([a, b, c - w, c + w], u, v, m))); }
 /** The bare hill round the stairs, where nothing grows but what town.js plants: 1 on it, 0 from 50 m outside. Written twice, here and for the shaders. */
-const HILL = [-30, 560, -100, 240], ease = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+const HILL = [-30, 560, -100, 330], ease = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 export const bare = (x, z) => 1 - ease(Math.hypot(Math.max(HILL[0] - x + X, x - X - HILL[1], 0), Math.max(HILL[2] - z + Z, z - Z - HILL[3], 0)) / 50);
 const f1 = n => n.toFixed(1), box = (a, b, c, d) => `box_(p, vec4(${f1(a)}, ${f1(b)}, ${f1(c)}, ${f1(d)}))`, least = l => l.reduce((a, b) => `min(${a}, ${b})`);
 export const HILL_GLSL = `float box_(vec2 p, vec4 b) { return length(max(max(b.xz - p, p - b.yw), 0.0)); }
