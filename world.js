@@ -15,7 +15,7 @@ import { createShore } from './shore.js';
 import { createBoats, WAKES, WAKE_GLSL } from './boats.js';
 import { createGates } from './gates.js';
 export { loadTrees } from './trees.js';
-import { createSkerry, HEAD } from './skerry.js';
+import { createSkerry, HEAD } from './skerry.js'; import { HILL_GLSL, SOIL_GLSL, X as HALX, Z as HALZ } from './halcyon.js';
 import { createBridge } from './bridge.js';
 import { ISLES, ISLES_GLSL, BASIN } from './isles.js';
 export { loadStock, hands, handed } from './stock.js';
@@ -70,6 +70,8 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         c *= 4.0; if (kC > 0.01) { const mat2 R = mat2(0.6, -0.8, 0.8, 0.6); c *= mix(vec3(1.0), textureGrad(uGround, vec3(R * p / 7.3, L), R * dx / 7.3, R * dy / 7.3).rgb * 4.0, kC * 0.75); }
         return c; }
       ${HEAD}
+      ${HILL_GLSL}
+      ${SOIL_GLSL}
       ${FRAYED}
       ${ISLES_GLSL}
       vec3 mown(vec3 land, vec3 photo) { return mix(vec3(0.088, 0.135, 0.046) * photo, land, clamp(uClimate.x + uClimate.y + uTropic, 0.0, 0.9)); }   // kept grass: gardens and the airfield
@@ -83,7 +85,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         float skyVis = mix(1.0, rl.b, uReliefOn);
         vec3 nGeo = normalize(mix(normalize(vWn), nMap, uReliefOn)); float slope = 1.0 - nGeo.y, h = vWp.y, dCam = distance(vWp, cameraPosition), nearK = 1.0 - smoothstep(350.0, 2200.0, dCam); // fine grain is dropped with distance, before it turns to shimmer
         vec3 dpx = dFdx(vWp), dpy = dFdy(vWp); kC = 1.0 - smoothstep(12.0, 75.0, dCam); float kN = 1.0 - smoothstep(300.0, 1500.0, dCam), kF = smoothstep(4000.0, 14000.0, dCam);                  // which sizes of the ground photographs show at this distance
-        float nBig = sFbm(vWp.xz / 1100.0), nMid = sFbm(vWp.xz / 95.0), nFine = mix(0.5, sNoise(vWp.xz / 6.0), nearK), damp = sNoise(vWp.xz / 430.0 + 31.7) * 0.6 + nBig * 0.4, moist = damp + (nMid - 0.5) * 0.55, open_ = openHead(frayed(vWp.xz)); moist += 0.2 * open_;   // greener in the hollows and by the woods: no field is one colour (grass.js has the same)
+        float nBig = sFbm(vWp.xz / 1100.0), nMid = sFbm(vWp.xz / 95.0), nFine = mix(0.5, sNoise(vWp.xz / 6.0), nearK), damp = sNoise(vWp.xz / 430.0 + 31.7) * 0.6 + nBig * 0.4, moist = damp + (nMid - 0.5) * 0.55, head_ = openHead(frayed(vWp.xz)), hill_ = bareHill(vWp.xz), open_ = max(head_, hill_), soil_ = soil(vWp.xz); moist += 0.2 * head_ - 0.1 * hill_;   // greener in the hollows and by the woods: no field is one colour (grass.js has the same)
         vec3 dA = sNoiseD(vWp.xz / 46.0), dB = sNoiseD(vWp.xz / 9.0); dB.x = mix(0.5, dB.x, nearK);
         // Ground cover: lush where it is wet and low, dry and brown toward the heights, never one flat green.
         vec3 grass = mix(vec3(0.2, 0.17, 0.07), vec3(0.07, 0.12, 0.034), smoothstep(0.36, 0.6, moist));
@@ -98,6 +100,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           forest = mix(forest, mix(mix(vec3(0.2, 0.04, 0.012), vec3(0.33, 0.16, 0.018), smoothstep(0.3, 0.62, tone)), vec3(0.06, 0.075, 0.02), smoothstep(0.72, 0.85, nMid)), uClimate.z * leafy);
           forest = mix(forest, mix(vec3(0.075, 0.135, 0.022), vec3(0.6, 0.36, 0.42), smoothstep(0.6, 0.72, tone) * 0.8), uClimate.w * leafy);                         // spring: new leaves, and wild cherry in flower
           forest = mix(forest, vec3(0.02, 0.066, 0.014), uTropic); }
+        if (hill_ > 0.0) grass = mix(mix(grass, mix(vec3(0.2, 0.17, 0.065), vec3(0.105, 0.12, 0.034), smoothstep(0.44, 0.72, moist)) * (0.86 + 0.28 * nFine), 0.8 * hill_ * (1.0 - uClimate.y)), mix(vec3(0.3, 0.205, 0.13), vec3(0.2, 0.135, 0.085), dB.x) * (0.86 + 0.28 * nFine), soil_);   // halcyon.js
         forest *= 0.6 + 0.8 * dB.x;
         vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * mix(vec3(1.0), vec3(0.5, 0.53, 0.46), uTropic) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
         vec3 sand = mix(mix(vec3(0.55, 0.49, 0.36), vec3(0.6, 0.43, 0.25), uClimate.y), vec3(0.86, 0.8, 0.66), uTropic) * (0.85 + 0.3 * nFine);
@@ -105,12 +108,12 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         float bluff = smoothstep(0.13, 0.36, abs(coast.x) / max(abs(coast.y), 5.0)) * (1.0 - smoothstep(90.0, 190.0, coast.y));   // near the sea and high above it: rock, not beach
         float trees = smoothstep(44.0, 104.0, coast.y + (nMid - 0.5) * 60.0) * smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y) * (1.0 - open_) * (1.0 - onIsle.y);   // none on the lighthouse headland
         float lush = smoothstep(0.42, 0.55, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
-        if (trees < 0.99) { turf = gnd(vWp.xz, dpx.xz, dpy.xz, uClimate.y > 0.5 ? 3.0 : lush > 0.5 ? 0.0 : 1.0, kN, kF); if (uClimate.y < 0.5 && abs(lush - 0.5) < 0.49) turf = mix(turf, gnd(vWp.xz, dpx.xz, dpy.xz, lush > 0.5 ? 1.0 : 0.0, kN, kF), min(lush, 1.0 - lush)); grass *= turf; }
+        if (trees < 0.99) { turf = gnd(vWp.xz, dpx.xz, dpy.xz, soil_ > 0.5 ? 9.0 : uClimate.y > 0.5 ? 3.0 : lush > 0.5 ? 0.0 : 1.0, kN, kF); if (soil_ > 0.5) turf = max(turf, vec3(0.8)); if (uClimate.y < 0.5 && soil_ < 0.5 && abs(lush - 0.5) < 0.49) turf = mix(turf, gnd(vWp.xz, dpx.xz, dpy.xz, lush > 0.5 ? 1.0 : 0.0, kN, kF), min(lush, 1.0 - lush)); grass *= turf; }
         if (trees > 0.01) forest *= gnd(vWp.xz, dpx.xz, dpy.xz, 6.0, kN, kF);                                                             // tree crowns from above
         if (h < 12.0 + 12.0 * uTropic) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
         vec3 col = mix(grass, forest, trees);
         // Farmland on the low, level ground: fields of pasture, stubble, plough and crop, with hedges between them.
-        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - open_);
+        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - open_) * smoothstep(900.0, 1000.0, distance(vWp.xz, vec2(${(HALX + 540).toFixed(1)}, ${(HALZ + 20).toFixed(1)})));   // none on Halcyon: a crest is level too, and a hedge ran along it
         if (farm > 0.01) { vec2 fp = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z) / vec2(150.0, 95.0) + vec2(nBig, damp) * 3.0, fi = floor(fp), ff = fract(fp);
           float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0);
           vec3 crop = fr < 0.3 ? vec3(0.08, 0.135, 0.04) : fr < 0.55 ? vec3(0.23, 0.2, 0.085) : fr < 0.75 ? vec3(0.125, 0.092, 0.058) : vec3(0.055, 0.105, 0.042);
@@ -343,7 +346,7 @@ export const CLIMATES = {
   winter: { mix: [1, 0, 0, 0], shoal: [0.03, 0.11, 0.14, 20], deep: [0.006, 0.016, 0.026], ice: 1 }, spring: { mix: [0, 0, 0, 1], shoal: [0.03, 0.24, 0.2, 30], deep: [0.006, 0.034, 0.05] },
   desert: { mix: [0, 1, 0, 0], shoal: [0.05, 0.34, 0.3, 45], deep: [0.005, 0.045, 0.07], town: [1.05, 0.8, 0.55] }, tropic: { mix: [0, 0, 0, 0], hot: 1, shoal: [0.07, 0.52, 0.46, 75], deep: [0.003, 0.055, 0.09], town: [1.15, 1.12, 1.05] } };
 export function createWorld(scene, renderer) {
-  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), crowd = createCrowd(), hit = createTargets(stock), skerry = createSkerry(holes), bridge = createBridge(holes, GROUND, HITS), shore = createShore(renderer, capped, CLIMATE, TROPIC), gates = createGates(stock), shade = createShade(renderer, stock, trees, [bridge.body, shore.root]);
+  const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), crowd = createCrowd(), hit = createTargets(stock), skerry = createSkerry(holes), bridge = createBridge(holes, GROUND, HITS), shore = createShore(renderer, capped, CLIMATE, TROPIC, GROUND), gates = createGates(stock), shade = createShade(renderer, stock, trees, [bridge.body, shore.root]);
   const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge.root, stock.root, crowd.root, skerry.root, shore.root, gates.root);
   let land, way = [[], null, { x: 0, z: 0 }], boats = null, traffic = null, ground = [], was = 0, folkT = 0, farewell = null, chill = 0, lamps = null;
   const grass = terrain.near && createGrass(scene, terrain.near, N / 2, { uDots: DOTS, uClimate: CLIMATE, uTropic: TROPIC });

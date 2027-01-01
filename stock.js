@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { air, strays, ways, WENT } from './gfx.js';
 import { CARRIER } from './terrain.js';
+import { X as HALX, Z as HALZ } from './halcyon.js';
 
 const PICTURES = { value: null }, OWN = { value: new THREE.DataTexture(new Uint8Array(128 * 128 * 4), 128, 128) }, WASH = { value: new THREE.Color(1, 1, 1) };
 const ROWS = 64, WOUND = { value: new THREE.DataTexture(new Float32Array(ROWS * 20), 5, ROWS, THREE.RGBAFormat, THREE.FloatType) };   // one row for each broken thing, in its own metres: a hole (where, how wide), the walls (low corner and what is inside, high corner and height of a storey), a second hole; the owner's paint
@@ -69,7 +70,8 @@ const material = (far, capped) => air(new THREE.MeshStandardMaterial({ side: THR
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor *= mix(rough_, 0.07, glass_);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = max(metal_, glass_ * 0.3);')
     .replace('#include <normal_fragment_maps>', far ? '#include <normal_fragment_maps>' : `if (dent_ != vec2(0.0)) { vec3 px_ = dFdx(-vViewPosition), py_ = dFdy(-vViewPosition), a_ = cross(py_, normal), b_ = cross(normal, px_); float d_ = dot(px_, a_); normal = normalize(abs(d_) * normal - sign(d_) * (dent_.x * a_ + dent_.y * b_)); }\n#include <normal_fragment_maps>`)
     .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
- if (${far ? '' : 'afloat_ || '}distance(vFogWorld.xz, vec2(${CARRIER.x}.0, ${CARRIER.z}.0)) < 1500.0) iblIrradiance = mix(iblIrradiance, dot(iblIrradiance, vec3(0.3, 0.6, 0.1)) * vec3(1.45, 1.65, 1.85), clamp(-inverseTransformDirection(normal, viewMatrix).y, 0.0, 1.0));   // the ships stand over water, which sends the sky's light back up and not the land's green`)
+ if (${far ? '' : 'afloat_ || '}distance(vFogWorld.xz, vec2(${CARRIER.x}.0, ${CARRIER.z}.0)) < 1500.0) iblIrradiance = mix(iblIrradiance, dot(iblIrradiance, vec3(0.3, 0.6, 0.1)) * vec3(1.45, 1.65, 1.85), clamp(-inverseTransformDirection(normal, viewMatrix).y, 0.0, 1.0));   // the ships stand over water, which sends the sky's light back up and not the land's green
+ else if (distance(vFogWorld.xz, vec2(${HALX + 160}.0, ${HALZ}.0)) < 260.0) iblIrradiance = mix(iblIrradiance, dot(iblIrradiance, vec3(0.3, 0.6, 0.1)) * vec3(1.2, 1.12, 0.96), clamp(0.4 - inverseTransformDirection(normal, viewMatrix).y, 0.0, 1.0));   // over pale stone, not over grass: halcyon.js`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += shine_;${far ? '' : ' if (bite_ > 0.0) diffuseColor.rgb = c_;'}`); if (!far) { sh.uniforms.uWays = { value: WAYS.map }; sh.vertexShader = 'uniform highp sampler2D uWays;\n' + sh.vertexShader; strays(sh, WENT(`int(getIndirectIndex(gl_DrawID)) < ${MOVE + UNIT} ? texelFetch(uWays, ivec2(int(getIndirectIndex(gl_DrawID)), 0), 0).xyz : vec3(0.0)`)); } }, 'stock' + far);   // the first of the batch are what drives and floats
 
 // The picture workers (pack.js, started in index.html) are told once which format the chip reads; what they send before anyone has asked for it waits in SETS.

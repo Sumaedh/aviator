@@ -18,7 +18,7 @@ export const MOORED = [
 const ring = (x, z, a, b, turn = 1) => Array.from({ length: 8 }, (_, i) => [x + a * Math.cos(i * Math.PI / 4), z + turn * b * Math.sin(i * Math.PI / 4)]);
 export const UNDERWAY = [
   ['freighter', 7, 0.06, NAVY, [[-4975, -11000], [-4975, -9900], [-4975, -8800], [-4975, BRIDGE.z], [-4975, -7000], [-5500, -6280], [-6500, -6120], [-7700, -6250], [-8900, -6700], [-9700, -7900], [-9700, -9400], [-9000, -10900], [-7600, -11900], [-6100, -11900]]],
-  ['freighter', 7.5, 0.3, RED, ring(5000, -8600, 3400, 1100)],
+  ['freighter', 7.5, 0.3, RED, ring(6500, -8250, 2600, 2000)],
   ['trawler', 3.4, 0.1, NAVY, ring(-1350, -8000, 560, 320)], ['trawler', 3.1, 0.6, GREEN, ring(-11300, -14500, 900, 600, -1)], ['trawler', 3.3, 0.35, RED, ring(4300, -18600, 800, 500)], ['trawler', 3.2, 0.8, WHITE, ring(-2600, -28800, 700, 420, -1)],
   ['yacht_sail', 3.6, 0.2, WHITE, ring(-5680, -9330, 340, 470)], ['yacht_sail', 3.9, 0.7, NAVY, ring(-1300, -6950, 900, 330, -1)], ['yacht_sail', 3.7, 0.45, WHITE, ring(2700, -6900, 800, 350)], ['yacht_sail', 3.4, 0.9, GREEN, ring(-1900, -8900, 420, 420)],
   ['launch', 11, 0, WHITE, ring(-3700, -6470, 850, 230)], ['launch', 12.5, 0.5, BLUE, ring(700, -6560, 1050, 260, -1)]

@@ -7,7 +7,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createPost, cloudVolume, MOVERS } from './post.js';
 import { SKY, cloudAt } from './cloud.js';
 import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, TOWN_GLSL, LAMP, built } from './terrain.js';
-import { POSTS } from './isles.js';
+import { POSTS } from './isles.js'; import { FIRES, X as HX, Z as HZ } from './halcyon.js';
 import { createWeather } from './weather.js';
 
 // Uniforms every material shares: where the sun is and what the air looks like.
@@ -20,7 +20,7 @@ export const AIR = {
   uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
   uNear: { value: null }, uNearAt: { value: new THREE.Vector4() },   // what stands round an aircraft on the ground, as its paint mirrors it: the picture, where it was taken and how much of it to show
   uSky9: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },   // the light of the whole sky and ground on a surface, by the way it faces
-  uRows: { value: Array.from({ length: TOWN.nz }, (_, r) => Array.from({ length: TOWN.nx }, (_, c) => built(c, r) << c).reduce((a, b) => a | b)) }, uPosts: { value: POSTS.map(([x, y, z, a, b]) => new THREE.Vector3(x + a * 0.95, y + 6.8, z + b * 0.95)) }, uPostsN: { value: POSTS.length },   // the town's outline, a bit for each block of a row; the lamps on the bridge's islands. Handed over and not written into the shader: Direct3D's translator unrolls every loop and table it knows the length of, in every material, and that was half of a first start
+  uRows: { value: Array.from({ length: TOWN.nz }, (_, r) => Array.from({ length: TOWN.nx }, (_, c) => built(c, r) << c).reduce((a, b) => a | b)) }, uPosts: { value: [...POSTS.map(([x, y, z, a, b]) => new THREE.Vector3(x + a * 0.95, y + 6.8, z + b * 0.95)), ...FIRES.map(([u, v, h]) => new THREE.Vector3(HX + u, h + 2, HZ + v))] }, uPostsN: { value: POSTS.length + FIRES.length },   // the town's outline, a bit for each block of a row; the lamps on the bridge's islands and the fires on Halcyon. Handed over and not written into the shader: Direct3D's translator unrolls every loop and table it knows the length of, in every material, and that was half of a first start
   uBeamP: { value: new THREE.Vector3() }, uBeamD: { value: new THREE.Vector4(0, 0, -1, 0) },   // wet ground, rain and snow falling, lamps lit (0 to 1), stars; the landing light: where it is, where it points, how bright
   uRelief: { value: new THREE.DataTexture(new Uint16Array(1), 1, 1, THREE.RedFormat, THREE.HalfFloatType) }, uReliefN: { value: new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1) }, uReliefOn: { value: 0 },
   uReliefBox: { value: new THREE.Vector4(RELIEF.x0, RELIEF.z0, 1 / (RELIEF.nx * RELIEF.cell), 1 / (RELIEF.nz * RELIEF.cell)) }
@@ -104,7 +104,7 @@ vec2 rings(vec2 p) { vec2 s = vec2(0.0); for (int k = 0; k < 2; k++) { vec2 q = 
   float t = fract(uTime * 1.3 + r.z); vec2 d = f - (r.xy - 0.5) * 0.5; float l = length(d), w = l - t * 0.42; s += d / max(l, 0.01) * sin(w * 60.0) * exp(-w * w * 900.0) * (1.0 - t); } return s; }
 // Light from the lamps on the ground: worked out from where the lamps are known to stand, so a lit airfield costs a few sums and not a light each.
 ${TOWN_GLSL}
-#define POSTS_N ${POSTS.length}
+#define POSTS_N ${POSTS.length + FIRES.length}
 uniform vec3 uPosts[POSTS_N]; uniform int uPostsN;
 vec3 lamplight(vec3 wp, vec3 n) {
   vec3 L = vec3(0.0);
@@ -116,7 +116,7 @@ vec3 lamplight(vec3 wp, vec3 n) {
   vec2 t = wp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0); if (t.x > -20.0 && t.y > -20.0 && t.x < ${TOWN.nx * TOWN.px + 20}.0 && t.y < ${TOWN.nz * TOWN.pz + 20}.0) { vec2 k = (t - vec2(${LAMP - 1.3}, 0.0)) / vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0) + 0.5, id = floor(k), g = (k - id - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0), y = floor((id.y - vec2(1.0, 0.0)) * 0.5);
     if (built(vec2(id.x - 1.0, y.x)) || built(vec2(id.x, y.x)) || built(vec2(id.x - 1.0, y.y)) || built(vec2(id.x, y.y))) L += vec3(1.0, 0.68, 0.34) * 26.0 / (dot(g, g) + 50.0); }                                          // street lamps
   vec3 r = wp - vec3(${(BRIDGE.ax + BRIDGE.bx) / 2}.0, ${BRIDGE.deck + 7.8}, ${BRIDGE.z}.0); if (abs(r.x) < 1100.0 && abs(r.z) < 40.0 && r.y > -20.0 && r.y < 6.0) for (int i = 0; i < 4; i++) { vec3 d = vec3((floor((r.x + 20.0) / 40.0) + (i < 2 ? 0.0 : 1.0)) * 40.0 - 20.0, 0.0, i % 2 == 0 ? 7.55 : -7.55) - r; float k = max(d.y, 0.0), r2 = dot(d, d); L += vec3(1.0, 0.68, 0.34) * 30.0 * smoothstep(0.1, 0.55, k / sqrt(r2)) * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0); }   // the lamps on the bridge (LIGHTS in bridge.js)
-  if (max(abs(wp.x + 7010.0) - 200.0, abs(wp.z + 7350.0) - 130.0) < 0.0 || max(abs(wp.x + 2860.0) - 80.0, abs(wp.z + 8020.0) - 120.0) < 0.0) for (int i = 0; i < uPostsN; i++) { vec3 d = uPosts[i] - wp; float r2 = dot(d, d); if (r2 < 2500.0) L += vec3(1.0, 0.68, 0.34) * 26.0 * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0) * smoothstep(2500.0, 1200.0, r2); }   // the village on the west island and the hamlet on the east one
+  if (max(abs(wp.x + 7010.0) - 200.0, abs(wp.z + 7350.0) - 130.0) < 0.0 || max(abs(wp.x + 2860.0) - 80.0, abs(wp.z + 8020.0) - 120.0) < 0.0 || max(abs(wp.x - ${HX + 130}.0) - 190.0, abs(wp.z - ${HZ + 20}.0) - 110.0) < 0.0) for (int i = 0; i < uPostsN; i++) { vec3 d = uPosts[i] - wp; float r2 = dot(d, d); if (r2 < 2500.0) L += vec3(1.0, 0.68, 0.34) * 26.0 * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0) * smoothstep(2500.0, 1200.0, r2); }   // the village on the west island, the hamlet on the east one, the temple hill
   vec3 c = vec3(${CARRIER.x + 14}.0, ${CARRIER.deck + 24}.0, ${CARRIER.z + 92}.0) - wp; float c2 = dot(c, c); if (c2 < 40000.0) L += vec3(1.0, 0.8, 0.58) * 1500.0 * max(dot(n, c / sqrt(c2)), 0.0) / (c2 + 900.0);                                                                                        // the carrier's island
   return L * uLamps; }
 // The landing light, a cone out of the nose.
@@ -431,7 +431,7 @@ export function createStage(canvas) {
     camera.getWorldDirection(mv).add(camera.position); mv.y = 2 * Y - mv.y; mu.set(0, 1, 0).applyQuaternion(camera.quaternion); mu.y *= -1; vcam.up.copy(mu); vcam.lookAt(mv); vcam.updateMatrixWorld();
     AIR.uReflectM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(vcam.projectionMatrix).multiply(vcam.matrixWorldInverse);
     { const e = vcam.projectionMatrix.elements; cut.normal.set(0, 1, 0); cut.constant = -Y - (wet ? 0.06 : 0.4); cut.applyMatrix4(vcam.matrixWorldInverse); const n = cut.normal; cv.set(n.x, n.y, n.z, cut.constant); cv.multiplyScalar(2 / (cv.x * (Math.sign(n.x) + e[8]) / e[0] + cv.y * (Math.sign(n.y) + e[9]) / e[5] - cv.z + cv.w * (1 + e[10]) / e[14])); e[2] = cv.x; e[6] = cv.y; e[10] = cv.z + 1; e[14] = cv.w; vcam.projectionMatrixInverse.copy(vcam.projectionMatrix).invert(); }   // the near plane is laid along the water (Lengyel), so nothing under it is drawn. A clipping plane would do the same with a second set of every program
-    const alpha = renderer.getClearAlpha(), drops = weather.fall.visible; const lawn = scene.getObjectByName('grass'); if (lawn) lawn.visible = false; if (seaMesh) seaMesh.visible = false; sky.visible = weather.fall.visible = false; AIR.uReflect.value = blank; renderer.shadowMap.autoUpdate = false; renderer.setClearAlpha(0);
+    const alpha = renderer.getClearAlpha(), drops = weather.fall.visible; const lawn = scene.getObjectByName('grass'); if (lawn) lawn.visible = !!whole; if (seaMesh) seaMesh.visible = false; sky.visible = weather.fall.visible = false; AIR.uReflect.value = blank; renderer.shadowMap.autoUpdate = false; renderer.setClearAlpha(0);
     weather.px(vcam, mirror.height); renderer.setRenderTarget(mirror); renderer.clear(); renderer.render(scene, vcam); renderer.setRenderTarget(null);
     renderer.setClearAlpha(alpha); renderer.shadowMap.autoUpdate = true; sky.visible = true; weather.fall.visible = drops; AIR.uReflect.value = mirror.texture; AIR.uReflectOn.value = 1; if (seaMesh) seaMesh.visible = true; if (lawn) lawn.visible = true; weather.px(camera, drawnH);
   }

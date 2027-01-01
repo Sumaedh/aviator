@@ -7,13 +7,14 @@ import { SIZE, SHAPES } from './stock.js';
 import { STANDS, HANGARS, SHELTERS, PATH, ground } from './field.js';
 import { facing, beat, round } from './crowd.js';
 import { WAYS, QUAY, ARM, POSTS, mark, track } from './isles.js';
-import { BRIDGE } from './terrain.js';
+import { BRIDGE, inland } from './terrain.js';
+import { PADS, FLIGHTS, TEMPLES, ROUND, FIRES, X as HX, Z as HZ, floor, kept } from './halcyon.js';
 
 const rnd = i => { const v = Math.sin(i * 127.1 + 3.3) * 43758.5453; return v - Math.floor(v); }, pick = (a, r) => a[Math.min(a.length - 1, Math.floor(r * a.length))];
 const HALF = [TOWN.px / 2 - 6.4, TOWN.pz / 2 - 6.4];   // from the middle of a block to the back of its pavement
 
 // Ground plans of everything built, block by block, so that no tree is planted in a kitchen.
-const plans = new Map(), outside = [];   // outside: the cottages along the lanes, and the farms
+const plans = new Map(), groves = [], outside = [];   // outside: the cottages along the lanes, and the farms
 const block = (x, z) => built(Math.floor((x - TOWN.x) / TOWN.px), Math.floor((z - TOWN.z) / TOWN.pz));
 /** Within m metres (less than a block) of houses, or beside a lane. */
 export const inTown = (x, z, m = 0) => block(x, z) || block(x - m, z) || block(x + m, z) || block(x, z - m) || block(x, z + m) || (Math.abs(x - TOWN.x - 200) < 900 && road(x, z) < m * 0.75);
@@ -24,7 +25,7 @@ export function planting() { const out = []; for (const [key, p] of plans) { con
     for (let i = 0; i < [5, 16, 3, 34, 16][p.type]; i++) { const x = X + (rnd(++n) - 0.5) * 2 * (HALF[0] - 2), z = Z + (rnd(++n) - 0.5) * 2 * (HALF[1] - 2), s = 0.45 + 0.6 * rnd(++n) ** 2; if (free(p, x, z, 1.5 + 3 * s)) out.push([x, z, s]); } }
   for (const [i, h] of outside.entries()) for (let k = 0; k < 9; k++) { const n = 9000 + i * 11 + k, a = rnd(n) * 6.283, d = h[2] + h[3] + 1 + 15 * rnd(n + 0.3), x = h[0] + Math.sin(a) * d, z = h[1] + Math.cos(a) * d, s = 0.5 + 0.7 * rnd(n + 0.6) ** 2; if (!h.bare && road(x, z) > 7 && track(x, z) > 7 && free(outside, x, z, 1.5 + 3 * s) && terrainHeight(x, z) > 4) out.push([x, z, s]); }
   for (const B of [HOME, ENEMY_BASE]) for (let i = 0; i < 300; i++) { const home = i < 150, x = home ? 282 + 312 * rnd(i) : 440 + 152 * rnd(i), z = home ? 250 + 440 * rnd(i + 0.4) : -700 + 940 * rnd(i + 0.4), s = 0.4 + 0.5 * rnd(i + 0.7); if (free(lots, x, z, 1.5 + 4 * s) && ![[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => ground(x + a, z + b))) out.push([B.x + x, B.z + z, s]); }   // the airbases' own: between the buildings and along the fence, never on the field
-  return out; }
+  return [...out, ...groves]; }
 
 // What stands on the flat roofs (kind 5 in stock.js): air conditioners, a run of duct, vents, and on the old terraces a water tank on legs.
 const flats = new Map(), plane = (T, x, z) => { for (const [ax, az, bx, bz, cx, cz, y] of T) { const d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax), u = ((x - ax) * (cz - az) - (z - az) * (cx - ax)) / d, v = ((bx - ax) * (z - az) - (bz - az) * (x - ax)) / d; if (u >= 0 && v >= 0 && u + v <= 1) return y; } return NaN; };
@@ -101,7 +102,7 @@ export function buildTown(S, F) { const cell = (k, r) => 'town' + Math.min(2, k 
     const t = Math.floor(rnd(i + 0.3) * 4), at = (a, b) => [[a, b], [b, -a], [-a, -b], [-b, a]][t], put = (name, a, b, q, c) => { const [u, v] = at(a, b); return stand(name, x + u, z + v, (q + t) & 3, 'farm' + (x > HOME.x) + Math.floor(z / 1500), c); }; if (!put('house_farm', 0, 0, 0, pick(SIDING, rnd(i)))) continue; n++;
     put('Rural_WoodenBuilding_4', 26, -10, 3, 0x7a3a2c); put(n & 1 ? 'Rural_QuonsetHut_1' : 'Rural_WoodenBuilding_5', 25, 14, 3, 0xb9b3a2); put('Industrial_SiloTank_1', 37, -15, 0); if (n & 1) put('Industrial_SiloTank_1', 41, -15, 0); put(n & 1 ? 'car_conquer_pickup' : 'car_lightbody_flatbed', 12, 6, 1, pick(PAINT, rnd(i + 0.9))); }
 
-  townsfolk(F); const cross = isles(S, F);
+  townsfolk(F); const cross = isles(S, F); halcyon(S, F);
 
   // Traffic: a few hundred cars at the kerbs, a few dozen under way.
   for (let k = 0; k <= TOWN.nx; k++) for (let r = 0; r < TOWN.nz; r++) for (let i = 0; i < 8; i++) for (const s of [-1, 1]) { if (!built(k - 1, r) && !built(k, r)) break; const n = k * 997 + r * 61 + i * 7 + s; if (rnd(n) > 0.42) continue; const x = TOWN.x + k * TOWN.px + s * 3.15, z = TOWN.z + r * TOWN.pz + 11 + i * 6.6, y = terrainHeight(x, z); if (y > 2.8) S.place(pick(CARS, rnd(n + 3)), x, y, z, (s > 0 ? 0 : Math.PI) + (rnd(n + 1) - 0.5) * 0.05, { c: pick(PAINT, rnd(n + 2)), strip: cell(k, r) }); }
@@ -144,6 +145,27 @@ function isles(S, F) { const right = m => [-m[4], m[3]], Q = QUAY, onQuay = (x, 
     let T = 0; const at = [0]; L.forEach((p, i) => { const q = L[(i + 1) % L.length]; if (p[2] < D - 0.6) p[2] = terrainHeight(p[0], p[1]) + 0.04; else p[2] = D + 0.02; at.push(T += Math.hypot(q[0] - p[0], q[1] - p[1]) / p[3]); }); return { L, at, T }; };
   const laps = [lap(false), lap(true)], N = 44, cars = Array.from({ length: N }, (_, i) => ({ lap: laps[i % 3 === 0 ? 1 : 0], t: (i + 0.65 * R()) / N, k: 0, car: S.mover(pick(CARS, R()), pick(PAINT, R())) }));
   return clock => { for (const c of cars) { const { L, at, T } = c.lap, t = (c.t + clock / laps[0].T) % 1 * T; if (at[c.k] > t) c.k = 0; while (at[c.k + 1] < t) c.k++; const p = L[c.k], q = L[(c.k + 1) % L.length], f = (t - at[c.k]) / (at[c.k + 1] - at[c.k]), l = Math.hypot(q[0] - p[0], q[1] - p[1]); const u = c.car; u.x = p[0] + (q[0] - p[0]) * f; u.y = p[2] + (q[2] - p[2]) * f; u.z = p[1] + (q[1] - p[1]) * f; u.ry = Math.atan2(q[0] - p[0], q[1] - p[1]); u.rx = -Math.atan((q[2] - p[2]) / l); } }; }
+
+/** Halcyon, the temple hill (halcyon.js): stairs, terraces, temples, the village on its southern slope, its cypresses, and who comes to look. */
+function halcyon(S, F) { let n = 15000; const R = () => rnd(++n), W = Math.PI / 2, T = terrainHeight, put = (name, u, v, h, turn = 0, o = {}) => S.place(name, HX + u, h, HZ + v, turn, o), far = { strip: 'halcyon' };
+  for (const [k, [a, b, c, d, h]] of Object.entries(PADS)) put('hal_' + k, (a + b) / 2, (c + d) / 2, h, 0, far);
+  FLIGHTS.forEach(([a, , c, , lo], i) => put('hal_flight' + i, a, c, lo, 0, far)); for (const [name, u, v, h, turn] of TEMPLES) put(name, u, v, h, turn, far); put('hal_round', ROUND[0], ROUND[1], PADS.summit[4], 0, far);
+  for (const [u, v, h] of FIRES) put('hal_brazier', u, v, h, R() * 6);
+  // statues on the terraces' edge either side of the stairs, two before each temple's steps; jars and benches
+  for (const [u, v, turn] of [[101, -24, -W], [101, 24, -W], [101, 50, -W], [187, 24, -W], [187, 78, -W], [263, -24, -W], [263, 38, -W], [275, -22, -W], [275, 18, -W]]) { const h = floor(u, v); put('hal_stand', u, v, h, turn); put('hal_statue', u, v, h + 1.72, turn + (R() - 0.5) * 0.5); }
+  for (const [u, v] of [[100.5, 12.5], [100.5, -12.5], [139.5, 36], [139.5, 66], [186.5, 36.5], [186.5, 65.5], [209.5, -5], [209.5, 24], [262.5, -4], [262.5, 24], [42.5, -17.5], [42.5, 17.5], [53.5, -14], [53.5, 14], [104, -52], [104, -28]]) for (let i = 0; i < 2; i++) put('hal_pot', u + (i ? 0.2 : 0), v + i * 1.25, floor(u, v), R() * 6, { s: 0.75 + 0.4 * R() });
+  for (const [u, v, turn] of [[101.5, 34, W], [101.5, 42, W], [101.5, 64, W], [120, 79, Math.PI], [132, 79, Math.PI], [187.5, 50, W], [187.5, 92, W], [48, -17, 0], [48, 17, Math.PI], [290, 59, Math.PI], [310, 59, Math.PI]]) put('hal_bench', u, v, floor(u, v), turn);
+  // the village: fronts look down the slope, their backs stand in it
+  const homes = []; for (let i = 0; i < 1600 && homes.length < 36; i++) { const x = HX + 330 * R(), z = HZ + 178 + 200 * R(), h = T(x, z), gx = (T(x + 6, z) - T(x - 6, z)) / 12, gz = (T(x, z + 6) - T(x, z - 6)) / 12, s = Math.hypot(gx, gz), name = 'hal_house' + Math.floor(R() * 3), r = Math.hypot(SIZE[name][0], SIZE[name][2]) * 0.43; if (h < 9 || h > 115 || s < 0.04 || s > 0.4 || inland(x, z) < 24 || homes.some(o => Math.hypot(o[0] - x, o[1] - z) < o[2] + r + 1.5)) continue;
+    const a = -gx / s, b = -gz / s; homes.push([x, z, r]); outside.push([x, z, r * 0.8, r * 0.8]); S.place(name, x, T(x + a * 5, z + b * 5) + 0.15, z, Math.atan2(b, -a), { strip: 'halcyonS' }); }
+  // cypresses by the stairs and the walls, with room between them; farther off round crowns among them
+  for (let i = 0; i < 2600 && groves.length < 210; i++) { const u = -25 + 420 * R(), v = -128 + 300 * R(), x = HX + u, z = HZ + v, h = T(x, z), near = kept(x, z, 13), s = Math.hypot(T(x + 3, z) - T(x - 3, z), T(x, z + 3) - T(x, z - 3)) / 6; if (h < 7 || s > 0.95 || kept(x, z, 3.2) || R() > (near ? 0.6 : 0.16) || groves.some(g => Math.hypot(g[0] - x, g[1] - z) < (near ? 4.5 : 8))) continue;
+    const tall = near ? R() < 0.8 : R() < 0.45; groves.push([x, z, tall ? 0.5 + 0.5 * R() : 0.4 + 0.4 * R(), 0, tall ? 'cypress' : R() < 0.5 ? 'oak' : 'young']); }
+  const y = (x, z) => { const h = floor(x - HX, z - HZ); return (Number.isNaN(h) ? T(x, z) : h) + 0.03; }, o = { reach: 0.65 };
+  for (const [u, v, many] of [[3, 8, 3], [47, -9, 2], [105, 6, 4], [112, 55, 3], [126, 30, 2], [132, -18, 3], [190, 62, 3], [202, 20, 2], [268, 6, 4], [271, -40, 3], [280, 44, 2]]) group(F, WEAR, HX + u, HZ + v, y, many, R() * 6, o);
+  for (const [u, v, way, what] of [[100, 20, -W, 'photo'], [100.2, 60, -W, 'photo'], [113, 68, -W, 'phone'], [186.5, 8, -W, 'photo'], [262.5, 30, -W, 'photo'], [284, 6, W, 'photo'], [-11, -6, -W, 'wait'], [106, -14, W, 'photo']]) F.add(WEAR, HX + u, y(HX + u, HZ + v), HZ + v, way, { ...o, do: what });
+  const walk = (...p) => round(p.map(([u, v]) => [HX + u, HZ + v]), y), up = walk([2, -4], [100, -4], [118, 10], [120, 46], [180, 46], [198, 42], [200, 14], [262, 6], [284, 10], [284, 14], [262, 14], [206, 18], [204, 50], [180, 56], [116, 56], [112, 5], [100, 5], [2, 5]), market = walk([103, -20], [110, -20], [110, 74], [103, 74]), top = walk([266, -32], [272, -32], [272, 50], [266, 50]);
+  for (const [ring, many] of [[up, 22], [market, 6], [top, 5]]) for (let i = 0; i < many; i++) { const at = (i + 0.7 * R()) / many * ring.len, pace = 1 + 0.3 * R(), two = R() < 0.45; F.add(WEAR, 0, 0, 0, 0, { ...o, road: ring, at, pace, side: two ? -0.32 : 0 }); if (two) F.add(WEAR, 0, 0, 0, 0, { ...o, road: ring, at: at - 0.2, pace, side: 0.36 }); } }
 
 /** What stands on an airbase, in metres from the middle of its runway; turns: which way a front looks, in quarter turns (0 south, 1 east, 2 north, 3 west, to the runway). The ground under it is field.js. */
 const lots = [];   // what is built on, so that no tree comes up through a roof

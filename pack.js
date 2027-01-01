@@ -1,7 +1,7 @@
 // The picture workers: a script of its own, started by index.html before anything else, because a worker only comes to life while the page's own thread is free, and that one is busy for seconds at the start.
 // Each hand fetches its share of all the models' pictures at once, and as soon as stock.js says which format this graphics chip reads (BC3 on computers, ETC2 on phones: a quarter of the memory, and quicker
 // to read; without either, plain) makes the smaller copies and packs them.
-const SETS = [['shore', 16], ['stock', 89], ['trees', 17], ['crowd', 28], ['smoke', 42, 6]];   // how many there are in each folder of assets/ (tests/look.mjs counts them); a third number: each is a sheet of that many rows of eight grey pictures, a quarter as large, and four of those make one layer (billow.js)
+const SETS = [['shore', 20], ['stock', 95], ['trees', 17], ['crowd', 28], ['smoke', 42, 6]];   // how many there are in each folder of assets/ (tests/look.mjs counts them); a third number: each is a sheet of that many rows of eight grey pictures, a quarter as large, and four of those make one layer (billow.js)
 const get = async (url, again) => { const r = await fetch(url).catch(e => ({ status: e })); if (r.ok) return r.blob(); if (again) throw new Error('fetch ' + r.status); await new Promise(k => setTimeout(k, 1500)); return get(url, true); };
 // The land's two large pictures as well: as <img> they came in only as fast as the page's own thread took them off the line, half a megabyte a turn, and were the last to arrive (33 s on the owner's laptop).
 const bare = b => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
