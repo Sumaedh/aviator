@@ -32,7 +32,7 @@ const PAINT = `
   diffuseColor.rgb = mix(diffuseColor.rgb, uVisor * (0.55 + 0.45 * clamp(pL / 0.06, 0.0, 1.0)), pm.g * 0.92);
   diffuseColor.rgb = mix(diffuseColor.rgb, uSuit * clamp(pL / 0.3, 0.0, 1.7), pm.b);`;
 let fig = null, wait = null, nameKey = null; const aim = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-export function loadPilot(base = 'assets/') { // resolves true when the figure can be drawn; a failed load leaves the menus without a picture
+export function loadPilot(base = 'assets/') { // resolves to the figure when it can be drawn; a failed load leaves the menus without a picture
   return wait ||= Promise.all([new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(base + 'pilot.glb'), new THREE.TextureLoader().loadAsync(base + 'pilot_mask.webp')]).then(([g, mask]) => {
     let mesh; g.scene.traverse(o => { if (o.isMesh) mesh = o; }); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; mask.flipY = false; mask.colorSpace = THREE.NoColorSpace; U.uMask.value = mask;
     mesh.geometry.computeBoundingBox(); const bb = mesh.geometry.boundingBox; for (const [i, a] of ['x', 'y', 'z'].entries()) { const s = (INFO.max[i] - INFO.min[i]) / (bb.max[a] - bb.min[a]); U.uS.value[a] = s; U.uO.value[a] = INFO.min[i] - bb.min[a] * s; }   // the file stores positions packed: this unpacks them to the rest pose the paint is measured in
@@ -46,7 +46,7 @@ export function loadPilot(base = 'assets/') { // resolves true when the figure c
     g.scene.position.set(-mid.x, -box.min.y, -mid.z); pose.updateMatrixWorld(true); const head = (g.scene.getObjectByName('Head') || mesh).getWorldPosition(new THREE.Vector3()), tall = box.max.y - box.min.y;
     key.position.set(-1.6, 3.2, 3.0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -1.3, right: 1.3, top: 2.1, bottom: -0.2, near: 0.5, far: 9 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.012; key.target.position.set(0, 1, 0);
     rim.position.set(2.2, 2.4, -2.4); scene.add(pose, key, key.target, rim, new THREE.HemisphereLight(0xdfe8f2, 0x2a2622, 0.9)); scene.environmentIntensity = 0.9;
-    fig = { scene, pose, mixer, head, tall, cam: new THREE.PerspectiveCamera(24, 1, 0.1, 30) }; return true; }).catch(() => false);
+    fig = { scene, pose, mixer, head, tall, cam: new THREE.PerspectiveCamera(24, 1, 0.1, 30) }; return fig; }).catch(() => false);
 }
 const dark = hex => { const c = new THREE.Color(hex).convertLinearToSRGB(); return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b < 0.47; };
 function nameTex(name) { if (name === nameKey) return; nameKey = name; U.uName.value?.dispose(); const c = document.createElement('canvas'); c.width = 512; c.height = 116; const x = c.getContext('2d');

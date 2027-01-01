@@ -33,7 +33,7 @@ export async function loadTrees(renderer, base = 'assets/') { const g = await ne
   g.scene.traverse(o => { if (!o.isMesh) return; const A = o.geometry.attributes, n = A.position.count, P = new Float32Array(n * 3), N = new Int8Array(n * 4), U = new Int16Array(n * 2), K = new Uint8Array(n * 4), out = new THREE.BufferGeometry();
     for (let i = 0; i < n; i++) { v.fromBufferAttribute(A.position, i).applyMatrix4(o.matrixWorld).toArray(P, i * 3); v.fromBufferAttribute(A.normal, i).multiplyScalar(127).toArray(N, i * 4); for (let k = 0; k < 2; k++) U[i * 2 + k] = A._uv.getComponent(i, k); for (let k = 0; k < 4; k++) K[i * 4 + k] = A._tree.getComponent(i, k); }
     out.setAttribute('position', new THREE.BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); out.setAttribute('aU', new THREE.BufferAttribute(U, 2)); out.setAttribute('aT', new THREE.BufferAttribute(K, 4)); out.setIndex(new THREE.BufferAttribute(new Uint16Array(o.geometry.index.array), 1)); SHAPES.set(o.name, out); });
-  KEYS = info.layers; SIZE = info.size; pictures = loadPictures(renderer, base + 'trees/', KEYS.length).then(t => { PICS.value = t; }); return pictures; }
+  KEYS = info.layers; SIZE = info.size; pictures = loadPictures(renderer, 'trees', KEYS.length).then(t => { PICS.value = t; }); return pictures; }
 
 const LEAF = `uniform mediump sampler2DArray uPics; varying vec2 vU; flat varying vec4 vDye; flat varying vec2 vPic; varying vec2 vLight;
  float ign_(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -101,7 +101,7 @@ export function createTrees(scene, renderer, climate) {
     const was = renderer.getRenderTarget(), shadow = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; let i = 0;
     names.forEach((name, s) => { const [wide, tall] = SIZE[name], r = wide / 2, dye = DYE.value[SHAPES.get(name).attributes.aT.getX(SHAPES.get(name).attributes.aT.count - 1)]; sitter.geometry = SHAPES.get(name); ground.material.uniforms.c.value.setRGB(dye.x, dye.y, dye.z).multiplyScalar(0.07); for (const c of ['r', 'g', 'b']) ground.material.uniforms.c.value[c] = Math.sqrt(ground.material.uniforms.c.value[c]); BOX.value[s].set(r, tall, s * VIEWS, dye.x > dye.y && land === 'autumn' ? 1 : 0);
       for (const [el, turns] of ROWS) for (let a = 0; a < turns; a++, i++) { const e = el * Math.PI / 180, th = a / turns * Math.PI * 2, h = (tall * Math.cos(e) + wide * Math.sin(e)) / 2; eye.left = -r; eye.right = r; eye.top = h; eye.bottom = -h; eye.updateProjectionMatrix(); eye.position.set(Math.sin(th) * Math.cos(e), Math.sin(e), Math.cos(th) * Math.cos(e)).multiplyScalar(100).add({ x: 0, y: tall / 2, z: 0 }); eye.lookAt(0, tall / 2, 0);
-        if (i === n - 1) shots.texture.generateMipmaps = true; renderer.setRenderTarget(shots, i); renderer.clear(); renderer.render(studio, eye); } });
+        if (i === n - 1) shots.texture.generateMipmaps = true; renderer.setRenderTarget(shots, i); renderer.clear(); if (due) continue; const left = renderer.missed; renderer.render(studio, eye); due = renderer.missed !== left; } });
     renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = shadow; SHOTS.value = shots.texture; }
 
   /** Dresses the trees for a land and says who grows there. */

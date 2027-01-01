@@ -22,7 +22,7 @@ export async function loadCrowd(renderer, base = 'assets/crowd/') { await Meshop
     if (up < 0) { A[b].copy(M); P[b].set(p[r * 4], p[r * 4 + 1], p[r * 4 + 2]).divideScalar(8192); } else { A[b].multiplyMatrices(A[up], M); P[b].set(J[b * 3] - J[up * 3], J[b * 3 + 1] - J[up * 3 + 1], J[b * 3 + 2] - J[up * 3 + 2]).applyMatrix4(A[up]).add(P[up]); }
     const e = A[b].elements, at = (r * BONES * 3 + b * 3) * 4; T.set(J[b * 3], J[b * 3 + 1], J[b * 3 + 2]).applyMatrix4(A[b]).negate().add(P[b]); for (let k = 0; k < 3; k++) { D[at + k * 4] = half(e[k]); D[at + k * 4 + 1] = half(e[k + 4]); D[at + k * 4 + 2] = half(e[k + 8]); D[at + k * 4 + 3] = half(T.getComponent(k)); } } }
   const t = MOVES.value = new THREE.DataTexture(D, BONES * 3, L.rows, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; MOVES.rows = L.rows;
-  return { pictures: loadPictures(renderer, base, folk.length).then(t => { PICTURES.value.dispose(); PICTURES.value = t; }).catch(e => console.warn('people pictures:', e)) }; }
+  return { pictures: loadPictures(renderer, 'crowd', folk.length).then(t => { PICTURES.value.dispose(); PICTURES.value = t; }).catch(e => console.warn('people pictures:', e)) }; }
 
 // Read off the picture of movements. The instance says: the row it is in, the row it is going over to, which figure and how far over, the colour of its clothes.
 const POSE = () => `attribute vec4 aB, aW; uniform highp sampler2D uMoves; mat3 turn_; vec3 shift_; vec4 own_;
