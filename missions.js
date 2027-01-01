@@ -226,12 +226,12 @@ const TURNS = {
 };
 
 // The better he is, the more he brings. With full racks and forty flares for everyone, missiles decided nothing for the player and everything against him.
-const arm = (ac, skill) => { const k = ac.spec.bomber ? 0 : { rookie: 1, veteran: 2 }[skill || 'veteran'] || 4; if (ac.stores.aam) ac.stores.aam = Math.min(ac.stores.aam, k); ac.flares = Math.min(ac.flares, 4 + k * 4); };
+export const arm = (ac, skill) => { const k = ac.spec.bomber ? 0 : { rookie: 1, veteran: 2 }[skill || 'veteran'] || 4; if (ac.stores.aam) ac.stores.aam = Math.min(ac.stores.aam, k); ac.flares = Math.min(ac.flares, 4 + k * 4); };
 const SOLO = ['instant', 'duel', 'survival', 'endless', 'arena', 'a4'];   // the odds are the player's choice, or being alone is the point
 export function startMission(def, battle, playerKey, options = {}) {
   battle.reset();
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
-  const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, offered: false, par: null, turn: null, api: null, cues: [], from: 0 };
+  const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, pit: 0, offered: false, par: null, turn: null, api: null, cues: [], from: 0 };
   const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey], at = start === 'air' && !options.spawn && def.at, turn = at ? at[3] : 0;
   if (start === 'runway') player.park(HOME.x, HOME.elev, HOME.z + 640, 0);   // abeam the shelters and the tower, with 1,900 m of runway ahead
   else if (start === 'carrier') { player.park(C.x + C.cat[0], C.deck, C.z + C.cat[1], C.cat[2]); player.cat = true; }
@@ -268,7 +268,7 @@ export function startMission(def, battle, playerKey, options = {}) {
   const who = NAMED[def.id], one = who && battle.aircraft.find(a => a.tag === who[0]); if (one) christen(one, who[1] || any(Object.keys(ACES)));
   if (def.id === 'instant' && options.skill === 'ace') christen(battle.aircraft.find(a => a.team === 1), any(Object.keys(ACES)));
   const T = TURNS[def.id]; if (T) { s.api = api; s.turn = { ...T, t: T.wait, cast: T.cast.map(([kind, o]) => { const ac = battle.reserve(F[kind], o.friend ? 0 : 1, { skill: o.ace ? 'ace' : o.skill, name: o.friend || (SPECS[F[kind]].bomber ? 'Bomber' : 'Bandit') }); ac.tag = o.tag || (o.friend ? null : 'turn'); if (!o.friend) arm(ac, o.ace ? 'ace' : o.skill); if (o.ace) christen(ac, o.ace === true ? any(Object.keys(ACES)) : o.ace); return ac; }) }; }
-  if (def.endless) s.run = new Run(s, { ...api, hold: (kind, o) => { const ac = kind === 'wing' ? battle.reserve(playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }) : battle.reserve(F[kind], 1, { name: kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = kind === 'wing' ? null : 'run'; return ac; } });
+  if (def.endless) s.run = new Run(s, { ...api, hold: (kind, o) => { const ac = kind === 'wing' ? battle.reserve(playerKey, 0, { skill: 'veteran', name: NAMES[names++ % NAMES.length] }) : battle.reserve(F[kind], 1, { name: kind === 'bomber' ? 'Bomber' : 'Bandit' }); ac.tag = kind === 'wing' ? null : 'run'; return ac; } }, options.wave);
   if (s.guns || def.guns) for (const ac of battle.aircraft) ac.stores.aam = 0;   // a duel with guns: nobody carries missiles
   if (options.back) resume(s, options.back, F.speed);
   s.par = pars(def, era, s.gates); if (s.par && T?.par) s.par = s.par.map((t, i) => t + Math.round(T.par[i] * (era === 'jet' ? 1 : def.pk || 1.6)));
@@ -294,6 +294,18 @@ const CHECK = {
   destroyGround: (s, o) => !s.battle.ground.some(g => g.tag === o.arg && g.alive),
   land: (s, o) => { const p = s.player; if (!p.onGround || p.vel.length() > 6 || p.airTime > 5) return false; const k = surface(p.pos.x, p.pos.z).kind; return o.arg === 'any' ? k === 'runway' || k === 'deck' : o.arg === 'deck' ? k === 'deck' : k === 'runway' && Math.abs(p.pos.z - HOME.z) < HOME.halfLen + 800; }
 };
+// Stopped on your own runway, apron or carrier in the middle of a mission: the ground crew mends and arms the aircraft and puts it where it can take off again (the runway's start, the catapult).
+const TURN = 4, want = (s, k) => k === 'aam' && (s.guns || s.def.guns) ? 0 : s.player.spec.stores[k];
+export const worn = s => { const p = s.player, S = p.spec; return p.hp < S.hp * 0.98 || p.ammo < S.gun.ammo * 0.9 || p.flares < S.flares || (p.realistic && p.fuel < S.fuelMax * 0.7) || Object.keys(S.stores).some(k => p.stores[k] < want(s, k)); };
+function crew(s, dt) {
+  const p = s.player, L = s.landing; if (!p.alive || !L || L.served || s.objectives[s.current]?.type === 'land' || (s.objectives.length && s.current >= s.objectives.length) || p.vel.length() > 2 || !worn(s)) { s.pit = 0; return; }
+  const k = surface(p.pos.x, p.pos.z, p.pos.y).kind; if (k !== 'deck' && (k !== 'runway' || Math.abs(p.pos.z - HOME.z) > HOME.halfLen)) return;
+  if (!s.pit) s.battle.events.push({ type: 'crew' }); if ((s.pit += dt) < TURN) return;
+  const S = p.spec; L.served = true; s.pit = 0; p.hp = S.hp; p.ammo = S.gun.ammo; p.flares = S.flares; p.torn = p.ice = p.rime = p.reload = p.rearm = 0; p.fuel = Math.max(p.fuel, S.fuelMax * 0.8); for (const w in S.stores) p.stores[w] = want(s, w);
+  if (s.run?.has('guns') && s.run.phase === 'fight') { s.run.kept = p.stores.aam || 0; p.stores.aam = 0; }
+  if (k === 'deck') { p.park(C.x + C.cat[0], C.deck, C.z + C.cat[1], C.cat[2]); p.cat = true; } else p.park(HOME.x, HOME.elev, HOME.z + 640, 0);
+  s.battle.events.push({ type: 'served' });
+}
 export function updateMission(s, dt) {
   if (s.status !== 'running') return;
   s.time += dt;
@@ -301,7 +313,7 @@ export function updateMission(s, dt) {
   if (g && Math.hypot(p.pos.x - g.x, p.pos.y - g.y, p.pos.z - g.z) < g.r) { s.gate++; s.battle.events.push({ type: 'gate', last: s.gate >= s.gates.length }); }
   if (p.touchdown && !s.landing && p.onGround && s.time > 5) s.landing = p.touchdown;
   if (!p.onGround) s.landing = null;
-  s.run?.step(dt);
+  crew(s, dt); s.run?.step(dt);
   for (let i = s.cues.length; i--;) { const q = s.cues[i]; if (!q.on && q.when(s)) { q.on = true; if (q.key) s.battle.events.push({ type: 'cue', key: q.key }); } if (q.on && (q.wait -= dt) <= 0) { s.cues.splice(i, 1); q.go?.(s); } }
   const o = s.objectives[s.current];
   if (o?.keep?.spared && (o.grace -= dt) < 0) o.keep.spared = false;   // shot about, but not shot down before there was time to help
@@ -314,11 +326,14 @@ export function updateMission(s, dt) {
   for (const f of s.fails) if (f.fn(s)) { s.status = 'lost'; s.why = f.why; return; }
   if (s.objectives.length && !left.length && !s.turn) { if (!s.doneAt) s.doneAt = s.time; s.endTimer += dt; if (s.endTimer > 2.5) s.status = 'won'; } // the clock stops when the last objective is done
 }
+/** Hit hard, or nothing left to shoot with and none coming: time to go and see the ground crew. */
+export const spent = s => { const p = s.player; return p.alive && !p.onGround && s.time > 20 && s.objectives[s.current]?.type !== 'land' && (p.hp < p.spec.hp * 0.4 || (p.ammo <= 0 && !(p.reload > 0) && !(p.rearm > 0) && !Object.values(p.stores).some(n => n > 0))); };
+const DECK = { x: C.x + C.strip(100), y: C.deck, z: C.z + 100, label: 'CARRIER' }, FIELD = { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' }, far = (p, m) => Math.hypot(p.x - m.x, p.z - m.z);
 export function marker(s) { // where the HUD should point next
-  const o = s.objectives[s.current]; if (!o) return null;
+  const o = s.objectives[s.current], crew = spent(s) ? far(s.player.pos, DECK) < far(s.player.pos, FIELD) * 0.6 ? DECK : FIELD : null; if (!o) return crew;
   if (o.type === 'gates' && s.gates[s.gate]) return { ...s.gates[s.gate], label: `GATE ${s.gate + 1}/${s.gates.length}` };
   if (o.type === 'way') { const [x, z] = o.arg.list[Math.min(o.arg.leg, o.arg.list.length - 1)]; return { x, y: Math.max(0, terrainHeight(x, z)) + (o.arg.up || 90), z, label: o.arg.label }; }
-  if (o.type === 'land') return o.arg === 'deck' ? { x: C.x + C.strip(100), y: C.deck, z: C.z + 100, label: 'CARRIER' } : { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' };
-  if (o.type === 'leave') return { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' };
-  return null;
+  if (o.type === 'land') return o.arg === 'deck' ? DECK : FIELD;
+  if (o.type === 'leave') return FIELD;
+  return crew;
 }
