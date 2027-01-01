@@ -131,7 +131,7 @@ function fly(o = {}) {
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
   duel = null; capOff(); lines = def.story ? def.story.radio.filter(r => !mission.from || isNaN(r[0])).map(r => [...r]) : []; lineT = 0; photo = null; cine = null; const due = first || !def.story || TEST_SKIP ? [] : ACTS.filter((a, i) => a.before === def.id && !((save.acts || 0) >> i & 1)).sort((a, b) => !!b.set - !!a.set);   // the evening at the pub first, then home
-  if (due.length) { irisOpen(); if (stage.eager) stage.warm(); const on = () => { if (due.length) return atHome(due.shift(), on); stage.setTime(hour, land(), sky()); world.climate(land()); opening(def); }; on(); }   // while he is at home the flight gets ready
+  if (due.length) { if (stage.eager) stage.warm(); const on = () => { if (due.length) return atHome(due.shift(), on); stage.setTime(hour, land(), sky()); world.climate(land()); opening(def); }; on(); }   // while he is at home the flight gets ready
   else curtain('Getting your aircraft ready', () => { irisOpen(); if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); }, { ready: () => !busy() });
   if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
 }
@@ -793,7 +793,8 @@ function advance(dt) {
     else if (o && o.type === 'land' && p.onGround && p.vel.length() > 6) hint = tp ? 'Hold Brake' : 'Hold B to brake';
     else if (p.realistic && p.alive && p.fuel <= 0) hint = 'Out of fuel';
     hud.draw(dt, { metric: save.units === 'metric', color: HUDC[save.hud] || '', player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock, lift: padLift, wait: padLift && capT > 0, score: net ? null : score });
-    audio.fight(paused ? 0 : heat()); audio.update(p, { paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
+    if (!paused) for (const c of crafts) if (c.ac !== p) { const d = c.ac.alive && !c.ac.onGround && !c.ac.waiting ? c.ac.pos.distanceTo(p.pos) : NaN, v = (c.far - d) / dt; if (v < 0 && c.near > 70 && d < 260) audio.pass(d, !c.ac.spec.power); c.far = d; c.near = v; }   // somebody goes by close: heard as he passes
+    audio.fight(paused ? 0 : heat()); audio.update(p, { behind: p.forward(wv).dot(wv2.copy(p.pos).sub(camera.position).normalize()), paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
     const t = mission.doneAt || mission.time, top = (net ? '' : clockText(t) + (mission.par ? `<small>${t <= mission.par[1] ? 'gold ' + clockText(mission.par[1]) : t <= mission.par[0] ? 'silver ' + clockText(mission.par[0]) : 'bronze'}</small>` : '')) + (p.realistic ? `<small>fuel ${Math.round(p.fuel)} kg</small>` : '');
     if (top !== topText) $('top').innerHTML = topText = top;
   } else { audio.fight(0); audio.update(null, { paused: true }); }
