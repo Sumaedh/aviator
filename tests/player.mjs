@@ -8,17 +8,18 @@ Object.assign(globalThis, { window: globalThis, __player: () => p, __battle: nul
 const V = THREE.Vector3, w = new V(), D = new V(), kb = { p: 0, r: 0 }, down = (...k) => k.some(x => keys.has(x) || tapped.has(x)) ? 1 : 0;
 const guard = p => { if (p.onGround || p.agl > 60) return; const bank = -w.set(1, 0, 0).applyQuaternion(p.quat).y, cap = clamp((p.agl - 3) / 45, 0.06, 1.2); if (bank > cap) p.input.roll = Math.min(p.input.roll, (cap - bank) * 4); else if (bank < -cap) p.input.roll = Math.max(p.input.roll, (-cap - bank) * 4); };
 function control(dt) {   // main.js control(), the two ways a desktop player has
-  if (p.gearDown && p.airTime > 15 && p.airTime < 16 && p.agl > 60 && p.vel.y > 0 && p.input.throttle > 0.7) p.gearDown = false;   // forgot() in main.js
+  if (B.forgot(p)) p.gearDown = false;
   const kp = down('ArrowDown') - down('ArrowUp'), kr = down('KeyD') - down('KeyA'); kb.p += (kp - kb.p) * Math.min(1, dt * (kp ? 4.5 : 10)); kb.r += (kr - kb.r) * Math.min(1, dt * (kr ? 6 : 12)); const P = Math.abs(kb.p) > 0.02 ? kb.p : 0, r = Math.abs(kb.r) > 0.02 ? kb.r : 0;
+  B.front(p, dt); if (by === 'mouse') B.follow(p, aim, dt);
   if (by === 'mouse') D.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); else { const y = Math.atan2(p.vel.x, -p.vel.z) + clamp(r, -1, 1) * 0.9, e = clamp(clamp(P, -1, 1) * 0.95, -1.2, 0.93); D.set(Math.sin(y) * Math.cos(e), Math.sin(e), -Math.cos(y) * Math.cos(e)); }
   if (B.late(p, D)) { aim.pitch = Math.max(aim.pitch, 0); aimAt(p, B.haul(p, D), dt); }
-  else if (by === 'mouse') { D.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); aimAt(p, D, dt); }
+  else if (by === 'mouse') { D.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); aimAt(p, B.led(p, aim, w), dt); }
   else if (B.sight(p, clamp(r, -1, 1), clamp(P, -1, 1), dt, D)) aimAt(p, D, dt);
   else { const cap = Math.asin(clamp((p.ias / p.spec.vStall - 1.25) * (p.spec.power ? 0.45 : 0.9), 0.06, 0.93)), low = clamp(p.agl / 160, 0.2, 1); flyBank(p, clamp(r, -1, 1), clamp(clamp(P, -1, 1) * 0.95, low < 1 ? -0.25 * low : -1.2, cap), dt); }
   guard(p); p.input.throttle = clamp(p.input.throttle + (down('ShiftLeft') - down('KeyZ')) * 0.7 * dt, 0, 1); p.aimHelp = by === 'mouse' ? 0.014 : 0.03; p.trigger.gun = !!down('Space'); p.trigger.fire = !!down('Enter'); p.trigger.flare = !!down('KeyX'); if (tapped.has('KeyT')) B.cycleTarget(p, true); if (!p.target?.alive) B.cycleTarget(p, false); tapped.clear(); }
 const all = [], MAX = +(process.env.MAX || 1200);
 for (let g = 0; g < +N; g++) { keys = new Set(); tapped = new Set(); B = globalThis.__battle = new Battle(); let def = M.SANDBOX.endless; if (lev) { const [a, b] = lev.slice(1).split('.'); def = lev[0] === 'c' ? M.EVENTS[+a].levels[+b] : lev[0] === 's' ? M.STORY[+a] : M.SANDBOX[lev.slice(1)]; }
-  S = M.startMission(def, B, ac, {}); p = S.player; p.assist = true; p.order = order; const f = p.forward(new V()); aim = { yaw: Math.atan2(f.x, -f.z), pitch: 0 }; const sc = new Score().size(S), H = new Hand(by, lv), R = S.run, waves = []; let t = 0, last = 0, dry = 0, shots = p.shots || 0;
+  S = M.startMission(def, B, ac, {}); p = S.player; p.assist = true; p.order = order; const f = p.forward(new V()); aim = globalThis.__aim = { yaw: Math.atan2(f.x, -f.z), pitch: 0 }; const sc = new Score().size(S), H = new Hand(by, lv), R = S.run, waves = []; let t = 0, last = 0, dry = 0, shots = p.shots || 0;
   for (; S.status === 'running' && p.alive && t < MAX; t += 1 / 60) { H.step(1 / 60); control(1 / 60); B.step(1 / 60); M.updateMission(S, 1 / 60); sc.step(p, B, 1 / 60); if (p.ammo < 1 && !p.stores.aam) dry += 1 / 60;
     for (const e of B.events) { sc.event(e, p, B); if (e.type === 'turn' && !e.run) sc.size(S); if (e.type === 'wave') { waves.push([R.on.join('+'), Math.round(t - last), Math.round(100 * p.hp / p.spec.hp)]); last = t; } } B.events.length = 0;
     if (R?.offer) { const k = R.offer.includes('repair') && p.hp < p.spec.hp * 0.5 ? 'repair' : R.offer[Math.floor(Math.random() * R.offer.length)]; R.take(k); } }

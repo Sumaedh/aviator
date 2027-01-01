@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createPost, cloudVolume, MOVERS } from './post.js';
+import { SKY, cloudAt } from './cloud.js';
 import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, TOWN_GLSL, LAMP, built } from './terrain.js';
 import { POSTS } from './isles.js';
 import { createWeather } from './weather.js';
@@ -243,7 +244,7 @@ const GROUND = { temperate: [0.1, 0.13, 0.1], autumn: [0.18, 0.12, 0.06], winter
 const PLACE = { autumn: { sun: 0.7, haze: 2.4, tint: [1.08, 1, 0.88], cover: 0.05, warm: 0.22 }, winter: { sun: 0.42, haze: 1.6, tint: [0.94, 0.99, 1.06], cover: 0.02, cap: [0.8, 0.84, 0.9, 0.95] }, spring: { sun: 0.95, haze: 0.8, tint: [0.97, 1, 1.02], cover: 0.03 },
   desert: { sun: 1.3, haze: 2.6, tint: [1.2, 1, 0.76], cover: -0.2, warm: 0.12, cap: [0.42, 0.3, 0.17, 0.45] }, tropic: { sun: 1.4, haze: 1.5, tint: [0.96, 1.02, 1.03], cover: 0.06 } };
 const LENS_FRAG = `
-layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uBolt, uOwn, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; varying vec2 vUv;
+layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uFlow, uIce, uBolt, uOwn, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; uniform sampler2D uFrost; varying vec2 vUv;
 //DEPTH
 #include <tonemapping_pars_fragment>
 vec3 film(vec3 c) { c = clamp(AgXToneMapping(c * 1.35), 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -262,9 +263,18 @@ void main() {
     vec2 pa = (vUv - uHeatA) * vec2(uAspect, 1.0), ba = (uHeatB - uHeatA) * vec2(uAspect, 1.0); float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
     float w = uHeat * (1.0 - smoothstep(0.0, uHeatR * (0.7 + h), length(pa - ba * h))) * (1.0 - 0.55 * h);
     c += w * 0.0024 * vec2(sin(vUv.y * 210.0 + uT * 37.0) + sin(vUv.y * 83.0 - uT * 23.0), cos(vUv.x * 170.0 - uT * 29.0)); }
-  if (uDrops > 0.0 && zAt(ivec2(vUv * uSize)) > 1.0) { vec2 c0 = c;   // rain on the canopy: beads that hold a small upside-down picture, and runs torn back by the wind
-    for (int k = 0; k < 2; k++) { vec2 g = vUv * vec2(uAspect, 1.0) * (k == 0 ? 11.0 : 23.0); if (k == 0) g.y -= uT * 0.9; vec2 id = floor(g), f = fract(g) - 0.5; vec3 h = fract(sin(vec3(dot(id, vec2(12.99, 78.23)), dot(id, vec2(39.35, 11.13)), dot(id, vec2(73.16, 52.24)))) * 43758.5453);
-      vec2 d = (f - (h.xy - 0.5) * 0.6) * vec2(1.0, k == 0 ? 0.45 : 1.0); float r = 0.07 + 0.13 * h.z, a = smoothstep(r, r * 0.55, length(d)) * step(0.62, h.x) * (k == 0 ? 1.0 : smoothstep(0.0, 0.2, fract(uT * 0.35 + h.y)) * smoothstep(1.0, 0.7, fract(uT * 0.35 + h.y))); c -= d * a * uDrops * (k == 0 ? 0.35 : 0.2); }
+  float ice = 0.0, crys = 0.0, rim = 0.0, glint = 0.0;
+  if (uDrops + uIce > 0.0 && zAt(ivec2(vUv * uSize)) > 1.0) { vec2 c0 = c, q = (vUv - 0.5) * vec2(uAspect, 1.0); float R = length(q) + 1e-4;
+    if (uDrops > 0.0) {   // water on the canopy, or on the glass of the camera: beads that sit, shrink and are blown away, and runs torn back from where the nose points. Each holds a small upside-down picture: dark above, bright below
+      for (int k = 0; k < 2; k++) { float N = k == 0 ? 7.0 : 17.0; vec2 g = q * N + 40.0, id = floor(g), f = fract(g) - 0.5; vec3 h = fract(sin(vec3(dot(id, vec2(12.99, 78.23)), dot(id, vec2(39.35, 11.13)), dot(id, vec2(73.16, 52.24)))) * 43758.5453);
+        float life = fract(uT * 0.2 + uFlow * 0.12 + h.y * 7.0), r = (0.05 + 0.1 * h.z) * (1.0 - 0.5 * life); vec2 d = f - (h.xy - 0.5) * 0.6; d *= 1.0 + 0.18 * vec2(sin(atan(d.y, d.x) * 2.0 + h.x * 6.0), 0.0); float L = length(d), a = smoothstep(r, r * 0.7, L) * step(1.0 - 0.42 * uDrops, h.x) * smoothstep(0.0, 0.12, life) * smoothstep(1.0, 0.8, life);
+        c -= d / N * a * 4.0; rim += a * d.y / r; glint += a * smoothstep(0.42, 0.1, length(d / r - vec2(-0.3, 0.38))); }
+      vec2 g = vec2(atan(q.y, q.x) / 6.2831853 * 64.0 + 64.0, log(R) * 4.0); float lane = mod(floor(g.x), 64.0), own = fract(sin(lane * 91.7) * 4375.85); g.y += own * 17.0 - uFlow * (0.7 + 0.6 * own); vec2 id = vec2(lane, floor(g.y)), f = fract(g) - 0.5, h = fract(sin(vec2(dot(id, vec2(12.99, 78.23)), dot(id, vec2(39.35, 11.13)))) * 43758.5453);
+      vec2 e = q / R, d = vec2((f.x - (h.x - 0.5) * 0.5 - 0.06 * sin(f.y * 9.0 + h.x * 20.0)) * 0.098, (f.y - 0.22) * 0.25); float r = 0.008 + 0.014 * h.x, L = length(d), tail = r * 0.85 * smoothstep(-0.34, 0.22, f.y) + 1e-5, a = max(smoothstep(r, r * 0.65, L), f.y < 0.22 && f.y > -0.33 ? 0.7 * smoothstep(tail, tail * 0.4, abs(d.x)) : 0.0) * step(1.0 - 0.5 * uDrops, h.y) * smoothstep(0.05, 0.2, R) * min(1.0, uFlow);
+      vec2 o = (vec2(-e.y, e.x) * d.x + e * clamp(d.y, -r, r)) * R; c -= o * a * 4.0; rim += a * o.y / (r * R); glint += a * smoothstep(0.42, 0.1, length(o / (r * R) - vec2(-0.3, 0.38))); }
+    if (uIce > 0.0) {   // frost that grew on the glass (tools/frost.py): red is when a point froze, green how thick it stands there. It starts at the frame and leaves a hole to look through
+      vec2 g = uAspect < 1.0 ? vUv.yx : vUv, e = vec2(0.0012, 0.0021); vec4 f = textureLod(uFrost, g, 0.0); float at = uIce * 0.55, dx = textureLod(uFrost, g + vec2(e.x, 0.0), 0.0).g - textureLod(uFrost, g - vec2(e.x, 0.0), 0.0).g, dy = textureLod(uFrost, g + vec2(0.0, e.y), 0.0).g - textureLod(uFrost, g - vec2(0.0, e.y), 0.0).g;
+      float rime = smoothstep(0.0, 0.3, at - textureLod(uFrost, g, 5.0).r) * 0.45; ice = smoothstep(0.05, 0.75, f.g) * smoothstep(0.0, 0.05, at - f.r); crys = ice * clamp(0.45 + 0.9 * (dy - dx), 0.0, 1.2); c += vec2(dx, dy) * 0.02 * ice; ice = max(ice, rime); }
     if (zAt(ivec2((0.5 + c) * uSize)) < 1.0) c = c0; }   // never a picture of the cockpit's own frame
   vec2 uv = 0.5 + c; ivec2 P = ivec2(gl_FragCoord.xy), B = P; float z = zAt(ivec2(uv * uSize)), nearest = raw(P); vec4 all_ = texture2D(tDiffuse, uv); vec3 col = all_.rgb; vec2 move = went(vUv, P);
   for (int i = 0; i < 8; i++) { ivec2 o = ivec2(i & 1, i >> 1 & 1) * 2 - 1, q = P + (i < 4 ? o : o.x == o.y ? o * ivec2(2, 1) : o * ivec2(1, 2)); float d = raw(q); if (d < nearest) { nearest = d; B = q; } } vec2 with = move; if (B != P) with = went(vUv + vec2(B - P) / uSize, B); float self = texelFetch(tDiffuse, clamp(B, ivec2(0), ivec2(uSize) - 1), 0).a; oGo = vec4(with, length((with - move) * uSize), uOwn > 0.0 && self >= 2.0 ? step(0.4, length(own(self) * uSize)) : 0.0);   // along an outline the nearer thing's movement counts, or its smoothed edge is left behind; third: how fast what lies behind it slips past
@@ -273,6 +283,8 @@ void main() {
     if (far * uSize.y > 1.0) { float j = fract(ign(gl_FragCoord.xy) + uT * 37.0), W = 1.0;
       for (int i = 0; i < 7; i++) { vec2 p = uv + go * ((float(i) + j) / 7.0 - 0.5); float zp = zAt(ivec2(p * uSize)), w = zp < z * 0.8 ? 0.0 : 1.0; col += texture2D(tDiffuse, p).rgb * w; W += w; }   // something nearer than this point does not smear over it
       col /= W; } }
+  col *= 1.0 - 0.45 * clamp(rim, -1.0, 1.0) + 0.7 * min(glint, 1.0);
+  if (ice > 0.0) { vec3 b = vec3(0.0); for (int i = 0; i < 6; i++) { float w = float(i) * 1.047 + crys * 3.0; b += min(texture2D(tDiffuse, clamp(uv + vec2(cos(w), sin(w)) * vec2(1.0 / uAspect, 1.0) * 0.03, 0.0, 1.0)).rgb, 4.0); } b /= 6.0; col = mix(col, mix(b, vec3(dot(b, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.96, 1.0, 1.05), 0.6) * (1.05 + 0.9 * crys) + dot(b, vec3(0.1)), ice * clamp(0.62 + 0.55 * crys, 0.0, 1.0)); }   // ice scatters: what is behind it is a glow
   col = film(col + texture2D(tBloom, uv).rgb * 0.05);
   // The sun in the lens: a glow, a streak across the frame and faint reflections inside the glass. It dims when something covers the sun.
   if (uSunVis > 0.0) {
@@ -357,7 +369,7 @@ export function createStage(canvas) {
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
     sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.updateProjectionMatrix(); sh.normalBias = lift; } };
-  const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
+  const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
@@ -381,7 +393,7 @@ export function createStage(canvas) {
       AIR.uSky9.value.forEach((c, j) => { c.x += petals[i * 4] * k[j] / 512; c.y += petals[i * 4 + 1] * k[j] / 512; c.z += petals[i * 4 + 2] * k[j] / 512; }); } }
   function setTime(name, land = 'temperate', weather = 'clear', sunAt) {   // sunAt { az, elev }: the sun somewhere else than the hour puts it
     time = { ...(TIMES[name] || TIMES.golden), ...sunAt }; if (time.bolts) weather = land === 'winter' ? 'snow' : 'rain'; else if (WEATHER[weather]) { const W = WEATHER[weather]; time.cover = W.cover; time.sun *= W.sun; time.haze *= W.haze; time.warm = (time.warm || 0) * W.warm; time.lamps = Math.max(time.lamps || 0, W.lamps); time.exposure *= time.elev > 12 && !time.moon ? 1.5 : 1.15;   /* the hour's own exposure counts on the sun */ time.grey = W.grey; } grey.value = time.grey || 0;
-    const P = PLACE[land] || {}, cap = P.cap || (weather === 'snow' ? [0.8, 0.84, 0.9, 0.6] : [0, 0, 0, 0]); time.haze *= P.haze || 1; if (time.elev > 12) time.elev *= P.sun || 1; if (weather === 'clear') { time.cover += P.cover || 0; time.warm = (time.warm || 0) + (P.warm || 0) * (time.moon ? 0 : 1); } AIR.uCap.value.fromArray(cap); { const k = Object.keys(GROUND).indexOf(land) * 5 + Object.keys(TIMES).indexOf(name); AIR.uDrift.value.set((k * 17300) % 47000, (k * 29900) % 53000); }   // no two skies the same
+    const P = PLACE[land] || {}, cap = P.cap || (weather === 'snow' ? [0.8, 0.84, 0.9, 0.6] : [0, 0, 0, 0]); time.haze *= P.haze || 1; if (time.elev > 12) time.elev *= P.sun || 1; if (weather === 'clear') { time.cover += P.cover || 0; time.warm = (time.warm || 0) + (P.warm || 0) * (time.moon ? 0 : 1); } AIR.uCap.value.fromArray(cap); { const k = Object.keys(GROUND).indexOf(land) * 5 + Object.keys(TIMES).indexOf(name); SKY.x = (k * 17300) % 47000; SKY.z = (k * 29900) % 53000; SKY.cold = { winter: 1.6, desert: 0.7, tropic: 0.6 }[land] || 1; }   // no two skies the same
     falling = weather; AIR.uWet.value = weather === 'rain' ? 1 : 0; AIR.uFlakes.value = weather === 'snow' ? 1 : 0; AIR.uLamps.value = time.lamps || 0; AIR.uNight.value = time.moon ? 1 : 0;
     const el = time.elev * Math.PI / 180, az = time.az * Math.PI / 180, dir = AIR.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)); castShadows(dir);
     const u = sky.material.uniforms; u.turbidity.value = time.turbidity; u.rayleigh.value = time.rayleigh; u.mieCoefficient.value = time.mie || 0.005; lensU.uWarm.value = time.warm || 0; u.mieDirectionalG.value = 0.82; u.sunPosition.value.copy(dir);
@@ -394,7 +406,7 @@ export function createStage(canvas) {
     look(-dir.z, 0.03, dir.x, away); look(dir.x, 0.05, dir.z, toward); look(-dir.x * 0.3, 1, -dir.z * 0.3, AIR.uZenith.value);
     scene.add(sky);
     if (P.tint) { const t = new THREE.Color(...P.tint); away.multiply(t); toward.multiply(t); } AIR.uHaze.value.copy(away); AIR.uGlow.value.copy(toward).sub(away).multiplyScalar(0.9); AIR.uGlow.value.r = Math.max(0, AIR.uGlow.value.r); AIR.uGlow.value.g = Math.max(0, AIR.uGlow.value.g); AIR.uGlow.value.b = Math.max(0, AIR.uGlow.value.b);
-    AIR.uHazeK.value = time.haze; AIR.uCover.value = time.cover; post.cloudU.uMistK.value = ({ golden: 1, day: 0.45, dusk: 0.8, night: 0.6 }[name] ?? 1) * ({ autumn: 1.5, spring: 1.2, desert: 0, tropic: 1.3 }[land] ?? 1) * (weather === 'rain' ? 1.6 : 1);
+    AIR.uHazeK.value = time.haze; AIR.uCover.value = SKY.cover = time.cover; post.cloudU.uMistK.value = ({ golden: 1, day: 0.45, dusk: 0.8, night: 0.6 }[name] ?? 1) * ({ autumn: 1.5, spring: 1.2, desert: 0, tropic: 1.3 }[land] ?? 1) * (weather === 'rain' ? 1.6 : 1);
     // Sunlight reddens and dims as it sinks: it comes through more air (so many times the thickness overhead), and the air takes blue first, then green.
     // On a clear day a face turned to the sun gets three to five times the light of the whole sky (tests: light.js numbers in CLAUDE.md): that is what makes a shadow read as one.
     const deep = 1 / (Math.sin(el) + 0.03);
@@ -437,15 +449,16 @@ export function createStage(canvas) {
     root.traverse(o => { if (o.isLight) return; set(o, 'visible', true); if (!o.material) return; set(o, 'frustumCulled', false); if (o.isInstancedMesh && !o.count) set(o, 'count', 1); const g = o.geometry; if (g.drawRange.count === 0) set(g.drawRange, 'count', 3); if (g.instanceCount === 0) set(g, 'instanceCount', 1); });
     return undo; }
   function render(dt, focus, movers = []) {
-    AIR.uTime.value += dt; lens.uT.value = (lens.uT.value + dt) % 100;
+    SKY.t = AIR.uTime.value += dt; AIR.uDrift.value.set(SKY.x + SKY.late * 11, SKY.z + SKY.late * 5); lens.uT.value = (lens.uT.value + dt) % 100;
     sky.position.copy(camera.position);
     camera.updateMatrixWorld(); sunScreen.copy(camera.position).addScaledVector(AIR.uSunDir.value, 1e5).project(camera); lens.uAspect.value = camera.aspect; // matrices first: the camera has just been moved
     const inFront = sunScreen.z < 1 && Math.abs(sunScreen.x) < 1.4 && Math.abs(sunScreen.y) < 1.4;
     lens.uSunVis.value += ((inFront ? Math.min(1, time.sun / 5) * (1 - 0.6 * Math.max(0, time.cover - 0.45) / 0.25) : 0) - lens.uSunVis.value) * (dt ? Math.min(1, dt * 6) : 1); if (inFront) lens.uSunUv.value.set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5); // a still frame (dt 0) shows the glare a moving one would have settled to
-    lens.uDrops.value += ((falling === 'rain' && pit.on && camera.position.y < 1900 ? 1 : 0) - lens.uDrops.value) * (dt ? Math.min(1, dt * 2) : 1); weather.update(dt, camera, falling, drawnH);
+    const mist = cloudAt(camera.position.x, camera.position.y, camera.position.z), damp = Math.max(falling === 'rain' && camera.position.y < 1900 ? 1 : 0, Math.min(1, mist * 1.6)) * (pit.on ? 1 : 0.6), was = lens.uDrops.value; lens.uDrops.value = Math.max(0, was + Math.min(Math.max(damp - was, dt ? -dt * 0.4 : -1), dt ? dt * 1.6 : 1));
+    weather.update(dt, camera, falling, drawnH, mist); lens.uFlow.value = (lens.uFlow.value + dt * Math.min(1.8, weather.speed / 130)) % 4096; lens.uIce.value = stage.ice;
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
-    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; const shut = !open; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); } post.render(dt, movers, room, undo.length > 0); }); if (shut) open = false; for (const f of undo) f(); pace(dt);
+    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = lens.uIce.value = 0; const shut = !open; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); } post.render(dt, movers, room, undo.length > 0); }); if (shut) open = false; for (const f of undo) f(); pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
   // Where the browser can time the graphics chip, a slow processor is not mistaken for slow graphics.
@@ -458,6 +471,6 @@ export function createStage(canvas) {
     if (stage.lockQuality || dt <= 0) return; const was = SHARE[quality] * scale, want = judge(dt, gpu, was); if (want === was) return;
     quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
-  const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, feed, /** Draws without waiting for programs: whatever has none yet is left out. */ draft(draw) { open = true; try { draw(); } finally { open = false; } }, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
+  const stage = { ice: 0, weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, feed, /** Draws without waiting for programs: whatever has none yet is left out. */ draft(draw) { open = true; try { draw(); } finally { open = false; } }, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
   return stage;
 }
