@@ -353,7 +353,7 @@ export function createStage(canvas) {
 
   const sky = new Sky(); sky.scale.setScalar(150000); sky.renderOrder = 9; sky.geometry = new THREE.SphereGeometry(0.5, 32, 16);
   sky.material.fragmentShader = sky.material.fragmentShader.replace('void main() {', 'uniform float uNight, uGrey;\nvoid main() {').replace(/}\s*$/, `
-    if (uGrey > 0.0) { float l = dot(gl_FragColor.rgb, vec3(0.25, 0.6, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.92, 0.98, 1.06) * min(l, 0.9) * 0.62, uGrey); }   // bad weather: what shows between the clouds is more cloud, higher up
+    if (uGrey > 0.0) { float l = dot(gl_FragColor.rgb, vec3(0.25, 0.6, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.92, 0.98, 1.06) * 0.3 * (1.0 - exp(-l / 0.45)), uGrey); }   // bad weather: what shows between the clouds is more cloud, higher up, too thick for the sun's disc
     if (uNight > 0.0) {   // after dark: deep blue over a paler horizon, stars, the band of the galaxy, and the moon with its halo
       vec3 d = direction; float y = max(d.y, 0.0), m = dot(d, vSunDirection); vec3 c = mix(vec3(0.021, 0.03, 0.046), vec3(0.0036, 0.0062, 0.0145), pow(y, 0.45)), q = d * 170.0, id = floor(q), h = fract(sin(vec3(dot(id, vec3(12.99, 78.23, 37.7)), dot(id, vec3(39.35, 11.13, 83.15)), dot(id, vec3(73.16, 52.24, 9.15)))) * 43758.5453);
       float band = exp(-pow(dot(d, normalize(vec3(0.62, 0.35, 0.7))) * 3.6, 2.0)), px = max(length(fwidth(q)), 0.001), r = max(0.13, px), star = step(0.982 - 0.02 * band, h.x) * smoothstep(r, 0.0, length(fract(q) - 0.5 - (h - 0.5) * 0.4)) * h.y * h.y * min(1.0, 0.02 / (px * px)) * smoothstep(0.0, 0.18, d.y);
