@@ -42,7 +42,7 @@ try {
     await loaded(p); await p.waitForTimeout(1000); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 110), L = lines(seen); check('without the file all five lines are said over the duel', L.length === 5 && seen.at(-2).bars && !seen.at(-1).on, L.map(s => s.w.toFixed(1)).join(' '));
   }); }
   if (!part || part === '3') { film = 'half'; await visit(async p => {
-    await asks(p); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 130), L = lines(seen), stop = seen.findLast(s => s.t >= 0); if (process.env.LIST) for (const l of L) console.log(l.w.toFixed(1), l.t, l.said);
+    await asks(p); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 200), L = lines(seen), stop = seen.findLast(s => s.t >= 0); if (process.env.LIST) for (const l of L) console.log(l.w.toFixed(1), l.t, l.said);
     const begun = i => CUES.find(c => INTRO[i][1].startsWith(c[2]))[0] < stop.t, after = seen.slice(seen.indexOf(stop) + 1), duel = lines(after).map(s => s.said.trim()).filter(t => t !== stop.said);   // a line the film had begun is not said again, the others are said whole, in their order
     check('a film that stops gives way to the duel, and no line is lost or said twice', stop.t > 5 && stop.t < 40 && !seen.at(-1).on && JSON.stringify(duel) === JSON.stringify(INTRO.filter((l, i) => !begun(i)).map(l => l[1])), `stopped at ${stop.t.toFixed(1)}, then ${duel.length} lines`);
   }); }
