@@ -409,6 +409,7 @@ export function createStage(canvas) {
     falling = weather; AIR.uWet.value = weather === 'rain' ? 1 : 0; AIR.uFlakes.value = weather === 'snow' ? 1 : 0; AIR.uLamps.value = time.lamps || 0; AIR.uNight.value = time.moon ? 1 : 0;
     const el = time.elev * Math.PI / 180, az = time.az * Math.PI / 180, dir = AIR.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)); castShadows(dir);
     const u = sky.material.uniforms; u.turbidity.value = time.turbidity; u.rayleigh.value = time.rayleigh; u.mieCoefficient.value = time.mie || 0.005; lensU.uWarm.value = time.warm || 0; u.mieDirectionalG.value = 0.82; u.sunPosition.value.copy(dir);
+    { const d = lensU.uDim.value, sand = land === 'desert'; d.y = sand ? 0.004 : 0.001; d.z = sand ? 0.03 : 0.02; d.w = sand ? 1.6 : 1.7; }   // sand sends back some red by moonlight too: at the threshold of green lands it came out in brown and blue patches
     lensU.uExposure.value = time.exposure;
     // Light the world with the sky itself, and read the haze colours off its horizon.
     skyScene.add(sky);
