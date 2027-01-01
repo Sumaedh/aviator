@@ -33,4 +33,6 @@ for (const key of process.argv[2] ? [process.argv[2]] : ['peregrine', 'condor', 
 { const r = fly('peregrine', 900, { most: 60 }); say(r.seen, 'nobody sees an aircraft high over the fjord'); }
 { const r = fly('peregrine', 110, { from: def.from }); say(r.broken && r.out && r.t < 90, `from the half: ${r.s.status} after ${r.t.toFixed(0)} s`); }
 { const r = fly('peregrine', 110, { drop: false }); say(r.keys.has('dry') && r.broken && r.out, 'bombs gone: Rook has to finish it'); }
+{ const b = new Battle(), p = b.addAircraft('swift', 0, { player: true, mode: 'player' }), q = b.addAircraft('swift', 0, {}), g = b.addGround('sam', 1, 0, 20000, { ridge: 2.5, set: true }); b.pilot = () => {}; let t = 0, first = 0;   // he has watched a friend for ten seconds; now you come into view, nearer: he needs his time again
+  for (let i = 0; i < 900; i++) { q.pos.set(4000, 1500, 20000); p.pos.set(0, 1500, i < 600 ? 90000 : 22500); b.step(1 / 60); if (i > 600 && g.aim === p) { t += 1 / 60; if (!first && g.seen >= g.ridge) first = t; } } say(first > 2.2, `a site that was watching a friend fires at you ${first.toFixed(1)} s after it sees you`); }
 console.log(bad ? bad + ' failed' : 'all passed');
