@@ -7,6 +7,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { air, strays, ways, WENT } from './gfx.js';
 import { CARRIER } from './terrain.js';
 import { X as HALX, Z as HALZ } from './halcyon.js';
+import { POCKET, pressed, reads } from './pocket.js';
 
 const PICTURES = { value: null }, OWN = { value: new THREE.DataTexture(new Uint8Array(128 * 128 * 4), 128, 128) }, WASH = { value: new THREE.Color(1, 1, 1) };
 const ROWS = 64, WOUND = { value: new THREE.DataTexture(new Float32Array(ROWS * 20), 5, ROWS, THREE.RGBAFormat, THREE.FloatType) };   // one row for each broken thing, in its own metres: a hole (where, how wide), the walls (low corner and what is inside, high corner and height of a storey), a second hole; the owner's paint
@@ -85,8 +86,8 @@ ${far ? ` if (dark_ > 0.0 && (${['boards', 'housebrick', 'shabby'].map(k => `vK.
 // The picture workers (pack.js, started in index.html) are told once which format the chip reads; what they send before anyone has asked for it waits in SETS.
 const SETS = {}, set = k => SETS[k] ??= { come: [], take: null }; let FORM = null, dead = null;
 /** Sets the picture workers going. Call it as soon as there is a renderer: they work while the page is busy. */
-export function hands(renderer, tile) { if (FORM) return FORM; const has = k => renderer.extensions.has(k), how = has('WEBGL_compressed_texture_s3tc') && has('WEBGL_compressed_texture_s3tc_srgb') ? 'bc' : has('WEBGL_compressed_texture_etc') ? 'etc' : ''; FORM = { how, n: how === 'bc' ? 1024 : 512, tile };
-  for (const w of window.__hands) { w.onmessage = ({ data: [k, ...job] }) => { const s = set(k); if (s.take) s.take(job); else s.come.push(job); }; w.onerror = e => { dead = new Error('picture worker: ' + e.message); for (const k in SETS) SETS[k].fail?.(dead); }; w.postMessage(FORM); } return FORM; }
+export function hands(renderer, tile) { if (FORM) return FORM; const has = k => renderer.extensions.has(k), how = has('WEBGL_compressed_texture_s3tc') && has('WEBGL_compressed_texture_s3tc_srgb') ? 'bc' : has('WEBGL_compressed_texture_etc') ? 'etc' : ''; FORM = { how, n: POCKET || how !== 'bc' ? 512 : 1024, tile }; reads(how);
+  for (const w of window.__hands) { w.onmessage = ({ data: [k, ...job] }) => { if (k === 'press') return pressed(job); const s = set(k); if (s.take) s.take(job); else s.come.push(job); }; w.onerror = e => { dead = new Error('picture worker: ' + e.message); for (const k in SETS) SETS[k].fail?.(dead); }; w.postMessage(FORM); } return FORM; }
 /** What a hand makes in one piece: 'relief' or 'ground'. */
 export const handed = name => new Promise((done, fail) => { if (dead) return fail(dead); const s = set(name); s.fail = fail; s.take = ([what, why]) => what ? done(what) : fail(new Error(why)); s.come.splice(0).forEach(s.take); });
 /** The pictures in assets/<name>/ as one texture array, once all of them are there. cut: they are cut from sheets of numbers, not of colours, and a quarter as large (the smoke's: pack.js). */

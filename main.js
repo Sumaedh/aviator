@@ -29,11 +29,10 @@ import { Score, GRADES } from './score.js';
 import { film, CUES, REEL } from './film.js';
 import { SHOW, cast as showCast, step as showOn, frame as showCam } from './show.js';
 import { TAKE } from './endless.js';
+import { POCKET } from './pocket.js';
 import { ACES } from './aces.js';
 
-const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator', PHONE = matchMedia('(pointer: coarse)').matches;
-// A phone has the memory for half of it: every model's picture over 1024 points is halved as it comes in.
-if (PHONE && window.createImageBitmap) { const make = createImageBitmap; window.createImageBitmap = async (from, ...how) => { const full = await make(from, ...how); if (Math.max(full.width, full.height) <= 1024) return full; const half = await make(full, { resizeWidth: full.width >> 1, resizeHeight: full.height >> 1, resizeQuality: 'medium', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); full.close(); return half; }; }
+const $ = id => document.getElementById(id), params = new URLSearchParams(location.search), TEST = params.has('test'), STEP = 1 / 60, SITE = 'sumaedh.github.io/aviator', PHONE = POCKET;
 const view = $('view'), stage = createStage(view), { scene, camera, lens } = stage; hands(stage.renderer, PHONE ? 512 : 1024);
 const world = createWorld(scene, stage.renderer), fx = createFx(scene, camera, stage), hud = createHud($('hud'), camera, lens), audio = createAudio(), battle = new Battle(), solid = battle.solid = createSolid(world, battle, fx);
 radar(battle);   // the jets' screens show who is up there
@@ -50,7 +49,7 @@ const keep = () => { dirty = true; try { localStorage.setItem(SAVE, JSON.stringi
 if (!SPECS[save.aircraft] || SPECS[save.aircraft].bomber) save.aircraft = 'peregrine';
 stage.onPace = (k, s, l) => { try { localStorage.setItem('aviator.pace', JSON.stringify([k, s, l])); } catch { } const b = $('foot').querySelector('button b'); if (b) b.textContent = graphics(); };   // what Auto has settled on for this computer, so the next visit starts there instead of stuttering its way down again
 if (save.quality === 'ultra' && !save.ultra) save.quality = 'auto';   // Ultra saved before release 48 does not say whether anyone meant it, and it is far too much for most computers: ask again. save.ultra is set when it is chosen by hand
-function settle() { try { stage.quality = PHONE ? 0 : 1; stage.lite = PHONE; const [k, s, l] = JSON.parse(localStorage.getItem('aviator.pace')); if ([0, 1, 2].includes(k) && s >= 0.5 && s <= 1.2) { stage.quality = k; stage.scale = s; stage.lite = !!l; } } catch { } }   // a first visit starts in the middle, on a phone at the bottom, and works its way up
+function settle() { try { stage.quality = PHONE ? 0 : 1; stage.lite = PHONE; if (PHONE) stage.scale = 0.76; const [k, s, l] = JSON.parse(localStorage.getItem('aviator.pace')); if ([0, 1, 2].includes(k) && s >= (PHONE ? 0.3 : 0.5) && s <= 1.2) { stage.quality = k; stage.scale = s; stage.lite = !!l; } } catch { } }   // a first visit starts in the middle, on a phone at the bottom, and works its way up
 if (!TEST) settle();
 function applySettings() { if (params.has('quality')) { const q = +params.get('quality'); stage.quality = Math.max(0, q); stage.lite = q < 0; stage.lockQuality = true; } else if (save.quality === 'auto') { if (stage.lockQuality) settle(); stage.lockQuality = false; } else { stage.quality = { performance: 0, low: 0, medium: 1, high: 2, ultra: 3 }[save.quality]; stage.lockQuality = true; stage.lite = save.quality === 'performance'; } audio.volume(save.volume / 12); audio.mute(!!save.mute); audio.voice(save.voice || 'all'); audio.music(save.music); $('fps').hidden = !save.fps; $('hud').style.opacity = save.hudA ?? 1; $('cap').dataset.size = save.cap || 'm'; $('cap').classList.toggle('bare', save.capBg === false); }
 
@@ -874,7 +873,7 @@ function curtainStep(now) { const H = closed, late = now > H.end; if (!H.here &&
   advance(0); H.asked = 0; if ((stage.pending || ++H.drawn < 3) && now < H.end) return;   // pictures made behind the screen ask for the rest (shadows) and send everything to the graphics memory
   closed = null; $('loading').classList.add('done'); H.then?.(); }
 const tickCh = new MessageChannel(); tickCh.port1.onmessage = () => frame(performance.now());
-function frame(now) { if (save.rate === 'max' && !document.hidden) tickCh.port2.postMessage(0); else requestAnimationFrame(frame); if (closed) { curtainStep(now); last = performance.now(); return; } const dt = Math.min((now - last) / 1000, 0.1); if (dt <= 0) return; last = now; advance(dt); if (save.fps && ++fpsN && now - fpsT >= 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps'; fpsN = 0; fpsT = now; } }
+function frame(now) { if (save.rate === 'max' && !document.hidden) tickCh.port2.postMessage(0); else requestAnimationFrame(frame); if (closed) { curtainStep(now); last = performance.now(); return; } if (PHONE && now - last < 10 && save.rate !== 'max') return; const dt = Math.min((now - last) / 1000, 0.1); if (dt <= 0) return; last = now; advance(dt); if (save.fps && ++fpsN && now - fpsT >= 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps'; fpsN = 0; fpsT = now; } }
 
 applySettings(); attract(); drawMenu(); $('menu').hidden = false; $('hud').hidden = true;
 if (TEST) { // test hook: no draw loop. __fly starts a level, __adv steps it (auto = an AI flies your aircraft), __jpg draws one frame.

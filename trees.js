@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { AIR, air } from './gfx.js';
-import { loadPictures } from './stock.js';
+import { loadPictures } from './stock.js'; import { POCKET } from './pocket.js';
 import { FLATS, HOME, ENEMY_BASE, terrainHeight, inland, sfbm, snoise } from './terrain.js';
 import { inTown, planting, clear } from './town.js'; import { hedges } from './field.js';
 import { clearing, SITE } from './skerry.js'; import { DOOR } from './fjord.js'; import { bare, X as HALX, Z as HALZ } from './halcyon.js';
@@ -98,7 +98,7 @@ export function createTrees(scene, renderer, climate) {
   vShot = B.z + row * 8.0 + mod(floor(fract(atan(D.x, D.z) / 6.2831853 - aQ.y / 256.0) * n + 0.5), n); vU = uv; vec2 c = position.xy * 2.0;
   gl_Position = aP.w == 0.0 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(aP.xyz + vec3(0.0, s.y * 0.5, 0.0) + right * c.x * s.x + up * c.y * (s.y * cos(e) + 2.0 * s.x * sin(e)) * 0.5, 1.0); }`,
     fragmentShader: 'uniform mediump sampler2DArray uShots; in vec2 vU; flat in float vShot; void main() { if (texture(uShots, vec3(vU, vShot)).a < 0.5) discard; }' })); caster.frustumCulled = false;
-  function portraits() { due = false; cap = AIR.uCap.value.w; const n = names.length * VIEWS, k = renderer.capabilities.maxTextureSize < 8192 ? 0.5 : 1; if (!shots || shots.depth !== n) { shots?.dispose(); shots = new THREE.WebGLArrayRenderTarget(W * k, H * k, n, { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }); } shots.texture.generateMipmaps = false;
+  function portraits() { due = false; cap = AIR.uCap.value.w; const n = names.length * VIEWS, k = POCKET || renderer.capabilities.maxTextureSize < 8192 ? 0.5 : 1; if (!shots || shots.depth !== n) { shots?.dispose(); shots = new THREE.WebGLArrayRenderTarget(W * k, H * k, n, { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }); } shots.texture.generateMipmaps = false;
     const was = renderer.getRenderTarget(), shadow = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; let i = 0;
     names.forEach((name, s) => { const [wide, tall] = SIZE[name], r = wide / 2, dye = DYE.value[SHAPES.get(name).attributes.aT.getX(SHAPES.get(name).attributes.aT.count - 1)]; sitter.geometry = SHAPES.get(name); ground.material.uniforms.c.value.setRGB(dye.x, dye.y, dye.z).multiplyScalar(0.07); for (const c of ['r', 'g', 'b']) ground.material.uniforms.c.value[c] = Math.sqrt(ground.material.uniforms.c.value[c]); BOX.value[s].set(r, tall, s * VIEWS, dye.x > dye.y && land === 'autumn' ? 1 : 0);
       for (const [el, turns] of ROWS) for (let a = 0; a < turns; a++, i++) { const e = el * Math.PI / 180, th = a / turns * Math.PI * 2, h = (tall * Math.cos(e) + wide * Math.sin(e)) / 2; eye.left = -r; eye.right = r; eye.top = h; eye.bottom = -h; eye.updateProjectionMatrix(); eye.position.set(Math.sin(th) * Math.cos(e), Math.sin(e), Math.cos(th) * Math.cos(e)).multiplyScalar(100).add({ x: 0, y: tall / 2, z: 0 }); eye.lookAt(0, tall / 2, 0);

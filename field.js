@@ -2,7 +2,7 @@
 // Over it lies one sheet of everything painted, spilt or let into the ground: lines, stand numbers, oil, tyre marks, sealed cracks, drains, tie-down rings.
 // Metres from the middle of the runway, x east, z south; both airbases are laid out alike. The physics (surface() in terrain.js) counts the whole apron as taxiway, lawns included.
 import * as THREE from 'three';
-import { air, pools } from './gfx.js';
+import { air, pools } from './gfx.js'; import { slim } from './pocket.js';
 import { TERRAIN_GLSL, HOME, ENEMY_BASE, sfbm, snoise } from './terrain.js';
 
 export const STANDS = [-105, -80, -55, -30, -5, 45, 70, 95, 120, 145];   // places on the flight line, metres south of the middle of the field; 95 is kept for the player's own aircraft
@@ -81,7 +81,7 @@ function atlas() { const c = document.createElement('canvas'); c.width = c.heigh
   for (let k = 0; k < 3; k++) cell('skid' + k, 128, 512, (q, w, h) => { for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const g = q.createLinearGradient(0, 0, 0, h), a = 0.14 + 0.2 * r(), from = r() * 0.3; g.addColorStop(0, 'rgba(16,15,14,0)'); g.addColorStop(from + 0.05, `rgba(16,15,14,${a})`); g.addColorStop(0.6 + 0.3 * r(), `rgba(16,15,14,${a * 0.7})`); g.addColorStop(1, 'rgba(16,15,14,0)'); q.fillStyle = g; q.fillRect(64 + s * 38 - 9 + i * 4 + r() * 4, 0, 5 + 7 * r(), h); } });
   for (let k = 0; k < 4; k++) cell('crack' + k, 256, 256, (q, w) => { q.lineCap = 'round'; const go = (px, py, a, n, t) => { for (let i = 0; i < n; i++) { const qx = px + Math.cos(a) * 9, qy = py + Math.sin(a) * 9; q.strokeStyle = 'rgba(22,21,20,0.85)'; q.lineWidth = t * (0.8 + 0.5 * r()); q.beginPath(); q.moveTo(px, py); q.lineTo(qx, qy); q.stroke(); px = qx; py = qy; a += (r() - 0.5) * 0.9; if (px < 6 || py < 6 || px > 250 || py > 250) return; if (r() < 0.05 && t > 2) go(px, py, a + (r() < 0.5 ? 1.2 : -1.2), n >> 1, t * 0.75); } }; go(k & 1 ? 8 : 128, k & 1 ? 60 + 130 * r() : 8, k & 1 ? 0.2 : 1.5, 34, 4.2); if (k > 1) go(128, 128, 3 + r(), 20, 3); });
   for (let k = 0; k < 3; k++) cell('patch' + k, 256, 256, (q, w) => { const [col, a] = [['206,200,186', 0.5], ['58,56,54', 0.55], ['120,112,98', 0.45]][k]; q.fillStyle = `rgba(${col},${a})`; q.fillRect(4, 4, 248, 248); for (let i = 0; i < 40; i++) soft(q, r() * 256, r() * 256, 10 + 40 * r(), k === 1 ? '20,20,20' : '90,84,72', 0.08); q.clearRect(0, 0, 256, 4); q.clearRect(0, 252, 256, 4); q.clearRect(0, 0, 4, 256); q.clearRect(252, 0, 4, 256); q.strokeStyle = 'rgba(24,23,22,0.8)'; q.lineWidth = 3; q.strokeRect(5, 5, 246, 246); });
-  const t = new THREE.CanvasTexture(c); t.flipY = false; t.premultiplyAlpha = true; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; return t; }
+  const t = new THREE.CanvasTexture(slim(c)); t.flipY = false; t.premultiplyAlpha = true; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; return t; }
 
 let paint = null;
 const paper = () => paint ??= air(pools(new THREE.MeshStandardMaterial({ map: atlas(), transparent: true, depthWrite: false, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })), sh => {

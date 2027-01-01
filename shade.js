@@ -4,10 +4,10 @@
 // into it (mountains have their own shadows, castShadows in gfx.js), so the ground can never shade itself.
 // Lit materials read it in the lights chunk and the sea by hand, through farlit() in gfx.js.
 import * as THREE from 'three';
-import { AIR } from './gfx.js';
+import { AIR } from './gfx.js'; import { POCKET } from './pocket.js';
 import { terrainHeight, HOME } from './terrain.js';
 
-const REACH = 1024, STEP = 128, SIZE = 2048, AWAY = 10000;
+const REACH = 1024, STEP = 128, SIZE = POCKET ? 1024 : 2048, AWAY = 10000;
 /** What the map covers, seen from the sun: across it reaches r either way, up and down as far as r of ground between heights lo and hi asks for. */
 export function frame(eye, sun, x, z, lo, hi, r = REACH, size = SIZE) {
   const el = Math.max(sun.y, 0.07), flat = Math.hypot(sun.x, sun.z) || 1e-6, k = Math.sqrt(1 - el * el) / flat, dx = sun.x * k, dz = sun.z * k, y = (lo + hi) / 2, tall = r * el + (hi - lo) / 2 * Math.sqrt(1 - el * el);   // a sun on the horizon is lifted to 4 degrees: shadows without end help nobody

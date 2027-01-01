@@ -1,4 +1,5 @@
 // Sound with Web Audio. Engines, wind, guns, missiles, explosions, speech and music are recordings; warning tones and small things are made on the spot, and so is the rest until its recording has come.
+import { POCKET } from './pocket.js';
 export function createAudio() {
   let ctx = null, master, duck, radioIn, radioOut, voiceOut, line = null, voices = 'all', noiseBuf, n = {}, muted = false, vol = 0.5; const STAMP = new URL(import.meta.url).search;
   const noise = () => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(); return s; };
@@ -8,7 +9,7 @@ export function createAudio() {
   const osc = (type, f) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
   function wake() { // browsers only allow sound after a click or key press
     if (ctx) { ctx.resume(); return; }
-    try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
+    const C = window.AudioContext || window.webkitAudioContext; try { ctx = new C(POCKET ? { sampleRate: 32000 } : {}); } catch { try { ctx = new C(); } catch { return; } }   // every recording is kept as plain numbers at this rate: 270 MB in all at a computer's 48000
     master = gain(muted ? 0 : vol); duck = gain(1); const comp = ctx.createDynamicsCompressor(); chain(master, duck, comp, ctx.destination);
     // A cockpit radio: only the middle of the voice gets through, pushed until it breaks up a little.
     const push = ctx.createWaveShaper(), peak = filter('peaking', 1700, 0.9); peak.gain.value = 4; push.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6) * 1.15);
