@@ -10,7 +10,8 @@ const guard = p => { if (p.onGround || p.agl > 60) return; const bank = -w.set(1
 function control(dt) {   // main.js control(), the two ways a desktop player has
   if (p.gearDown && p.airTime > 15 && p.airTime < 16 && p.agl > 60 && p.vel.y > 0 && p.input.throttle > 0.7) p.gearDown = false;   // forgot() in main.js
   const kp = down('ArrowDown') - down('ArrowUp'), kr = down('KeyD') - down('KeyA'); kb.p += (kp - kb.p) * Math.min(1, dt * (kp ? 4.5 : 10)); kb.r += (kr - kb.r) * Math.min(1, dt * (kr ? 6 : 12)); const P = Math.abs(kb.p) > 0.02 ? kb.p : 0, r = Math.abs(kb.r) > 0.02 ? kb.r : 0;
-  if (B.late(p)) { aim.pitch = Math.max(aim.pitch, 0); aimAt(p, B.haul(p, D), dt); }
+  if (by === 'mouse') D.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); else { const y = Math.atan2(p.vel.x, -p.vel.z) + clamp(r, -1, 1) * 0.9, e = clamp(clamp(P, -1, 1) * 0.95, -1.2, 0.93); D.set(Math.sin(y) * Math.cos(e), Math.sin(e), -Math.cos(y) * Math.cos(e)); }
+  if (B.late(p, D)) { aim.pitch = Math.max(aim.pitch, 0); aimAt(p, B.haul(p, D), dt); }
   else if (by === 'mouse') { D.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); aimAt(p, D, dt); }
   else if (B.sight(p, clamp(r, -1, 1), clamp(P, -1, 1), dt, D)) aimAt(p, D, dt);
   else { const cap = Math.asin(clamp((p.ias / p.spec.vStall - 1.25) * (p.spec.power ? 0.45 : 0.9), 0.06, 0.93)), low = clamp(p.agl / 160, 0.2, 1); flyBank(p, clamp(r, -1, 1), clamp(clamp(P, -1, 1) * 0.95, low < 1 ? -0.25 * low : -1.2, cap), dt); }
