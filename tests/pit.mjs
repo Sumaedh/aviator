@@ -15,4 +15,8 @@ for (const f of ['swift.glb', 'marlin.glb']) {   // the propeller fighters: ever
   has(f, ['well', ...['', 'hub_', 'blades_', 'leg_', 'tail_'].flatMap(n => ['hi', 'lo', 'far'].map(w => n + w))]);
   for (const n of ['aileron_r', 'aileron_l', 'elevator', 'rudder']) { const x = nodes(f).find(o => o.name === n)?.extras; check(`${f}: ${n} has its hinge`, x?.at?.length === 3 && Math.abs(Math.hypot(...(x.axis || [])) - 1) < 1e-3); }
   for (const n of ['leg_hi', 'leg_lo', 'tail_hi', 'tail_lo']) check(`${f}: ${n} has its hinge`, nodes(f).find(o => o.name === n)?.extras?.at?.length === 3); }
+for (const [f, vanes] of [['peregrine.glb', ['tail_r', 'tail_l', 'flap_r', 'flap_l', 'rudder']], ['condor.glb', ['tail_r', 'tail_l', 'flap_r', 'flap_l', 'aileron_r', 'aileron_l', 'rudder_r', 'rudder_l']]]) {   // the jets (tools/jets.py): what moves, one petal of the nozzle, and the shade between the parts
+  has(f, ['hi', 'lo', 'far', 'cone', 'petal_hi', 'petal_lo', ...vanes]); const d = readFileSync(new URL('../assets/' + f, import.meta.url)), J = JSON.parse(d.subarray(20, 20 + d.readUInt32LE(12)));
+  for (const n of vanes) { const x = J.nodes.find(o => o.name === n)?.extras; check(`${f}: ${n} has its hinge`, x?.at?.length === 3 && Math.abs(Math.hypot(...(x.axis || [])) - 1) < 1e-3 && Object.keys(x.turn).length > 0 && Object.keys(x.turn).every(k => ['de', 'da', 'dr', 'flaps'].includes(k))); }
+  for (const m of J.meshes) if (m.name !== 'cone') for (const p of m.primitives) check(`${f}: ${m.name} without its shade is black`, p.attributes._SHADE !== undefined); }
 console.log(ok ? 'all passed' : 'FAILED');

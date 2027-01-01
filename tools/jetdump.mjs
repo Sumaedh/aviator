@@ -1,0 +1,10 @@
+// packed model -> every primitive of every node as raw arrays in metres
+import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { MeshoptDecoder } from 'meshoptimizer'; import { mkdirSync, writeFileSync } from 'fs';
+await MeshoptDecoder.ready;
+const [f, out] = process.argv.slice(2), d = await new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder }).read(f), list = []; mkdirSync(out, { recursive: true });
+for (const n of d.getRoot().listNodes()) { const m = n.getMesh(); if (!m) { console.log('node', n.getName()); continue; } const M = n.getWorldMatrix(); m.listPrimitives().forEach((p, k) => { const g = s => { const a = p.getAttribute(s); if (!a) return null; const e = [], w = a.getElementSize(), o = new Float32Array(a.getCount() * w); for (let i = 0; i < a.getCount(); i++) { a.getElement(i, e); for (let c = 0; c < w; c++) o[i * w + c] = e[c]; } return o; };
+  const P = g('POSITION'), N = g('NORMAL'), U = g('TEXCOORD_0'), C = g('COLOR_0'), I = Uint32Array.from(p.getIndices().getArray());
+  for (let i = 0; i < P.length; i += 3) { const [x, y, z] = P.slice(i, i + 3); for (let r = 0; r < 3; r++) P[i + r] = M[r] * x + M[4 + r] * y + M[8 + r] * z + M[12 + r]; }
+  const id = list.length; for (const [e, a] of [['P', P], ['N', N], ['U', U], ['C', C], ['I', I]]) if (a) writeFileSync(`${out}/${id}.${e}`, Buffer.from(a.buffer, a.byteOffset, a.byteLength)); list.push({ id, node: n.getName(), mat: p.getMaterial()?.getName(), nv: P.length / 3, nt: I.length / 3, sem: p.listSemantics().join(' ') }); }); }
+writeFileSync(out + '/list.json', JSON.stringify(list)); for (const l of list) console.log(l.id, l.node, l.mat, l.nv, l.nt, l.sem);
+for (const m of d.getRoot().listMaterials()) console.log(m.getName(), m.getAlphaMode(), m.getMetallicFactor(), m.getRoughnessFactor(), [...m.getBaseColorFactor()].map(v=>+v.toFixed(2)).join(), m.getBaseColorTexture()?.getSize().join('x'), m.getNormalTexture()?.getSize().join('x'), m.getMetallicRoughnessTexture()?.getSize().join('x'), m.getOcclusionTexture()?.getSize().join('x'), m.getDoubleSided());

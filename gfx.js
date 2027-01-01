@@ -15,7 +15,7 @@ export const AIR = {
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uHaze: { value: new THREE.Color(0.6, 0.7, 0.8) }, uGlow: { value: new THREE.Color(1, 0.7, 0.4) },
   uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uFine: { value: 1 }, uStray: { value: 0 }, uNoise: { value: null }, uVol: { value: null }, uBounce: { value: new THREE.Color(0, 0, 0) }, uOpen: { value: new THREE.Data3DTexture(new Uint8Array([191, 128, 128, 128]), 1, 1, 1) }, uCover: { value: 0.4 },
   uShade: { value: null }, uShadeBox: { value: new THREE.Vector4() },
-  uFar: { value: null }, uFarM: { value: new THREE.Matrix4() }, uFarAt: { value: new THREE.Vector4(1e9, 1e9, 1, 1) }, uFarNear: { value: new THREE.Vector3() }, uFarLift: { value: new THREE.Vector3(1, 1, 1) },   // the far shadows (shade.js): the picture, world to picture, its middle (x, z) with reach and a margin in depth; the middle of the sun's own shadow map; a texel and a half in metres, each way
+  uFar: { value: null }, uFarM: { value: new THREE.Matrix4() }, uFarAt: { value: new THREE.Vector4(1e9, 1e9, 1, 1) }, uFarNear: { value: new THREE.Vector4(0, 0, 0, 1) }, uFarLift: { value: new THREE.Vector3(1, 1, 1) },   // the far shadows (shade.js): the picture, world to picture, its middle (x, z) with reach and a margin in depth; the middle of the sun's own shadow map and how far that reaches, as a share of 70 m; a texel and a half in metres, each way
   uReflect: { value: null }, uReflectM: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uMirrorY: { value: 0 },   // the mirror picture of land, ships and aircraft, and the height of the water it was made for: the sea, or a wet runway
   uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
   uNear: { value: null }, uNearAt: { value: new THREE.Vector4() },   // what stands round an aircraft on the ground, as its paint mirrors it: the picture, where it was taken and how much of it to show
@@ -72,9 +72,9 @@ uniform vec3 uSunDir, uSunCol, uHaze, uGlow, uZenith; uniform float uHazeK, uTim
 // 1 in sunlight, 0 where a mountain stands between this point and the sun.
 float sunlit(vec3 wp) { return smoothstep(-14.0, 30.0, wp.y - textureLod(uShade, (wp.xz - uShadeBox.xy) * uShadeBox.zw, 0.0).r); }
 // 1 in sunlight, 0 in the shadow of a building or a tree up to a kilometre off (shade.js). n: which way the surface faces. Near the aircraft the sun's own, finer shadow map does the work.
-uniform highp sampler2DShadow uFar; uniform mat4 uFarM; uniform vec4 uFarAt; uniform vec3 uFarNear, uFarLift;
+uniform highp sampler2DShadow uFar; uniform mat4 uFarM; uniform vec4 uFarAt; uniform vec4 uFarNear; uniform vec3 uFarLift;
 float farlit(vec3 wp, vec3 n) {
-  float k = (1.0 - smoothstep(0.8, 1.0, distance(wp.xz, uFarAt.xy) / uFarAt.z)) * smoothstep(45.0, 66.0, distance(wp, uFarNear)); if (k <= 0.0) return 1.0;
+  float k = (1.0 - smoothstep(0.8, 1.0, distance(wp.xz, uFarAt.xy) / uFarAt.z)) * smoothstep(45.0, 66.0, distance(wp, uFarNear.xyz) / uFarNear.w); if (k <= 0.0) return 1.0;
   vec3 q = (uFarM * vec4(wp + n * uFarLift, 1.0)).xyz;   // read a texel off the surface, so that a roof does not shade itself
   return 1.0 - k * (1.0 - texture(uFar, vec3(q.xy, q.z - uFarAt.w)));
 }
@@ -354,7 +354,7 @@ export function createStage(canvas) {
       float disc = smoothstep(0.99990, 0.99993, m); vec2 s = vec2(dot(d, normalize(cross(vec3(0.0, 1.0, 0.0), vSunDirection))), d.y - vSunDirection.y) * 90.0; c += vec3(0.35, 0.42, 0.55) * (pow(max(m, 0.0), 900.0) * 0.16 + pow(max(m, 0.0), 40.0) * 0.02) + disc * vec3(1.0, 0.97, 0.9) * (1.15 - 0.45 * smoothstep(0.2, 0.7, sin(s.x * 5.0 + 1.0) * sin(s.y * 6.0 + s.x * 2.0) * 0.5 + 0.5));
       c = mix(c, vec3(0.010, 0.0125, 0.017), min(1.0, uGrey * 1.25)); gl_FragColor.rgb = mix(gl_FragColor.rgb, c, uNight); }
     gl_FragColor.a = 0.0; }`); sky.material.uniforms.uNight = AIR.uNight; const grey = sky.material.uniforms.uGrey = { value: 0 }; scene.add(sky);   // last of the solid things: only where nothing covers it
-  let lift = 0.08; const sun = new THREE.DirectionalLight(0xffffff, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  let lift = 0.08, span = 70; const sun = new THREE.DirectionalLight(0xffffff, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 700 }); sun.shadow.bias = -0.0005;
   scene.add(sun, sun.target);
   const pmrem = new THREE.PMREMGenerator(renderer), probe = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType }), probeCam = new THREE.PerspectiveCamera(20, 1, 1, 400000), px = new Float32Array(64);
@@ -374,17 +374,20 @@ export function createStage(canvas) {
   const pit = { enabled: false, get on() { return this.enabled; }, camera: pitCam, before() { const e = pitCam.projectionMatrix.elements;
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
-    sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.updateProjectionMatrix(); sh.normalBias = lift; } };
+    sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; cast(span); } };
   const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
+  // The sun's own shadow map, so many metres round your aircraft. Low down it has to reach the ground about you; high up there is only you and whoever flies beside you, and the same picture drawn smaller shows a fin's shadow three times as sharp.
+  function cast(r) { span = r; sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.updateProjectionMatrix(); sh.normalBias = lift * r / 70; sh.bias = -0.0005 * r / 70; AIR.uFarNear.value.w = r / 70; }
+  const reach = (focus, movers) => { let r = 24; for (const m of movers) { const d = m.pos.distanceTo(focus) + m.r; if (d < 70) r = Math.max(r, d); } return Math.max(r, 70 - Math.max(0, (stage.near?.high ?? 0) - 50)); };
   const maps = {};   // the sun's shadow map in both sizes, kept
   let quality = 2, scale = 1, drawnH = 1, lite = false; const sunScreen = new THREE.Vector3();
   function resize() {   // the canvas always has the screen's own pixels; the world is drawn at a share of them and enlarged (Ultra: at more of them, and averaged down by the browser)
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = devicePixelRatio || 1, out = quality > 2 ? Math.min(Math.max(dpr, 1.5), 2) : Math.min(dpr, 1.25), k = [0.55, 0.75, 1, 1][quality] * scale;
     if (w !== ms.w || h !== ms.h || out !== ms.out) { Object.assign(ms, { w, h, out }); renderer.setPixelRatio(out); renderer.setSize(w, h, false); }   /* the canvas is made anew each time it is given a size, the same one too */ renderer.getDrawingBufferSize(ms); drawnH = ms.y * k; post.setSize(Math.max(8, Math.round(ms.x * k)), Math.max(8, Math.round(ms.y * k)), ms.x, ms.y, quality, lite);
-    camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { maps[sun.shadow.mapSize.x] = sun.shadow.map; sun.shadow.mapSize.set(px, px); sun.shadow.map = maps[px] || null; } sun.shadow.normalBias = lift = quality ? 0.08 : 0.2;   // the coarser the map, the further off the ground it is read, or level ground shades itself in ripples
+    camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { maps[sun.shadow.mapSize.x] = sun.shadow.map; sun.shadow.mapSize.set(px, px); sun.shadow.map = maps[px] || null; } lift = quality ? 0.08 : 0.2; cast(span);   // the coarser the map, the further off the ground it is read, or level ground shades itself in ripples
   }
   new ResizeObserver(resize).observe(canvas); resize();
 
@@ -463,7 +466,7 @@ export function createStage(canvas) {
     const mist = cloudAt(camera.position.x, camera.position.y, camera.position.z), damp = Math.max(falling === 'rain' && camera.position.y < 1900 ? 1 : 0, Math.min(1, mist * 1.6)) * (pit.on ? 1 : 0.6), was = lens.uDrops.value; lens.uDrops.value = Math.max(0, was + Math.min(Math.max(damp - was, dt ? -dt * 0.4 : -1), dt ? dt * 1.6 : 1));
     weather.update(dt, camera, falling, drawnH, mist); lens.uFlow.value = (lens.uFlow.value + dt * Math.min(1.8, weather.speed / 130)) % 4096; lens.uIce.value = stage.ice;
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
-    sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
+    cast(reach(focus, movers)); sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
     const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = lens.uIce.value = 0; const shut = !open; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); } post.render(dt, movers, room, undo.length > 0); }); if (shut) open = false; for (const f of undo) f(); pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.

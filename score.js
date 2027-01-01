@@ -4,8 +4,8 @@ import { BRIDGE } from './terrain.js';
 
 const GROUND = { truck: 100, aaa: 150, sam: 200, bunker: 200, fuel: 200, radar: 200, hangar: 200, ship: 500, tunnel: 500 };
 const air = ac => ac.tag === 'drone' ? 150 : ac.spec.bomber ? 400 : ac.ace ? 800 : 300;
-export const GRADES = [['S', 3.4], ['A', 2.4], ['B', 1.6], ['C', 1], ['D', 0]];   // points against what the level is worth when everything is done one by one, with no style at all
-const TOP = 5, SLOW = 1.35;   // propeller fighters kill with guns, close in, and their chain lasts longer: without this an average player there had an A or an S four times in five, and in a jet one time in three (tests/player.mjs)
+export const GRADES = [['S', 4.5], ['A', 3.1], ['B', 1.8], ['C', 1], ['D', 0]];   // points against what the level is worth when everything is done one by one, with no style at all
+const TOP = 5, SLOW = 1.4;   // propeller fighters kill with guns, close in, and their chain lasts longer. Both numbers were set from 1,500 flights of tests/player.mjs so that an average hand typically gets a B
 
 export class Score {
   constructor() { this.points = 0; this.gain = 1; this.chain = 1; this.left = 0; this.top = 1; this.pops = []; this.worth = 0; this.streak = 0; this.streakT = 0; this.low = this.skim = 0; this.aimed = new Set(); this.near = new Map(); this.under = 0; this.hp = null; this.z = null; this.counts = {}; }
