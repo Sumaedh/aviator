@@ -58,7 +58,7 @@ void main() {
   if (far < 400.0 && far < t0) far = 1e9;   // clouds are worked out behind an aircraft too, so its outline has cloud to stand against: LAY keeps them off it
   float t1 = min(min(max(ta, tb), far), 60000.0);
   bool sky = abs(rd.y) > 1e-5 && t1 > t0; oDist.gb = vec2(t0, far > 1e8 ? 0.0 : far < 400.0 ? 2.0 : 1.0);   // kept in range: a distance too great for a half float is stored as not-a-number on some graphics, and LAY then drew far cloud as a pale line over whatever stood near
-  float span = max(min(t1 - t0, 26000.0), 0.0), T = 1.0, tm = 0.0, N = float(uSteps), j = fract(ign(gl_FragCoord.xy * 2.0 + vec2(uOff)) + floor(uFrame * 0.25) * 0.61803), mu = dot(rd, uSunDir); vec3 acc = vec3(0.0);
+  float span = max(min(t1 - t0, 26000.0), 0.0), T = 1.0, tm = 0.0, N = float(uSteps), j = fract(fract(dot(gl_FragCoord.xy * 2.0 + vec2(uOff), vec2(0.664, 0.792))) + floor(uFrame * 0.25) * 0.633), mu = dot(rd, uSunDir); vec3 acc = vec3(0.0);
   float hg = 0.35 * 0.64 / pow(1.36 - 1.2 * mu, 1.5) + 0.65 * 0.96 / pow(1.04 + 0.4 * mu, 1.5), t = t0 + span * j * j / (N * N), in_ = 0.0, seen = t0;   // light goes mostly forward through a cloud: bright rims toward the sun
   if (sky) for (int i = 0; i < 64; i++) {   // long strides through clear air, longer the further off; where one meets cloud it is taken back and walked in short steps, so the cloud's face is found where it is and not somewhere in the last kilometre
     if (i >= uSteps * 5 / 2 || T < 0.02 || t > t0 + span) break;
@@ -89,14 +89,15 @@ void main() {
 // One point in four is new each frame and counts for most of what is shown there; the other three stand where the last frames left them.
 const GATHER = `varying vec2 vUv; uniform sampler2D tNow, tDist, tOld; uniform mat4 uBack; uniform float uKeep; uniform ivec2 uOff;\n${DEPTH}
 void main() {
-  ivec2 P = ivec2(gl_FragCoord.xy), top = textureSize(tNow, 0) - 1, p = min(P >> 1, top); vec2 at = spot(P); float z = zAt(ivec2(at)), kind = z > 1e8 ? 0.0 : z >= 400.0 ? 1.0 : texelFetch(tDist, p, 0).g >= z ? 0.0 : 2.0, W = 0.0, t = texelFetch(tDist, p, 0).r; vec4 lo = vec4(1e9), hi = vec4(-1e9), sum = vec4(0.0);
+  ivec2 P = ivec2(gl_FragCoord.xy), top = textureSize(tNow, 0) - 1, p = min(P >> 1, top); vec2 at = spot(P); float z = zAt(ivec2(at)), kind = z > 1e8 ? 0.0 : z >= 400.0 ? 1.0 : texelFetch(tDist, p, 0).g >= z ? 0.0 : 2.0, W = 0.0, t = 0.0; vec4 lo = vec4(1e9), hi = vec4(-1e9), sum = vec4(0.0);
+  for (int i = 0; i < 9; i++) { ivec2 o = clamp(p + ivec2(i % 3, i / 3) - 1, ivec2(0), top); vec2 e = max(2.3 - abs(vec2(P - o * 2 - uOff)), 0.0); float k = (e.x * e.y + 1e-3) * (1.02 - texelFetch(tNow, o, 0).a); t += texelFetch(tDist, o, 0).r * k; W += k; } t /= W; W = 0.0;   // how far off the cloud is, from the round of nine and mostly from where it is thick: at a thin edge one point met the cloud and the next the sea behind it, each took its history from another place, and that showed as square specks
   vec3 rv = normalize(ray(at / uSize)); vec4 q = uBack * vec4(rv * max(t, 200.0), 1.0); vec2 uv = q.xy / q.w * 0.5 + 0.5; float ok = uKeep * step(0.0, q.w) * step(abs(uv.x - 0.5), 0.5) * step(abs(uv.y - 0.5), 0.5); uv = uv * uSize / (uD * 0.5) / vec2(textureSize(tOld, 0));
   bool fresh = ok < 0.5;   // nothing gathered here yet (a cut, or the view swings round): one frame alone is dots, one for each point marched. A wide round of them is a soft cloud, and the next frames sharpen it
   float many = 0.0;   // along a ridge only a few of the nine belong to the sky, and one frame in which those few missed the cloud showed as a dark dash: there the next ring is asked too
   for (int i = 0; i < 25; i++) { if (i == 9 && many > 3.5 && !fresh) break; ivec2 g = i < 9 ? ivec2(i % 3, i / 3) - 1 : i < 14 ? ivec2(i - 11, -2) : i < 19 ? ivec2(i - 16, 2) : i < 22 ? ivec2(-2, i - 20) : ivec2(2, i - 23), o = clamp(p + g, ivec2(0), top); vec4 d = texelFetch(tDist, o, 0), n = texelFetch(tNow, o, 0); if (abs(d.b - kind) > 0.5 && (n.a > 0.1 || d.r > z * 0.95)) continue;   // open sky is not mixed with the land in front of it, or a ridge wears a pale rim; a cloud that hides both is one cloud
     vec2 e = vec2(P - (p + g) * 2 - uOff), e1 = max(2.3 - abs(e), 0.0); float k = fresh ? exp(-dot(e, e) * 0.09) : e1.x * e1.y + (i < 9 ? 1e-4 : 0.3); if (i < 9) many += 1.0; lo = min(lo, n); hi = max(hi, n); sum += n * k; W += k; }
   vec4 c = kind > 1.5 ? vec4(0.0, 0.0, 0.0, 1.0) : texelFetch(tNow, p, 0); if (W == 0.0) { lo = hi = sum = c; W = 1.0; } sum /= W; bool mine = (P & 1) == uOff && abs(texelFetch(tDist, p, 0).b - kind) < 0.5;
-  vec4 r = (hi - lo) * 0.25; gl_FragColor = mix(mine && !fresh ? mix(c, sum, 0.35) : sum, clamp(texture2D(tOld, uv), lo - r, hi + r), ok * (many < 3.5 ? 0.5 : mine ? 0.72 : 0.96));
+  vec4 r = (hi - lo) * 0.25; gl_FragColor = mix(mine && !fresh ? mix(c, sum, 0.6) : sum, clamp(texture2D(tOld, uv), lo - r, hi + r), ok * (many < 3.5 ? 0.5 : mine ? 0.84 : 0.97));
 }`;
 // Contact shade: how much of the sky nearby surfaces hide from each spot: under a wing, in a wheel well, where a hangar meets the ground. Never black: light bounces into every corner.
 const SHADE = `varying vec2 vUv;\n${DEPTH}
@@ -145,8 +146,8 @@ const JOIN = `uniform sampler2D tNow, tGo, tOld; uniform vec2 uIn, uOut; uniform
 vec3 yc(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), 0.5 * (c.r - c.b), 0.5 * c.g - 0.25 * (c.r + c.b)); } vec3 rgb(vec3 c) { float t = c.x - c.z; return vec3(t + c.y, c.x + c.z, t - c.y); }
 void main() {
   vec2 at = gl_FragCoord.xy / uOut, s = (at + uJit) * uIn, b = floor(s), k = uOut / uIn; ivec2 p = ivec2(b), top = ivec2(uIn) - 1; vec3 dx = b.x + vec3(-0.5, 0.5, 1.5) - s.x, dy = b.y + vec3(-0.5, 0.5, 1.5) - s.y;
-  vec3 fx = exp(-1.3 * k.x * k.x * dx * dx), fy = exp(-1.3 * k.y * k.y * dy * dy), m = vec3(0.0), v = m, fine = m; float N = 0.0;   // wide: how one frame alone would be enlarged; fine: only what was drawn right here
-  for (int i = 0; i < 5; i++) { int x = i == 1 ? 0 : i == 2 ? 2 : 1, y = i == 3 ? 0 : i == 4 ? 2 : 1; vec4 t = texelFetch(tNow, clamp(p + ivec2(x - 1, y - 1), ivec2(0), top), 0); vec3 c = yc(t.rgb); float f = fx[x] * fy[y]; m += c; v += c * c; fine += c * f; N += f; }
+  vec3 fx = exp(-1.3 * k.x * k.x * dx * dx), fy = exp(-1.3 * k.y * k.y * dy * dy), m = vec3(0.0), v = m, fine = m; float N = 0.0; vec2 way = vec2(0.0);   // way: along an edge. wide: how one frame alone would be enlarged; fine: only what was drawn right here
+  for (int i = 0; i < 5; i++) { int x = i == 1 ? 0 : i == 2 ? 2 : 1, y = i == 3 ? 0 : i == 4 ? 2 : 1; vec4 t = texelFetch(tNow, clamp(p + ivec2(x - 1, y - 1), ivec2(0), top), 0); vec3 c = yc(t.rgb); float f = fx[x] * fy[y]; m += c; v += c * c; fine += c * f; N += f; way += vec2(float(1 - y), float(x - 1)) * c.x; }
   m /= 5.0; v = sqrt(max(v / 5.0 - m * m, 0.0)); vec4 one = texture2D(tNow, s / uIn); vec3 wide = yc(one.rgb); float hot = min(one.a * 2.5, 1.0); vec3 c = wide;
   vec4 g = texelFetch(tGo, clamp(p, ivec2(0), top), 0); bool self = g.w > 0.5; vec2 go = g.xy; { vec2 h = texture2D(tGo, s / uIn).xy; if (distance(h, go) < 0.2 * length(go)) go = h; } vec2 uv = at - go;   // the movement runs smoothly over one surface and jumps at its edge
   float seen = 0.0;
@@ -156,8 +157,10 @@ void main() {
     vec4 e = vec4(w12.x * w0.y, w0.x * w12.y, w3.x * w12.y, w12.x * w3.y); float mid = w12.x * w12.y;
     vec3 old = (texture2D(tOld, vec2(h1.x, h0.y)).rgb * e.x + texture2D(tOld, vec2(h0.x, h1.y)).rgb * e.y + texture2D(tOld, h1).rgb * mid + texture2D(tOld, vec2(h3.x, h1.y)).rgb * e.z + texture2D(tOld, vec2(h1.x, h3.y)).rgb * e.w) / (mid + e.x + e.y + e.z + e.w);
     float gone = length(go * uOut), slip = min(g.z * 0.25, 1.0), fast = max(min(gone * 0.25, 1.0), slip); vec3 r = v * mix(2.2, 1.1, fast) + 0.004, had = yc(old); old = clamp(had, m - r, m + r);   // nothing older may stray far from what is there now, or it drags behind whatever moves
-    float bare = max(min(gone, 1.0) * smoothstep(0.008, 0.05, distance(had, old)), slip * 0.5); float rush = max(bare, smoothstep(5.0, 14.0, gone)); c = mix((fine + wide * 0.02) / (N + 0.02), wide, rush); N = mix(N, 1.0, rush); hot = max(hot, max(bare, smoothstep(8.0, 20.0, gone)));   // something else was here a frame ago: this has just come out from behind it, and only this frame knows it. What rushes past is a blur anyway
-    if (hot > 0.5) seen = 0.0; N = max(1.0 / (seen + 1.0), mix(0.1, 0.16, fast)) * clamp(N, 0.06, 1.0); c = mix(old, (c * N + wide * hot) / (N + hot), N + hot - N * hot); }
+    float bare = max(min(gone, 1.0) * smoothstep(0.008, 0.05, distance(had, old)), slip * 0.5); float rush = max(bare, smoothstep(5.0, 14.0, gone)); 
+    if (max(rush, hot) > 0.05) { way = clamp(way / (min(abs(way.x), abs(way.y)) + 0.02), -6.0, 6.0) / uIn; vec2 h = s / uIn; vec3 a = texture2D(tNow, h - way * 0.17).rgb + texture2D(tNow, h + way * 0.17).rgb, e = yc(a * 0.25 + (texture2D(tNow, h - way * 0.5).rgb + texture2D(tNow, h + way * 0.5).rgb) * 0.25); wide = abs(e.x - m.x) > v.x * 1.6 + 0.002 ? yc(a * 0.5) : e; }   // where this frame stands alone no other smooths its edges: it is smoothed along them
+    c = mix((fine + wide * 0.02) / (N + 0.02), wide, rush); N = mix(N, 1.0, rush); hot = max(hot, max(bare, smoothstep(8.0, 20.0, gone)));   // something else was here a frame ago: this has just come out from behind it, and only this frame knows it. What rushes past is a blur anyway
+    if (hot > 0.5) seen = 0.0; N = max(1.0 / (seen + 1.0), mix(0.1, 0.16, fast)) * clamp(N, 0.06, 1.0); c = mix(old, mix(c * N, wide, hot) / mix(N, 1.0, hot), N + hot - N * hot); }
   gl_FragColor = vec4(rgb(c) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy + uT * 61.0, vec2(0.06711056, 0.00583715)))) - 0.5) / 1023.0, self ? 0.0 : min(seen + 1.0, 3.0) / 3.0);
 }`;
 // The last pass: the finished picture seen through a lens (barrel distortion, the corners stay put), each point set off a little from its four neighbours, and grain.
