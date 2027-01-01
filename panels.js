@@ -50,9 +50,15 @@ function marks() { const c = document.createElement('canvas'); c.width = 1024; c
   return tex(c); }
 const tex = c => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
 
-/** Give a model's plain parts their own place on the aircraft (kept when the parts are welded together or moved): x stays in the shape, z and y travel in uv. Everything in metres. */
-export function surveyed(root) { const k = root.scale.x; root.traverse(o => { if (!o.isMesh) return; const A = o.geometry.attributes.position, n = A.count, p = new Float32Array(n * 3), uv = new Float32Array(n * 2); for (let i = 0; i < n; i++) { p[i * 3] = A.getX(i) * k; p[i * 3 + 1] = uv[i * 2 + 1] = A.getY(i) * k; p[i * 3 + 2] = uv[i * 2] = A.getZ(i) * k; }
-  o.geometry.setAttribute('position', new THREE.BufferAttribute(p, 3)); o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); }); root.scale.setScalar(1); }
+/** Give a model's plain parts their own place on the aircraft (kept when the parts are welded together or moved): x stays in the shape, z and y travel in uv. Everything in metres. `place` says where else on the paintwork a point belongs; parts with pictures keep their own places. */
+export function surveyed(root, place = (x, y, z) => [z, y]) { root.updateMatrixWorld(true); const v = new THREE.Vector3(); root.traverse(o => { if (!o.isMesh) return; const A = o.geometry.attributes.position, n = A.count, p = new Float32Array(n * 3), uv = new Float32Array(n * 2); for (let i = 0; i < n; i++) { v.fromBufferAttribute(A, i).applyMatrix4(o.matrixWorld).toArray(p, i * 3); uv.set(place(v.x, v.y, v.z), i * 2); }
+  o.geometry.setAttribute('position', new THREE.BufferAttribute(p, 3)); if (!o.material.map) o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); }); root.traverse(o => { o.position.set(0, 0, 0); o.scale.setScalar(1); }); }
+
+/** The light jet's tailplanes, flaperons and rudder came without pictures too: each takes the joints of the heavy jet's own, front edge on front edge, back on back. */
+const over = (z, a, b, c, d) => c + (z - a) / (b - a) * (d - c);
+export function borrowed(x, y, z) { const u = Math.abs(x);
+  if (u > 1 && z > 4.4 && y < -0.85) return [over(z, 3.66 + 0.83 * u, 6.55, 4.49 + 1.01 * u, 7.78 + 0.54 * u), y]; if (u > 1 && z > 2.4 && z < 4) return [over(z, 2.39 + 0.168 * u, 3.35, 3.57 + 0.03 * u, 4.82 - 0.044 * u), y];
+  if (u < 0.1 && z > 5.6 && y > 0) { const v = y - 0.11; return [over(z, 5.65 + 0.677 * v, 6.47 + 0.545 * v, 6.32 + 0.307 * v, 6.93 + 0.228 * v), v * 1.07 - 0.4]; } return [z, y]; }
 
 let shared = null;
 /** The paintwork, for a material's shader (after air()). */
