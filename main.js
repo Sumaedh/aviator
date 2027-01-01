@@ -216,7 +216,8 @@ function homeNext() { if (act?.on) home.next(true); }
 function homeOff() { act = cine = null; home?.leave(); stage.room = null; audio.atHome(false); capOff(); document.body.classList.remove('walk'); $('dip').hidden = true; showPad(); }
 function homeEnd() { const { A, done } = act, i = ACTS.indexOf(A); homeOff(); if (i >= 0) { save.acts = (save.acts || 0) | 1 << i; keep(); } done(); }
 // The show (show.js): two of the squadron fight through the morning cloud, before chapter 3 the first time it is flown. The mission waits as it does for a scene at home; only these two move, played back from a record.
-function atShow(S, done) { S.done = done; cine = { t: 0, show: S }; $('hud').hidden = $('top').hidden = $('cine').hidden = true; showPad(); document.exitPointerLock?.(); document.body.classList.add('walk'); $('capGo').textContent = '';
+function atShow(S, done) { S.done = done; cine = { t: 0, show: S }; for (const c of crafts) { const P = c.group.userData; if (c.ac.show && !c.ac.spec.jet && P.racks?.visible) { P.racks.visible = false; P.fine = P.fine.filter(f => f !== P.racks); } }   // a morning's sparring with guns: bare rocket stubs under a propeller fighter's dark wing catch the low sun as rows of white dots
+  $('hud').hidden = $('top').hidden = $('cine').hidden = true; showPad(); document.exitPointerLock?.(); document.body.classList.add('walk'); $('capGo').textContent = '';
   $('dip').innerHTML = `<b>${esc(SHOW.title)}</b><span>${esc(SHOW.place)}</span>`; $('dip').classList.remove('gone'); $('dip').hidden = false; audio.wake(); audio.bring('show'); stage.setTime(...SHOW.sky); world.climate(SHOW.sky[1]);
   S.ready.catch(e => { console.warn('show:', e); if (cine?.show === S) showEnd(); }); }
 function showStep(dt) { const S = cine.show; if (!S.on) { if (S.rec && cine.t > 2.8 && !busy() && !stage.pending) { showOn(S, 0); stage.whole = true; } return; }   // the first picture shows both of them once, still behind the title

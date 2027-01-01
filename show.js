@@ -42,7 +42,7 @@ const SHOTS = {
     { t: 72.7, on: 1, at: [6, 1.4, -13], fov: 32, roll: 0.9, lag: 0.3 },
     { t: 78, on: 0, at: [-5, 7, 22], fov: 40, aim: [0, -4, -30], roll: 0.35, lag: 0.4 },
     { t: 84, on: 1, line: 1, at: [8, 3, 60], fov: 10, to: 0.12, lag: 0.5 },
-    { t: 89.5, on: 0, line: 1, at: [6, 3.5, 110], fov: 8, to: 0.65, lag: 0.6 },
+    { t: 89.5, on: 0, line: 1, at: [3, 1.8, 24], fov: 20, to: 0.5, lag: 0.5 },   // over her shoulder, and not through a long lens: down there is only the sea's glitter, which a long lens turns into blotches
     { t: 94, on: 1, at: [-5, 1.6, -14], fov: 30, roll: 0.8, lag: 0.3 },
     { t: 99, on: 0, at: [-4, 1.2, -16], fov: 26, roll: 0.8, lag: 0.3 },
     { t: 103.4, on: 1, line: 1, at: [5, 2, 30], fov: 16, to: 0.12, lag: 0.5 },
