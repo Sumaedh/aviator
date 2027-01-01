@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { air, ahead, sector, SECTORS } from './gfx.js';
 import { HOME, ENEMY_BASE, TOWN, TOWN_GLSL, DOTS_GLSL } from './terrain.js';
-import { SITE, HEAD } from './skerry.js'; import { HILL_GLSL, SOIL_GLSL } from './halcyon.js';
-import { FIELD, PLAN } from './field.js';
+import { SITE, HEAD } from './skerry.js'; import { HILL_GLSL, SOIL_GLSL, X as HALX, Z as HALZ } from './halcyon.js';
+import { FIELD, PLAN, SWARD_GLSL, ACRE_GLSL } from './field.js';
 import { ISLES, ISLES_GLSL } from './isles.js';
 
 const N = 96, CARDS = 5, RINGS = [0.62, 2.1];   // tufts each way; metres between them, near and far
@@ -21,31 +21,35 @@ export function createGrass(scene, level, half, shared) {
   const high = Math.ceil((close.length + starts[SECTORS * 2]) / 128), order = new THREE.DataTexture(new Float32Array(128 * high * 2), 128, high, THREE.RGFormat, THREE.FloatType); [...close, ...by.flat(), ...by.flat()].forEach((t, i) => order.image.data.set(t, i * 2)); order.needsUpdate = true;
   const meshes = RINGS.map((step, k) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(B, 4)); g.setIndex(I); const from = { value: 0 };
     const m = new THREE.Mesh(g, air(new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide }), sh => { Object.assign(sh.uniforms, shared, { uFrom: from, uOrder: { value: order }, uLeaf: LEAF, uGrid: { value: level.grid.texture }, uCentre: level.centre, uField: FIELD, uIsles: ISLES });
-      sh.vertexShader = `attribute vec4 aB; uniform highp sampler2D uGrid, uOrder; uniform int uFrom; uniform sampler2D uField; uniform vec2 uCentre; uniform vec4 uClimate; uniform float uTropic, uTime; varying vec3 vBlade; varying vec4 vTip; flat varying float vMown;\n${DOTS_GLSL}\n${TOWN_GLSL}\n${ISLES_GLSL}\n${HEAD}\n${HILL_GLSL}\n${SOIL_GLSL}\n` + sh.vertexShader
+      sh.vertexShader = `attribute vec4 aB; uniform highp sampler2D uGrid, uOrder; uniform int uFrom; uniform sampler2D uField; uniform vec2 uCentre; uniform vec4 uClimate; uniform float uTropic, uTime; varying vec3 vBlade; varying vec4 vTip; flat varying float vMown;\n${DOTS_GLSL}\n${TOWN_GLSL}\n${ISLES_GLSL}\n${HEAD}\n${HILL_GLSL}\n${SOIL_GLSL}\n${SWARD_GLSL}\n${ACRE_GLSL}\n` + sh.vertexShader
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
         .replace('#include <begin_vertex>', `
         const float S = ${step.toFixed(2)}, R = ${(step * N / 2).toFixed(1)}; int nth = gl_InstanceID < ${close.length} ? gl_InstanceID : gl_InstanceID + uFrom; vec2 id = texelFetch(uOrder, ivec2(nth & 127, nth >> 7), 0).xy + floor(cameraPosition.xz / S), w = mod(id, 511.0);
         vec3 own = fract(sin(vec3(dot(w, vec2(12.99, 78.23)), dot(w, vec2(39.35, 11.13)), dot(w, vec2(73.16, 52.24)))) * 43758.55); vec2 p = (id + own.xy + aB.xy * 0.9 * (1.0 - 0.93 * step(0.5, uClimate.x + uClimate.y))) * S;
         vec2 gp = clamp((p - uCentre) / ${level.cell}.0 + ${half}.0, vec2(0.0), vec2(${half * 2 - 1}.99)); ivec2 g0 = ivec2(gp); vec2 f = fract(gp); vec3 h10 = texelFetch(uGrid, g0 + ivec2(1, 0), 0).xyz, h01 = texelFetch(uGrid, g0 + ivec2(0, 1), 0).xyz;
         bool low = f.x + f.y < 1.0; vec3 hc = texelFetch(uGrid, g0 + (low ? ivec2(0) : ivec2(1)), 0).xyz; float y = low ? hc.x + (h10.x - hc.x) * f.x + (h01.x - hc.x) * f.y : hc.x + (h01.x - hc.x) * (1.0 - f.x) + (h10.x - hc.x) * (1.0 - f.y);   // the very triangle the ground is drawn with
-        float d = distance(p, cameraPosition.xz), moist = sNoise(p / 430.0 + 31.7) * 0.6 + 0.2 + (sFbm(p / 95.0) - 0.5) * 0.55 + 0.2 * openHead(p) - 0.1 * bareHill(p), patchy = sNoise(p / 7.0), tall = (0.3 + 0.45 * patchy) * mix(1.0, 1.5, uTropic) * (1.0 - 0.5 * uClimate.x);
+        float d = distance(p, cameraPosition.xz), big = sFbm(p / 1100.0), damp = sNoise(p / 430.0 + 31.7) * 0.6 + big * 0.4, moist = damp + (sFbm(p / 95.0) - 0.5) * 0.55 + 0.2 * openHead(p) - 0.1 * bareHill(p), patchy = sNoise(p / 7.0), tall = (0.3 + 0.45 * patchy) * mix(1.0, 1.5, uTropic) * (1.0 - 0.5 * uClimate.x);
         tall *= smoothstep(7.0, 14.0, y) * (1.0 - smoothstep(700.0, 1100.0, y)) * step(length(hc.yz), 7.0) * step(uClimate.y * 0.86 + uClimate.x * 0.88, own.z);
         vec2 t = p - vec2(${TOWN.x}.0, ${TOWN.z}.0); if (t.x > -640.0 && t.x < 1000.0 && t.y > -420.0 && t.y < 1840.0) { vec3 st = streets(t); float l = lane(t).x; if (st.z > 0.5 || min(st.x, st.y) < 6.5 || l < 4.6) tall = 0.0; else if (l < 27.0 + 8.0 * patchy) tall = min(tall, (0.14 + 0.07 * patchy) * step(uClimate.x, 0.5)); }   // the cottages' gardens are mown
         float l = isle(p).x; if (l < 4.6) tall = 0.0; else if (l < 27.0 + 8.0 * patchy) tall = min(tall, (0.14 + 0.07 * patchy) * step(uClimate.x, 0.5));
         if (distance(p, vec2(${SITE.x}.0, ${SITE.z}.0)) < 45.0 || paved(p) < 0.8) tall = 0.0;
         float hill = bareHill(p); if (hill > 0.0) tall *= 1.0 - smoothstep(0.35, 0.65, soil(p) + (own.z - 0.5) * 0.3);
+        float wet = moist + 0.14;   // gardens are watered
         for (int i = 0; i < 2; i++) { vec2 q = abs(p - (i == 0 ? vec2(${HOME.x}.0, ${HOME.z}.0) : vec2(${ENEMY_BASE.x}.0, ${ENEMY_BASE.z}.0))); float L = i == 0 ? ${HOME.halfLen}.0 : ${ENEMY_BASE.halfLen}.0; if (q.x > 645.0 || q.y > L + 160.0) continue; float e = p.x - (i == 0 ? ${HOME.x}.0 : ${ENEMY_BASE.x}.0);
-          if (e > -255.0) tall = min(tall, (0.13 + 0.08 * patchy) * step(uClimate.x, 0.5));                                                                       // mown
+          if (lea(vec2(e, q.y), L) < -8.0) { wet = moist + 0.03; tall = min(tall, (0.13 + 0.08 * patchy) * step(uClimate.x, 0.5)); }                                                                     // mown
           if (q.x < 30.6 && q.y < L + 1.0) tall = 0.0;
           vec2 at = (vec2(e, p.y - (i == 0 ? ${HOME.z}.0 : ${ENEMY_BASE.z}.0)) - vec2(${PLAN.x}.0, ${PLAN.z}.0)) / vec2(${PLAN.w}.0, ${PLAN.d}.0); if (min(at.x, at.y) > 0.0 && max(at.x, at.y) < 1.0) { vec3 plan = textureLod(uField, at, 0.0).rgb; if (max(plan.r, plan.g) > 0.3) tall = 0.0; } }
+        float field = -1.0; if (tall > 0.22 && max(uClimate.y, uTropic) < 0.5 && y > 13.0 && y < 170.0 && length(hc.yz) < ${(level.cell * 0.26).toFixed(2)} && hill + openHead(p) < 0.1 && distance(p, vec2(${(HALX + 540).toFixed(1)}, ${(HALZ + 20).toFixed(1)})) > 1000.0) {   // on a farm: corn and hay as high as their kind, nothing on ploughed earth, rough under the hedges
+          vec2 a = acre(p, big, damp), b = min(fract(a), 1.0 - fract(a)) * vec2(150.0, 95.0); if (min(b.x, b.y) > 3.5) { field = tHash(int(floor(a.x)), int(floor(a.y))); bool autumn = uClimate.z > 0.5; tall = field > (autumn ? 0.45 : 0.55) && field < (autumn ? 0.85 : 0.75) ? uClimate.w > 0.5 ? 0.24 : 0.0 : uClimate.x > 0.5 ? tall : field < 0.3 ? 0.5 + 0.12 * patchy : 0.24 + 0.14 * patchy; } else field = 2.0; }
         float kept = step(tall, 0.22);   // mown or not: asked before the carpets thin out where they meet, or the seam is drawn in lawn green
         float over = cameraPosition.y - y; tall *= 1.0 - smoothstep(0.3 - 0.15 * kept, 0.6 - 0.25 * kept, over / length(vec2(over, d))) * smoothstep(5.0 - 2.0 * kept, 14.0 - 7.0 * kept, over);   // from the air one looks down between the cards, and each shows as a bright stick
         tall *= aB.w * (1.0 - smoothstep(R * 0.72, R * 0.98, d)) ${k ? `* smoothstep(${(RINGS[0] * N * 0.34).toFixed(1)}, ${(RINGS[0] * N * 0.48).toFixed(1)}, d)` : ''};
         float gust = sNoise((p - uTime * vec2(5.5, 3.1)) / 23.0), turn = aB.z + own.z * 6.283, v = position.y, flex = v * v * tall; vec2 lean = vec2(cos(turn), sin(turn)) * (0.1 + 0.3 * own.x) + vec2(0.87, 0.49) * (gust * 0.7 + 0.12 * sin(uTime * 5.0 + own.y * 6.283 + p.x));
         float sparse = max(uClimate.x, uClimate.y), wide = S * 0.62; if (sparse > 0.5) wide = 0.16 + 0.12 * own.x; vec2 across = vec2(sin(turn), -cos(turn)) * mix(1.0, 0.35 + 0.9 * v, sparse);                       // where it stands alone, a narrow tuft that spreads from its root
         vec3 transformed = tall < 0.03 ? vec3(0.0, -1e4, 0.0) : vec3(p.x + across.x * position.x * wide + lean.x * flex, y - 0.02 + v * tall * (1.0 - 0.25 * dot(lean, lean) * v), p.y + across.y * position.x * wide + lean.y * flex);
-        vec3 c = mix(vec3(0.22, 0.185, 0.075), vec3(0.085, 0.14, 0.04), smoothstep(0.36, 0.6, moist + (own.z - 0.5) * 0.3)); if (kept > 0.5) c = mix(c, vec3(0.088, 0.135, 0.046), 0.95);
+        vec3 c = mix(vec3(0.22, 0.185, 0.075), vec3(0.085, 0.14, 0.04), smoothstep(0.36, 0.6, moist + (own.z - 0.5) * 0.3)); if (kept > 0.5) c = mix(c, sward(wet + (own.z - 0.5) * 0.2), 0.95);
         c = mix(c, vec3(0.36, 0.28, 0.16), max(uClimate.y * 0.92, uClimate.x * 0.7)); c = mix(c, vec3(0.24, 0.175, 0.055), uClimate.z * 0.75); c = mix(c, vec3(0.105, 0.195, 0.034), uClimate.w * 0.75); c = mix(c, vec3(0.055, 0.14, 0.026), uTropic * 0.9); c = mix(c, mix(vec3(0.22, 0.185, 0.07), vec3(0.12, 0.135, 0.038), smoothstep(0.44, 0.72, moist)), 0.8 * hill * (1.0 - max(uClimate.x, uClimate.y)));
+        if (field >= 0.0 && uClimate.x < 0.5) c = mix(c, field > 1.5 ? vec3(0.05, 0.088, 0.03) : crop(field) * 1.2, 0.85);
         vBlade = c * (0.75 + 0.5 * own.y) * mix(kept > 0.5 ? 1.05 : 0.8, mix(1.5, 1.08, smoothstep(8.0, 70.0, d)), v) * (0.85 + 0.4 * gust); vMown = kept; vTip = vec4(position.x * wide / (5.33 * max(tall, 0.1)) + own.x * 3.0 + aB.x, v * 0.49 + 0.5 * (1.0 - vMown), v, d);`);
       sh.fragmentShader = 'uniform sampler2D uLeaf; varying vec3 vBlade; varying vec4 vTip; flat varying float vMown;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         vec4 leaf_ = texture2D(uLeaf, vTip.xy); float lod_ = log2(max(length(dFdx(vTip.xy) * vec2(2048.0, 768.0)), length(dFdy(vTip.xy) * vec2(2048.0, 768.0))) + 1.0); if (leaf_.a * (1.0 + lod_ * 0.3) < 0.42) discard;

@@ -19,6 +19,8 @@ const block = (x, z) => built(Math.floor((x - TOWN.x) / TOWN.px), Math.floor((z 
 /** Within m metres (less than a block) of houses, or beside a lane. */
 export const inTown = (x, z, m = 0) => block(x, z) || block(x - m, z) || block(x + m, z) || block(x, z - m) || block(x, z + m) || (Math.abs(x - TOWN.x - 200) < 900 && road(x, z) < m * 0.75);
 const free = (p, x, z, m) => !p.some(b => Math.abs(x - b[0]) < b[2] + m && Math.abs(z - b[1]) < b[3] + m);
+/** Nothing built and no road within m metres. */
+export const clear = (x, z, m) => road(x, z) > m + 4 && track(x, z) > m + 4 && !inTown(x, z, m) && free(outside, x, z, m);
 // Where the town's trees stand, and how big: along the kerbs, in the gardens and yards, and thick in the parks.
 export function planting() { const out = []; for (const [key, p] of plans) { const [k, r] = key.split(',').map(Number), X = TOWN.x + (k + 0.5) * TOWN.px, Z = TOWN.z + (r + 0.5) * TOWN.pz; let n = k * 311 + r * 97;
     if (p.type < 2) for (const s of [-1, 1]) for (let i = 0; i < 5; i++) if (rnd(++n) < (p.type ? 0.5 : 0.6)) out.push([X + s * (TOWN.px / 2 - 5.2), Z + (i - 2) * 11.6 + 3, 0.42 + 0.2 * rnd(n + 0.5), 1]);
