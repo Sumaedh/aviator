@@ -323,7 +323,7 @@ export class Battle {
       let best = null, bd = g.range;
       if (g.ridge && (g.peek = (g.peek || 0) - dt) > 0) { best = g.aim?.alive ? g.aim : null; if (best) bd = best.pos.distanceTo(g.pos); }   // (looking is a walk over the land: four times a second is enough)
       else for (const ac of this.aircraft) { if (!ac.alive || ac.team === g.team || ac.agl < (g.kind === 'sam' && !g.ridge ? 160 : 15) || (g.ridge && this.time - ac.helped < 4)) continue; const dist = ac.pos.distanceTo(g.pos); if (dist < bd && !(g.ridge && hidden(g.pos, ac.pos))) { bd = dist; best = ac; } }
-      if (g.ridge) { if (g.peek <= 0) g.peek = 0.25; const was = g.seen || 0; g.seen = best ? was + dt : Math.max(0, was - dt); if (best?.player && was < 0.4 && g.seen >= 0.4) this.events.push({ type: 'seen', g }); }   // `ridge`: it sees whatever no hill hides from it, and needs a moment to make sure
+      if (g.ridge) { if (g.peek <= 0) g.peek = 0.25; if (best && best !== g.who) { g.who = best; g.seen = 0; } const was = g.seen || 0; g.seen = best ? was + dt : Math.max(0, was - dt); if (best?.player && was < 0.4 && g.seen >= 0.4) this.events.push({ type: 'seen', g }); }   // `ridge`: it sees whatever no hill hides from it, and needs a moment to make sure, for each one anew
       g.aim = best;
       if (!best || (g.ridge && g.seen < g.ridge)) continue;
       if (g.kind === 'aaa') { // bursts of flak with imperfect lead
