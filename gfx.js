@@ -84,13 +84,13 @@ float lain(vec3 p, vec3 up, float need, float foot) { vec2 q = p.xz + p.y * 0.37
   float t = up.y + (patchy(q * 0.8) - 0.5) * 0.4 + (patchy(q * 3.7) - 0.5) * 0.14 + (patchy(q * 15.0) - 0.5) * 0.05; return uCap.w * max(smoothstep(need - soft, need + soft, t), uCap.b > 0.5 ? foot : 0.0); }
 const float CLOUD_LO = 1900.0, CLOUD_HI = 3900.0;
 float vol(vec3 u) { vec3 x = u * 64.0 + 0.5, i = floor(x), f = x - i; return textureLod(uVol, (i + f * f * (3.0 - 2.0 * f) - 0.5) / 64.0, 0.0).r; }   // rounded between the block's points: straight lines from one to the next gave big clouds flat, square sides
-// How thick the cloud is at a point: banks a few kilometres across, heaped into towers with flat bases, their edges eaten into wisps (fine 1; 0 leaves the wisps out).
+// How thick the cloud is at a point: banks a few kilometres across, heaped into towers with flat bases, their edges eaten into wisps (fine 1; 0 leaves the wisps out; -1 says how near a point of clear air is to cloud, as a number below zero).
 float cloudAt(vec3 p, float fine) {
   float h = (p.y - CLOUD_LO) / (CLOUD_HI - CLOUD_LO); if (h <= 0.0 || h >= 1.0) return 0.0;
   vec3 q = p + vec3(uTime * 11.0 + uDrift.x, 0.0, uTime * 5.0 + uDrift.y);
   float bank = clamp((textureLod(uVol, vec3(q.xz * 0.000021, 0.31), 0.0).r - 0.42) * 4.5, 0.0, 1.0), tall = 0.3 + 0.7 * bank * bank;
   float n = vol(q * vec3(0.000085, 0.00012, 0.000085)) * 0.62 + vol(q * vec3(0.00031, 0.00036, 0.00031) + 0.5) * 0.38;                           // the heap, and the towers standing on it
-  float up = h / tall, d = (n - 0.53) * 4.6 + 0.5 - (1.0 - uCover * (0.3 + 1.5 * bank)) - 0.5 * (1.0 - smoothstep(0.0, 0.06, h - 0.13 * (1.0 - n))) - 0.55 * up * up; if (d <= 0.0) return 0.0;
+  float up = h / tall, d = (n - 0.53) * 4.6 + 0.5 - (1.0 - uCover * (0.3 + 1.5 * bank)) - 0.5 * (1.0 - smoothstep(0.0, 0.06, h - 0.13 * (1.0 - n))) - 0.55 * up * up; if (fine < 0.0) return d; if (d <= 0.0) return 0.0;
   if (fine > 0.0) { vec3 w = textureLod(uVol, q * 0.0011 + 0.3, 0.0).gba, x = textureLod(uVol, q * 0.0047, 0.0).gba; d -= (0.75 - (w.x * 0.5 + w.y * 0.3 + w.z * 0.2)) * 0.62 * (1.0 - smoothstep(0.0, 0.7, d)) + (0.5 - x.x) * 0.16 * (1.0 - smoothstep(0.0, 0.4, d)); } else d -= 0.1;
   return clamp(d * 3.6, 0.0, 1.0);
 }
