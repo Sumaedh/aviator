@@ -62,15 +62,16 @@ export function borrowed(x, y, z) { const u = Math.abs(x);
 
 // where each marking lies: z and y of its middle, how long and how high (metres), and its place in the picture (left, top, width, height in pixels). Side number on the nose and the fin, the unit's badge, the ring and bar, DANGER at the intake, RESCUE under the cockpit; then the ring and bar on the wings (x and z)
 const NO = 'vec4(vNo * 128.0, 24.0, 128.0, 88.0)', BADGE = 'vec4(764.0, 128.0, 136.0, 128.0)', RING = 'vec4(16.0, 136.0, 224.0, 112.0)', DANGER = 'vec4(272.0, 132.0, 108.0, 100.0)', RESCUE = 'vec4(398.0, 144.0, 108.0, 64.0)';
-const HEAVY = { side: [[-6.7, -0.98, 0.9, 0.6, NO], [6.35, 1.78, 0.72, 0.36, NO], [5.9, 0.75, 1.15, 1.0, BADGE], [1.55, -1.32, 1.9, 0.86, RING], [-1.35, -1.0, 0.5, 0.55, DANGER], [-4.7, -0.5, 0.62, 0.32, RESCUE]], wing: [5.55, 3.05, 2.3, 1.1] };
-const LIGHT = { side: [[-5.0, -0.98, 0.62, 0.42, NO], [6.38, 1.72, 0.62, 0.34, NO], [5.72, 0.88, 0.95, 0.84, BADGE], [-1.35, -1.47, 1.3, 0.59, RING], [-2.5, -1.45, 0.4, 0.44, DANGER], [-3.7, -0.84, 0.5, 0.26, RESCUE]], wing: [3.15, 2.15, 1.7, 0.8] };
+const HEAVY = { side: [[-6.7, -0.98, 0.9, 0.6, NO], [6.25, 1.55, 0.72, 0.36, NO], [5.9, 0.75, 1.15, 1.0, BADGE], [1.55, -1.32, 1.9, 0.86, RING], [-1.35, -1.0, 0.5, 0.55, DANGER], [-4.7, -0.5, 0.62, 0.32, RESCUE]], wing: [5.55, 3.05, 2.3, 1.1] };
+const LIGHT = { wraps: 1.25, side: [[-4.48, -1.06, 0.56, 0.38, NO], [6.38, 1.72, 0.62, 0.34, NO], [5.72, 0.88, 0.95, 0.84, BADGE], [-1.35, -1.47, 1.3, 0.59, RING], [-2.5, -1.45, 0.4, 0.44, DANGER], [-3.7, -0.84, 0.5, 0.26, RESCUE]], wing: [3.15, 2.15, 1.7, 0.8] };
 const f2 = v => v.toFixed(3);
-const inked = (P, N, { side, wing: [wx, wz, ww, wh] }) => `
+// `wraps`: within so many metres of the middle a marking goes on round a curve that no longer faces sideways (the light jet's sides are low), but not onto the inside of the intake
+const inked = (P, N, { side, wing: [wx, wz, ww, wh], wraps = 0 }) => `
     { float s_ = sign(${N}.x), ink_ = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)); vec4 r_ = vec4(0.0); vec2 m_ = vec2(0.0), q_;
-      if (abs(${N}.y) < 0.6) { ${side.map(([z, y, w, h, R]) => `q_ = vec2((${P}.z - (${f2(z)})) * -s_, ${P}.y - (${f2(y)})) / vec2(${f2(w)}, ${f2(h)}) + 0.5; if (q_.x > 0.0 && q_.x < 1.0 && q_.y > 0.0 && q_.y < 1.0) { r_ = ${R}; m_ = vec2(q_.x, 1.0 - q_.y); }`).join('\n        ')} }
+      if (abs(${N}.y) < 0.6${wraps ? ` || abs(${P}.x) < ${f2(wraps)}` : ''}) { ${wraps ? `if (${N}.x * ${P}.x > -0.01) {` : '{'} ${side.map(([z, y, w, h, R]) => `q_ = vec2((${P}.z - (${f2(z)})) * -s_, ${P}.y - (${f2(y)})) / vec2(${f2(w)}, ${f2(h)}) + 0.5; if (q_.x > 0.0 && q_.x < 1.0 && q_.y > 0.0 && q_.y < 1.0) { r_ = ${R}; m_ = vec2(q_.x, 1.0 - q_.y); }`).join('\n        ')} } }
       else { q_ = (${N}.y > 0.0) == (${P}.x < 0.0) ? vec2(${P}.x * (${N}.y > 0.0 ? 1.0 : -1.0) + (${N}.y > 0.0 ? ${f2(wx)} : -${f2(wx)}), ${P}.z - ${f2(wz)}) / vec2(${f2(ww)}, ${f2(wh)}) + 0.5 : vec2(-1.0); if (q_.x > 0.0 && q_.x < 1.0 && q_.y > 0.0 && q_.y < 1.0) { r_ = ${RING}; m_ = q_; } }   // one wing above, the other below
       if (r_.z > 0.0) { vec2 g_ = vec2(length(fwidth(${P}))) / vec2(1.2) * r_.zw; float k_ = textureGrad(uMarks, (r_.xy + m_ * r_.zw) / vec2(1024.0, 256.0), vec2(g_.x / 1024.0, 0.0), vec2(0.0, g_.y / 256.0)).r * max(smoothstep(0.06, 0.12, ink_), laid_);
-        vec3 c_ = ink_ > 0.12 ? vec3(0.045, 0.05, 0.058) : vec3(0.5, 0.52, 0.54); if (laid_ > 0.5 && distance(uMark, diffuseColor.rgb) > 0.2) c_ = uMark;
+        vec3 c_ = ink_ > 0.12 ? vec3(0.045, 0.05, 0.058) : vec3(0.5, 0.52, 0.54); if (laid_ > 0.5) c_ = mix(c_, uMark, smoothstep(0.12, 0.3, distance(uMark, diffuseColor.rgb)));
         diffuseColor.rgb = mix(diffuseColor.rgb, c_, k_ * (0.88 - 0.4 * smoothstep(0.5, 0.8, noise3(${P} * 7.0)))); } }`;
 
 const COAT = { pictured: [0.109, 0.334], peregrine: [0.12, 0.38], condor: [0.213, 0.377] };   // how bright the two greys are that a scheme is laid over: in the light jet's pictures, on its plain parts, on the heavy jet
@@ -84,7 +85,7 @@ export function livery(sh, key, sc, coat) { const c = (n, v) => (sh.uniforms[n] 
   uniform vec3 uTop, uCamo, uThird, uBelly, uMark, uCoat; uniform vec4 uForm0, uForm1, uForm2, uForm3; varying vec3 vRest, vRn;
   vec3 scheme(vec3 p, vec3 n, vec3 own) {
     float w = length(fwidth(p)) + 1e-4, ax = abs(p.x), flat_ = step(0.5, abs(n.y)), fin = step(uForm0.z, p.y) * step(3.5, p.z), tail = step(uForm1.z, p.z) * step(1.03, ax) * flat_ * (1.0 - fin), wing = smoothstep(uForm0.w - 0.1, uForm0.w + 0.1, ax) * flat_ * (1.0 - fin) * (1.0 - tail), body = (1.0 - fin) * (1.0 - tail) * (1.0 - wing);
-    float h = (p.y - uForm0.z) / (uForm1.w - uForm0.z), q = p.z - uForm3.x - uForm3.y * ax, up = smoothstep(0.2, 0.5, n.y), line = p.y - uForm0.y;
+    float h = (p.y - uForm0.z) / (uForm1.w - uForm0.z), q = p.z - uForm3.x - uForm3.y * ax, up = smoothstep(0.5, 0.6, n.y), line = p.y - uForm0.y;
     #define AA(d) clamp(0.5 - (d) / w, 0.0, 1.0)
     vec3 c = uTop; float k = uCoat.x, a, b;
     if (k < 1.5) c = mix(uTop, uCamo, smoothstep(0.43, 0.57, noise3(p * vec3(0.42, 0.5, 0.34) + 40.0) + 0.12 * (noise3(p * 1.9 + 9.0) - 0.5)));                             // 1 two colours sprayed softly into one another
