@@ -1,7 +1,7 @@
 // The opening film as a new player meets it: the loading screen asks for a click long before the game is there, the film plays while it loads, each line comes at its place in the film and goes again,
 // it cannot be left the first time, and it ends in the menu. Without the file, and with one that stops half way, the lines are said over the duel behind the menu.
 // Until REEL in film.js names a file, one is needed here: FILM=<an mp4 of 47 s>.
-// Needs Playwright and three.js: usage, from a folder with both in node_modules:  node <repository>/tests/opening.mjs [1|2|3]   (one part; about two minutes each)
+// Needs Playwright and three.js: usage, from a folder with both in node_modules:  node <repository>/tests/opening.mjs [1|2|3|4]   (one part; about two minutes each)
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
 const need = createRequire(process.cwd() + '/'), { chromium } = need('playwright'), three = path.join(path.dirname(need.resolve('three')), '..'), root = process.env.ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), bad = [], part = process.argv[2];
 const [W, H] = (process.env.SIZE || '640x268').split('x').map(Number), { CUES } = await import(path.join(root, 'film.js')), INTRO = eval(/const INTRO = (\[\[[\s\S]*?\]\]);/.exec(fs.readFileSync(path.join(root, 'main.js'), 'utf8'))[1]);
@@ -15,10 +15,11 @@ const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.spl
     r.end(d.subarray(a, z + 1)); }); });
 await new Promise(ok => srv.listen(0, ok));
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-async function visit(look) {
+async function visit(look, saved) {
   const ctx = await b.newContext({ viewport: { width: W, height: H }, hasTouch: W < H, isMobile: W < H }), logs = [], p = await ctx.newPage(); p.setDefaultTimeout(120000); p.on('pageerror', e => logs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/404|ERR_/.test(m.text())) logs.push(m.text().slice(0, 300)); });
   await ctx.route('https://cdn.jsdelivr.net/npm/three@0.181.0/**', r => r.fulfill({ path: path.join(three, r.request().url().split('three@0.181.0/')[1].split('?')[0]), contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }));
   await ctx.addInitScript(() => { let up; Object.defineProperty(window, '__up', { get: () => up, set: v => { up = v; window.__upAt ??= performance.now(); } }); document.addEventListener('playing', () => { window.__playAt ??= performance.now(); }, true); const f = window.requestAnimationFrame; window.requestAnimationFrame = g => document.querySelector('#film video')?.currentTime > 0 ? f(g) : setTimeout(() => g(performance.now()), 300); });
+  if (saved) await ctx.addInitScript(s => localStorage.setItem('aviator.save.v2', s), JSON.stringify(saved));
   await p.goto(`http://127.0.0.1:${srv.address().port}/?offline`, { waitUntil: 'commit' });
   await look(p); check('no errors', !logs.length, logs.slice(0, 4).join('\n')); await ctx.close();
 }
@@ -46,5 +47,10 @@ try {
     const begun = i => CUES.find(c => INTRO[i][1].startsWith(c[2]))[0] < stop.t, after = seen.slice(seen.indexOf(stop) + 1), duel = lines(after).map(s => s.said.trim()).filter(t => t !== stop.said);   // a line the film had begun is not said again, the others are said whole, in their order
     check('a film that stops gives way to the duel, and no line is lost or said twice', stop.t > 5 && stop.t < 40 && !seen.at(-1).on && JSON.stringify(duel) === JSON.stringify(INTRO.filter((l, i) => !begun(i)).map(l => l[1])), `stopped at ${stop.t.toFixed(1)}, then ${duel.length} lines`);
   }); }
+  if (!part || part === '4') { film = 'whole'; await visit(async p => {   // whoever saw the old opening: the card of what is new offers the film, and a second showing can be left
+    await loaded(p); const go = p.locator('#cardRow button', { hasText: 'Watch the new opening' }); await go.waitFor(); await go.click();
+    const seen = await watch(p, 40, async s => { if (s.t > 3) await p.keyboard.press('Escape'); }); check('a returning player is offered the film, and it plays', seen.some(s => s.t > 1 && s.lit), seen.length + ' looks');
+    check('Escape ends a second showing', !seen.at(-1).on && seen.every(s => s.t < 20)); await p.waitForTimeout(1500); check('and leaves the menu', await p.evaluate("!document.getElementById('film') && !document.getElementById('menu').hidden && document.getElementById('panel').hidden"));
+  }, { name: 'Wren', opened: true, walked: true, ack: true, rel: 1 }); }
 } finally { await b.close(); srv.close(); }
 console.log(bad.length ? bad.length + ' failed' : 'all passed'); process.exit(bad.length ? 1 : 0);
