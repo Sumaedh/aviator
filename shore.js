@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { air } from './gfx.js';
-import { loadPictures } from './stock.js';
+import { loadPictures } from './stock.js'; import { HILL_GLSL } from './halcyon.js';
 
 const WIDE = [92, 40, 86, 21, 2.4, 9, 2.5, 1.3], TALL = [9.5, 9.6, 9.6, 1.6, 1.45, 1.3, 1.85, 0.93];   // metres across and up at scale 1, as in tools/shore.py
 const CELL = 512, X0 = -22000, Z0 = -55000, POOL = 3000, STEP = 24, FAR = 6000, REACH = [1.4, 11, 130];   // how many times its own width away each weight gives way to the next
@@ -20,13 +20,14 @@ export const seat = (R, i, m) => { const loose = R.kind[i] === 4 || R.kind[i] > 
 export function createShore(renderer, capped, climate, tropic, base = 'assets/') { const root = new THREE.Group(), pics = { value: null }; let R = null, batch = null, ids = [], hulls = [], slot, now, seen, turn = 0, free = [], live = [], last = 1e9, lastZ = 0, reach = 1;
   const look = mean => air(new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0 }), sh => { Object.assign(sh.uniforms, { uRocks: pics, uClimate: climate, uTropic: tropic });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aL; varying vec2 vU; flat varying vec2 vL;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vU = uv; vL = aL;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform highp sampler2DArray uRocks; uniform vec4 uClimate; uniform float uTropic; varying vec2 vU; flat varying vec2 vL; const vec3 MEAN[${KINDS}] = vec3[${KINDS}](${mean.map(v => `vec3(${v.map(c => c.toFixed(4))})`)});`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform highp sampler2DArray uRocks; uniform vec4 uClimate; uniform float uTropic; varying vec2 vU; flat varying vec2 vL; ${HILL_GLSL}\nconst vec3 MEAN[${KINDS}] = vec3[${KINDS}](${mean.map(v => `vec3(${v.map(c => c.toFixed(4))})`)});`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   vec4 nap_ = texture(uRocks, vec3(vU, vL.x + ${KINDS}.0), vL.y + log2(uFine)); vec3 P = vFogWorld, own_ = texture(uRocks, vec3(vU, vL.x), vL.y + log2(uFine)).rgb / MEAN[int(vL.x + 0.5)], top_ = inverseTransformDirection(normalize(vNormal), viewMatrix);
   float big_ = patchy(P.xz * 0.013), mid_ = patchy(P.xz * 0.21 + P.y * 0.13), fine_ = patchy(P.xz * 1.9 + P.y * 1.3);
   vec3 stone_ = mix(vec3(0.115, 0.108, 0.102), vec3(0.25, 0.225, 0.196), big_) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * mix(vec3(1.0), vec3(0.5, 0.53, 0.46), uTropic);   // the same stone as the land's own cliffs
   stone_ *= mix(vec3(dot(own_, vec3(0.35, 0.45, 0.2))), own_, 0.7 * (1.0 - uClimate.y)); stone_ *= mix(1.0, nap_.r, 0.6);
-  float turf_ = smoothstep(0.62, 0.84, top_.y + (mid_ - 0.5) * 0.5) * smoothstep(5.0, 11.0, P.y + mid_ * 4.0) * (1.0 - 0.85 * uClimate.y); stone_ = mix(stone_, mix(mix(vec3(0.075, 0.105, 0.032), vec3(0.17, 0.125, 0.05), uClimate.z), vec3(0.05, 0.11, 0.024), uTropic) * (0.5 + fine_), turf_);   // grass has got hold of the level tops
+  float hill_ = bareHill(P.xz); stone_ *= mix(vec3(1.0), vec3(1.42, 1.2, 0.98), hill_);   // Halcyon's is warmer, and its tops are greener
+  float turf_ = smoothstep(0.62 - 0.14 * hill_, 0.84 - 0.12 * hill_, top_.y + (mid_ - 0.5) * 0.5) * smoothstep(5.0, 11.0, P.y + mid_ * 4.0) * (1.0 - 0.85 * uClimate.y); stone_ = mix(stone_, mix(mix(vec3(0.075, 0.105, 0.032), vec3(0.17, 0.125, 0.05), uClimate.z), vec3(0.05, 0.11, 0.024), uTropic) * mix(vec3(1.0), vec3(1.5, 1.2, 1.1), hill_) * (0.5 + fine_), turf_);   // grass has got hold of the level tops
   // The sea's marks: black weed at the water's edge, bare wet rock above it, and what each wave leaves as it runs off.
   float rim_ = P.y + (mid_ - 0.5) * 1.1, wet_ = 1.0 - smoothstep(0.9, 2.7, rim_), weed_ = (1.0 - smoothstep(0.3, 1.1, rim_)) * (1.0 - uClimate.x); stone_ *= mix(1.0, 0.42, wet_); stone_ = mix(stone_, vec3(0.018, 0.022, 0.009) * (0.5 + fine_), weed_ * 0.8);
   float swell_ = 0.55 * sin(uTime * 0.53 + big_ * 40.0) + 0.1, wash_ = smoothstep(0.75, 0.0, abs(P.y - swell_) / (0.35 + 0.9 * mid_)) * smoothstep(0.38, 0.62, patchy(P.xz * 1.3 + vec2(P.y * 1.7, -uTime * 0.35)) * 0.6 + fine_ * 0.4) * (1.0 - 0.8 * uClimate.x);

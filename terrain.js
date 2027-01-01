@@ -2,6 +2,7 @@
 // graphics card can draw it without the page computing a single vertex. The two must stay line-for-line the same.
 // World space: metres, +x east, +y up, -z north. Heading 0 = north.
 
+import { ISLE } from './halcyon.js';
 export const BRIDGE = { ax: -6500, bx: -4300, z: -7800, deck: 78 }; // spans two headlands west of the home base
 export const LANDS = [ // cx, cz, radius, shore, relief: soft discs roughened by noise; shore = how far inland the mountains start (small = cliffs from the sea); relief scales mountain height
   [0, 9000, 15000, 0.14, 1],      // home island, with a coastal plain
@@ -105,6 +106,7 @@ function carve(x, z) { const R = RELIEF, fx = (x - R.x0) / R.cell - 0.5, fz = (z
   const u = fx - i, v = fz - j, k = j * R.nx + i, D = R.data; return ((D[k] * (1 - u) + D[k + 1] * u) * (1 - v) + (D[k + R.nx] * (1 - u) + D[k + R.nx + 1] * u) * v) * R.unit; }
 export function terrainHeight(x, z) {
   if (RELIEF.data && x >= ALONE.x && x < ALONE.x + ALONE.w && z >= ALONE.z && z < ALONE.z + ALONE.d) return ALONE.bed + carve(x, z);
+  if (RELIEF.data && x >= ISLE.x && x < ISLE.x + ISLE.w && z >= ISLE.z && z < ISLE.z + ISLE.d) return ISLE.bed + carve(x, z);
   let c = -9, shore = 0.1, relief = 1;
   for (const L of LANDS) { const v = 1 - Math.hypot(x - L[0], z - L[1]) / L[2]; if (v > c) { c = v; shore = L[3]; relief = L[4]; } }
   c += (fbm(x / 6000, z / 6000) - 0.5) * 0.5;
@@ -176,6 +178,7 @@ float tErosion(vec2 p) {
 float tRidge(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { float n = 1.0 - abs(2.0 * tNoise(p) - 1.0); s += a * n * n; p = p * 2.1 + vec2(31.3, 4.9); a *= 0.5; } return s / 0.9375; }
 float terrainH(vec2 p) {
   vec2 al = p - vec2(${ALONE.x}.0, ${ALONE.z}.0); if (uReliefOn > 0.5 && min(al.x, al.y) >= 0.0 && al.x < ${ALONE.w}.0 && al.y < ${ALONE.d}.0) return ${ALONE.bed}.0 + textureLod(uRelief, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
+  al = p - vec2(${ISLE.x}.0, ${ISLE.z}.0); if (uReliefOn > 0.5 && min(al.x, al.y) >= 0.0 && al.x < ${ISLE.w}.0 && al.y < ${ISLE.d}.0) return ${ISLE.bed}.0 + textureLod(uRelief, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
   float c = -9.0, shore = 0.1, relief = 1.0;
   for (int i = 0; i < ${LANDS.length}; i++) { float v = 1.0 - distance(p, LANDS[i].xy) / LANDS[i].z; if (v > c) { c = v; shore = LANDS[i].w * 0.001; relief = RELIEF[i]; } }
   c += (tFbm(p / 6000.0) - 0.5) * 0.5;

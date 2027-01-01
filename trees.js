@@ -7,7 +7,7 @@ import { AIR, air } from './gfx.js';
 import { loadPictures } from './stock.js';
 import { FLATS, terrainHeight, inland, sfbm, snoise } from './terrain.js';
 import { inTown, planting } from './town.js';
-import { clearing, SITE } from './skerry.js'; import { DOOR } from './fjord.js';
+import { clearing, SITE } from './skerry.js'; import { DOOR } from './fjord.js'; import { bare } from './halcyon.js';
 
 // The lighthouse's clearing is a wedge with straight sides (skerry.js); the woods eat into it and give way in turn, up to 55 m, more the farther from the house. Written twice: here and for the terrain shader.
 function frayed(x, z) { const d = Math.hypot(x - SITE.x, z - SITE.z); if (d > 560) return 0; const k = 110 * Math.min(1, Math.max(0, (d - 50) / 110)); return clearing(x + (snoise(x / 70, z / 70) - 0.5) * k, z + (snoise(x / 70 + 40, z / 70) - 0.5) * k); }
@@ -33,7 +33,8 @@ export async function loadTrees(renderer, base = 'assets/') { const g = await ne
   g.scene.traverse(o => { if (!o.isMesh) return; const A = o.geometry.attributes, n = A.position.count, P = new Float32Array(n * 3), N = new Int8Array(n * 4), U = new Int16Array(n * 2), K = new Uint8Array(n * 4), out = new THREE.BufferGeometry();
     for (let i = 0; i < n; i++) { v.fromBufferAttribute(A.position, i).applyMatrix4(o.matrixWorld).toArray(P, i * 3); v.fromBufferAttribute(A.normal, i).multiplyScalar(127).toArray(N, i * 4); for (let k = 0; k < 2; k++) U[i * 2 + k] = A._uv.getComponent(i, k); for (let k = 0; k < 4; k++) K[i * 4 + k] = A._tree.getComponent(i, k); }
     out.setAttribute('position', new THREE.BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); out.setAttribute('aU', new THREE.BufferAttribute(U, 2)); out.setAttribute('aT', new THREE.BufferAttribute(K, 4)); out.setIndex(new THREE.BufferAttribute(new Uint16Array(o.geometry.index.array), 1)); SHAPES.set(o.name, out); });
-  KEYS = info.layers; SIZE = info.size; pictures = loadPictures(renderer, 'trees', KEYS.length).then(t => { PICS.value = t; }); return pictures; }
+  { const from = SHAPES.get('spruce').clone(), P = from.attributes.position.array; for (let i = 0; i < P.length; i += 3) { P[i] *= 0.36; P[i + 2] *= 0.36; } SHAPES.set('cypress', from); }   // drawn in close to its trunk a spruce is a cypress (Halcyon)
+  KEYS = info.layers; SIZE = { ...info.size, cypress: [info.size.spruce[0] * 0.36, info.size.spruce[1]] }; pictures = loadPictures(renderer, 'trees', KEYS.length).then(t => { PICS.value = t; }); return pictures; }
 
 const LEAF = `uniform mediump sampler2DArray uPics; varying vec2 vU; flat varying vec4 vDye; flat varying vec2 vPic; varying vec2 vLight;
  float ign_(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -105,7 +106,7 @@ export function createTrees(scene, renderer, climate) {
     renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = shadow; SHOTS.value = shots.texture; }
 
   /** Dresses the trees for a land and says who grows there. */
-  function dress() { season = SEASONS[land] || SEASONS.temperate; names = [...new Set([...season.woods, season.street].flatMap(w => Object.keys(w)))]; KEYS.forEach((k, i) => { const to = season.pic?.[k], d = season.dye?.[k]; PIC.value[i] = to ? KEYS.indexOf(to) : i; DYE.value[i].set(...(d ? d[0].map(v => v * (d[2] || 1)) : [0.5, 1, 0.3]), d ? d[1] : 0); });
+  function dress() { season = SEASONS[land] || SEASONS.temperate; names = [...new Set([...season.woods, season.street, { cypress: 1 }].flatMap(w => Object.keys(w)))]; KEYS.forEach((k, i) => { const to = season.pic?.[k], d = season.dye?.[k]; PIC.value[i] = to ? KEYS.indexOf(to) : i; DYE.value[i].set(...(d ? d[0].map(v => v * (d[2] || 1)) : [0.5, 1, 0.3]), d ? d[1] : 0); });
     for (const m of models) { scene.remove(m); m.dispose(); } models = names.map(name => { const m = new THREE.InstancedMesh(SHAPES.get(name), near, POOL); m.count = 0; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = depth; m.name = 'tree ' + name; scene.add(m); return m; }); due = true; }
 
   // ---- where they stand
@@ -113,11 +114,11 @@ export function createTrees(scene, renderer, climate) {
   const pick = (weights, x) => { let sum = 0; for (const k in weights) sum += weights[k]; x *= sum; for (const k in weights) if ((x -= weights[k]) <= 0) return names.indexOf(k); return names.indexOf(Object.keys(weights)[0]); };
   function build(cx, cz) { const list = [], hot = land === 'tropic', dry = land === 'desert', low = hot ? 0.24 : 0.42, N = CELL / STEP;
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, forest = sm(low, low + 0.16, sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz) || (dry && hash(x, z) > 0.18)) continue;
-      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || inTown(x, z, 40) || inland(x, z) < (hot ? 16 : 58 + 50 * hash(z, i)) || frayed(x, z) > 0.5 || Math.abs(x - DOOR[0]) < 105 && z > DOOR[1] - 1000 && z < DOOR[1] + 30 || track(x, z) < 26 + 16 * hash(z, x) || (felled.size && felled.has(name4(x, z)))) continue;
+      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300) || inTown(x, z, 40) || inland(x, z) < (hot ? 16 : 58 + 50 * hash(z, i)) || frayed(x, z) > 0.5 || bare(x, z) > hash(z * 3, x) * 0.9 + 0.05 || Math.abs(x - DOOR[0]) < 105 && z > DOOR[1] - 1000 && z < DOOR[1] + 30 || track(x, z) < 26 + 16 * hash(z, x) || (felled.size && felled.has(name4(x, z)))) continue;
       if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > (hot ? 10 : 6.5)) continue;                                // too steep: rock
       const w = season.woods, high = h > 380 + 300 * hash(cx, cz) + 160 * (hash(x * 3, z * 7) - 0.5), who = pick(hot && h < 45 ? w[2] : high && w[1] ? w[1] : w[0], (hash(x * 1.3, z * 0.7) * 0.6 + sfbm(x / 70 + 40, z / 70) * 1.3 + 0.1) % 1);   // like stands with like: the pattern that picks the kind drifts slowly over the ground
       list.push([x, h - 0.3, z, 0.72 + hash(x, z) * 0.55, who, hash(z, x)]); }
-    for (const [x, z, s] of streets ??= planting()) if (Math.floor(x / CELL) === cx && Math.floor(z / CELL) === cz && !felled.has(name4(x, z))) { const who = pick(season.street, hash(x * 3, z)); list.push([x, terrainHeight(x, z) - 0.1, z, Math.min(1.1, 11.5 * s / SIZE[names[who]][1] + 0.12), who, 0]); }   // street trees are never thinned out
+    for (const [x, z, s, , kind] of streets ??= planting()) if (Math.floor(x / CELL) === cx && Math.floor(z / CELL) === cz && !felled.has(name4(x, z))) { const who = names.includes(kind) ? names.indexOf(kind) : pick(season.street, hash(x * 3, z)); list.push([x, terrainHeight(x, z) - 0.1, z, Math.min(1.1, 11.5 * s / SIZE[names[who]][1] + 0.12), who, 0]); }   // street trees are never thinned out
     list.sort((a, b) => a[5] - b[5]); const n = list.length, p = new Float32Array(n * 4), q = new Uint8Array(n * 4); list.forEach(([x, y, z, s, who, rank], i) => { p.set([x, y, z, s], i * 4); q.set([who, hash(z + 1, x) * 256, rank * 255, hash(x + 1, z) * 256], i * 4); }); return { p, q, n }; }
 
   const look = new THREE.Vector3(), was = new THREE.Vector3(1e9, 0, 0), m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), sc = new THREE.Vector3(); let centre = '', dirty = false, facing = 9, tick = 0;

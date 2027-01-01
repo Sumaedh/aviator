@@ -167,6 +167,8 @@ export const SANDBOX = {
   endless: { id: 'endless', title: 'Endless', time: 'golden', start: 'air', land: 'temperate', at: PLACES.ship, endless: true, brief: 'Wave after wave, each with a rule of its own. Take one improvement after each. How far do you get?', setup() {} },
   circuit: { id: 'circuit', title: 'Bay Circuit', time: 'day', start: 'air', land: 'tropic', race: true, brief: 'Eight gates round the bay. Fly it clean, then fly it faster.',
     setup(m) { m.course([[0, -7000, 260], [2500, -10500, 320], [6500, -13500, 220], [10500, -11500, 300], [11500, -7000, 240], [8000, -3500, 280], [4000, -2500, 220], [1000, -4500, 200]]); m.then('gates', 'Fly through the gates'); } },
+  halcyon: { id: 'halcyon', title: 'Halcyon', time: 'day', start: 'air', land: 'spring', race: true, brief: 'An island in the open sea, and on it a hill of temples older than anyone’s maps. Low over the quay, up the stairs, over the great temple, and once more along the shore.',
+    setup(m) { m.course([[2600, -8600, 260], [4700, -8150, 75, 150], [6050, -8150, 85, 170], [7400, -8900, 160], [6100, -9700, 120], [4900, -9000, 85, 170], [5240, -8150, 60, 140], [5600, -7000, 120], [3600, -7300, 220]]); m.then('gates', 'Fly through the gates'); } },
   trap: { id: 'trap', title: 'Carrier Landing', time: 'dusk', start: 'air', land: 'temperate', weather: 'rain', brief: 'Find the carrier. Gear and flaps down, on speed, stern to bow. Catch a wire.',
     setup(m) { m.then('land', 'Trap aboard the carrier', 'deck'); } },
   range: { id: 'range', title: 'Bombing Range', time: 'golden', start: 'air', land: 'desert', brief: 'Eight trucks on the range island and all the rockets and bombs you carry. Nothing shoots back.',

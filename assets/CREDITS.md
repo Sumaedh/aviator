@@ -121,6 +121,7 @@ Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is d
 - "Container Ship" by LavaWave, https://sketchfab.com/3d-models/container-ship-4f7cf10593824061bfe2e36ffd823cde, CC BY 4.0. Changed: repainted, parts joined, made lighter (`tools/boats.py`)
 - "Svitzer Gelliswick - Fishing boat 3D Scan" by Sircher, https://sketchfab.com/3d-models/svitzer-gelliswick-fishing-boat-3d-scan-172f7b2cddb942c4a6867e55bea4c47a, CC BY 4.0. Changed: name and company marks painted out, made lighter
 - Buoys: lateral sea marker by James Ray Cock and Kuutti Siitonen, red ocean buoy by Mateusz Sadek, Poly Haven, CC0
+- Halcyon, the temple hill (stairs, terraces, temples, houses, braziers): built for this game (`tools/halcyon.py`), with sandstone_blocks_08 and marble_01 by Rob Tuytel, clay_roof_tiles_02 by Amal Kumar and white_stucco_02 by Dimitrios Savva, Poly Haven, https://polyhaven.com, CC0. Its statues: "Classical Marble Statue", a scan by the Smithsonian American Art Museum (Smithsonian Institution), https://mint.gg/free-3d-models/classical-marble-statue, CC0. Changed: made lighter
 - Trawler, yacht, launch, dinghy, tethered balloon, winch raft and race cone: built for this game (`tools/boats.py`), with green_metal_rust, blue_metal_plate and weathered_planks by Dario Barresi and Dimitrios Savva, Poly Haven, CC0
 
 ### The opening film (`film/opening.mp4`)
