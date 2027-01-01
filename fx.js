@@ -6,7 +6,8 @@ import { muzzle, stopped } from './sim.js';
 import { pieces } from './models.js';
 import { weaponGeo, weaponMat, Trails } from './weapons.js';
 import { createGuns } from './guns.js';
-import { createTracks } from './tracks.js';
+import { createTracks, loose } from './tracks.js';
+import { createBillows } from './billow.js';
 import { late } from './post.js';
 
 // Every particle is a lumpy puff, not a disc: its edge is eaten away by noise, more as it ages, and each has its own turn.
@@ -67,7 +68,7 @@ const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v1 = new THREE.Vecto
 export function createFx(scene, camera, stage) {
   const uScale = { value: 1 };
   const smoke = new Particles(scene, 7000, false, uScale), fire = new Particles(scene, 3500, true, uScale);
-  const guns = createGuns(scene);
+  const guns = createGuns(scene), big = createBillows(scene), BLACK = [0.045, 0.043, 0.04], SOOT = [0.1, 0.095, 0.09], GREY = [0.2, 0.19, 0.18]; let ticks = 0;   // big: fire and smoke as moving pictures (billow.js)
   const rounds = {}, counts = {}; for (const k of ['aam', 'rocket', 'bomb', 'rocket0', 'bomb0']) { const r = rounds[k] = new THREE.InstancedMesh(weaponGeo(k), weaponMat(), 64); r.frustumCulled = false; r.count = 0; scene.add(r); } // each weapon flies as the same model that hung under the wing
   const trails = new Trails(scene, 72), tracks = createTracks(scene, smoke, camera);
   // the star a very bright point makes in a lens: one small picture, drawn on a few sprites that are handed to the flares in the air each frame
@@ -79,23 +80,24 @@ export function createFx(scene, camera, stage) {
   const bits = []; const blast = { t: 0, k: 0, pos: new THREE.Vector3() };                                          // burning pieces thrown out of a burst, each drawing its own thread of smoke; the light of the latest burst nearby
   const fires = []; // long-burning wrecks: { pos, until, size }
 
-  // Something burning on: blades of flame over a patch w metres wide, as tall as h, and what they leave in the air.
-  const blaze = (x, y, z, w, h, soot) => { const s = h * (0.4 + 1.1 * Math.random() ** 1.6); fire.emit(x + R(w * 0.5), y + s * 0.38, z + R(w * 0.5), R(0.4), 0.5 + Math.random() * 1.2, R(0.4), s, 0.45 + Math.random() * 0.45, 1.1, 1 + Math.random(), -1, 0.25, 0.3); if (soot && Math.random() < 0.45) smoke.emit(x + R(w * 0.35), y + h * 0.75, z + R(w * 0.35), R(1) + 1.6, 3 + Math.random() * 3, R(1), Math.max(1.2, h * 0.5), 5 + Math.random() * 5, 0.03, 0.03, 0.03, 4, 0.12, -0.25, 0.8); };
-  function explosion(pos, size, water, ground) { // a flash, a fireball that boils and cools, smoke rising out of it, burning fragments thrown clear
-    const n = Math.min(60, 12 + size * 1.5);
-    fire.emit(pos.x, pos.y + size * 0.2, pos.z, 0, 0, 0, size * 4.4, 0.075, 11, 10, 8, 0.6, 0);
-    for (let i = 0; i < n * 0.4; i++) { const s = size * (0.4 + Math.random()); fire.emit(pos.x + R(size * 0.25), pos.y + R(size * 0.25) + size * 0.25, pos.z + R(size * 0.25), R(s * 1.6), Math.abs(R(s * 1.4)) + s * 0.3, R(s * 1.6), size * (0.5 + Math.random() * 0.5), 0.14 + Math.random() * 0.2, 1.7, 1.2, 0.65, 1.8, 2.2, -1); }
-    for (let i = 0; i < n * 0.5; i++) { const s = size * (0.3 + Math.random() * 0.9), g = (0.012 + Math.random() * 0.03) * (ground ? 1.8 : 1); smoke.emit(pos.x + R(size * 0.35), pos.y + R(size * 0.3) + size * 0.3, pos.z + R(size * 0.35), R(s), Math.abs(R(s)) + 2.5, R(s), size * (0.8 + Math.random() * 0.9), 3 + Math.random() * 5, g, g, g * 0.95, 2.6, 1.1, -1.6, 0.9); }
-    if (pos.distanceToSquared(camera.position) < 9e6) for (let i = 0; i < Math.min(9, 3 + size * 0.3) && bits.length < 40; i++) { const s = 14 + size * 1.6; bits.push({ p: pos.clone(), v: new THREE.Vector3(R(s), Math.abs(R(s)) * (ground || water ? 1.3 : 0.8) + 5, R(s)), t: 1.4 + Math.random() * 1.8, k: 0.5 + Math.random() * 0.5 }); }
-    if (pos.distanceToSquared(camera.position) < 4e5) { blast.pos.copy(pos).y += size * 1.6; blast.t = 0.45; blast.k = size * 45; }
-    for (let i = 0; i < 26; i++) fire.emit(pos.x, pos.y, pos.z, R(size * 5.5), Math.abs(R(size * 5.5)), R(size * 5.5), 0.5 + Math.random() * 0.9, 0.7 + Math.random() * 1.3, 4, 3, 1.6, 0, 0.5, 15);
-    if (ground) {                                                                                       // a burst on land: earth thrown up and falling back, a ring of dust running out along the ground, a stem of dark smoke that climbs for many seconds
-      for (let i = 0; i < 30; i++) { const a = Math.random() * 6.283, sp = size * (0.5 + Math.random() * 1.3), g = 0.06 + Math.random() * 0.05; smoke.emit(pos.x, pos.y + 0.5, pos.z, Math.cos(a) * sp, size * (1.2 + Math.random() * 2.2), Math.sin(a) * sp, size * (0.35 + Math.random() * 0.5), 2.2 + Math.random() * 2.2, g * 1.28, g, g * 0.7, 2.2, 1.4, 9, 0.95); }
-      for (let i = 0; i < 36; i++) { const a = i / 36 * 6.283 + R(0.1), sp = size * (1.6 + Math.random() * 0.8), g = 0.12 + Math.random() * 0.05; smoke.emit(pos.x + Math.cos(a) * size * 0.3, pos.y + 0.6, pos.z + Math.sin(a) * size * 0.3, Math.cos(a) * sp, 0.4, Math.sin(a) * sp, size * 0.45, 2.5 + Math.random() * 2, g * 1.15, g, g * 0.8, 2.4, 2.6, -0.3, 0.5); }
-      for (let i = 0; i < 24; i++) { const t = i / 24, g = 0.035 + Math.random() * 0.04; smoke.emit(pos.x + R(size * 0.15), pos.y + size * 0.3, pos.z + R(size * 0.15), R(size * 0.12), size * (0.5 + t * 1.1), R(size * 0.12), size * (0.7 + t * 0.6), 7 + Math.random() * 7, g * 1.1, g, g * 0.9, 1.5, 0.75, -0.8, 0.92); }
-    }
-    for (let i = 0; i < n * 0.9; i++) { const s = size * (0.5 + Math.random() * 1.2); smoke.emit(pos.x + R(size * 0.3), pos.y + R(size * 0.3) + size * 0.3, pos.z + R(size * 0.3), R(s * 1.7), Math.abs(R(s * 1.5)) + s * 0.35, R(s * 1.7), size * (0.55 + Math.random() * 0.6), 1.6 + Math.random() * 2.6, 0.028 + Math.random() * 0.03, 7 + Math.random() * 6, -1, 1.7, 2.1, -1.8, 1); }   // last, so that it is drawn over the plain smoke
-    if (water) for (let i = 0; i < 40; i++) smoke.emit(pos.x + R(size * 0.4), 1, pos.z + R(size * 0.4), R(size * 0.5), size * (0.8 + Math.random() * 2), R(size * 0.5), size * 0.5, 1.5 + Math.random() * 1.5, 0.9, 0.93, 0.95, 2, 0.8, 16, 0.8);
+  // Something burning on, a patch w metres across: tongues of flame, and above them smoke that rolls up and away with the wind. Called every frame; seed is a number of its own.
+  function blaze(x, y, z, w, dt, seed, k = 1) { const n = w > 9 ? 3 : w > 3 ? 2 : 1, d = Math.hypot(x - camera.position.x, z - camera.position.z); if (d < 9000) for (let i = 0; i < n; i++) { const a = seed * 9 + i * 2.4, r = i ? w * 0.27 : 0; big.flame(x + Math.cos(a) * r, y - 0.2, z + Math.sin(a) * r, w * (n > 1 ? 0.55 : 0.8) * (i ? 0.75 : 1), seed + i * 0.31, ticks, k); }
+    if (Math.random() < dt * (d > 5000 ? 0.7 : 1.5) * (w < 3 ? 1.6 : 1)) big.puff('billow', x + R(w * 0.2), y + w * 0.75, z + R(w * 0.2), 1 + R(0.6), 4 + w * 0.12 + R(1), R(0.8), 7 + w * 2.1, { secs: w < 3 ? 5 : 9 + Math.random() * 5, drag: 0.1, lift: 0.1, tint: Math.random() < 0.6 ? BLACK : SOOT, fire: 0.9 * k, spin: R(0.12), grow: 0.5, cover: 0.95 }); }
+  /** size: roughly how many metres the fireball is across after a tenth of a second. v: how fast the thing was going that blew up. */
+  function explosion(pos, size, water, ground, v) { // a flash; a ball of burning fuel that boils, cools and goes black; and what it leaves standing in the air
+    const { x, y, z } = pos, slow = Math.sqrt(Math.max(0.6, size / 14)), far = pos.distanceToSquared(camera.position), vx = v ? v.x * 0.5 : 0, vy = v ? v.y * 0.5 : 0, vz = v ? v.z * 0.5 : 0; fire.emit(x, y + size * 0.2, z, vx, vy, vz, size * 4.4, 0.075, 11, 10, 8, 0.6, 0);
+    const L_ = ground ? loose(x, z, y) : null, dust = L_ && !L_.built ? L_.c.map(Math.abs) : GREY;
+    if (ground) { big.puff('blast', x, y, z, 0, 0, 0, size * 3.8, { secs: 6 * slow, tint: SOOT, fire: 1.1 }); if (size > 12) for (let i = 0; i < 2; i++) { const a = Math.random() * 6.283; big.puff('blast', x + Math.cos(a) * size * 0.45, y, z + Math.sin(a) * size * 0.45, 0, 0, 0, size * (1.7 + Math.random() * 0.7), { secs: 4.5 * slow, tint: BLACK, wait: 0.05 + i * 0.09 }); }
+      big.puff('splash', x, y, z, 0, 0, 0, size * 2.1, { secs: 3.4 * slow, tint: dust, fire: 0 });                                                              // the earth it throws up, which falls back
+      for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283 + R(0.2), sp = size * (0.9 + Math.random() * 0.6); big.puff('billow', x + Math.cos(a) * size * 0.4, y + size * 0.12, z + Math.sin(a) * size * 0.4, Math.cos(a) * sp, 0.5, Math.sin(a) * sp, size * (1.1 + Math.random() * 0.5), { secs: 3.5 + Math.random() * 3, drag: 1.5, lift: 0.25, tint: dust, cover: 0.62, fire: 0, low: true }); }      // a ring of dust that runs out along the ground
+      if (size > 12) for (let i = 0; i < 6; i++) big.puff('billow', x + R(size * 0.25), y + size * (0.4 + i * 0.22), z + R(size * 0.25), 1 + R(0.5), size * (0.1 + i * 0.05), R(0.5), size * (1.7 + Math.random() * 0.6), { secs: 9 + Math.random() * 6, drag: 0.25, lift: 0.25, tint: i % 2 ? SOOT : GREY, cover: 0.85, fire: 0, wait: 0.8 * slow, spin: R(0.1), grow: 0.4 }); }
+    else if (water) { big.puff('splash', x, 0, z, 0, 0, 0, size * 2.6, { secs: 3.8 * slow, tint: [0.95, 0.98, 1], fire: 0 }); for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283 + R(0.2), sp = size * (0.6 + Math.random() * 0.4); big.puff('billow', x + Math.cos(a) * size * 0.3, 1, z + Math.sin(a) * size * 0.3, Math.cos(a) * sp, 1.5, Math.sin(a) * sp, size * (0.8 + Math.random() * 0.4), { secs: 2.5 + Math.random() * 1.5, drag: 1.4, lift: -0.6, tint: [0.9, 0.94, 0.97], cover: 0.5, fire: 0, low: true }); }
+      if (size > 12) big.puff('blast', x, 0, z, 0, 0, 0, size * 2.6, { secs: 4 * slow, tint: SOOT, fire: 1 }); }
+    else { big.puff('burst', x, y, z, vx, vy, vz, size * 4.8, { secs: 4.4 * slow, drag: 0.9, tint: SOOT, fire: 1.1 }); for (let i = 0; i < (size > 11 ? 3 : 1); i++) { const s = size * (0.35 + Math.random() * 0.4); big.puff('burst', x + R(s), y + R(s), z + R(s), vx * (1 + R(0.35)) + R(s), vy + R(s), vz * (1 + R(0.35)) + R(s), size * (1.7 + Math.random() * 1.1), { secs: 3.4 * slow, drag: 0.8, tint: BLACK, wait: 0.03 + i * 0.07 }); }
+      for (let i = 0; i < 4; i++) big.puff('billow', x + R(size * 0.5) + vx * 0.7, y + R(size * 0.5) + vy * 0.7, z + R(size * 0.5) + vz * 0.7, vx * 0.12 + R(2), 1.5 + R(1), vz * 0.12 + R(2), size * (1.6 + Math.random() * 0.8), { secs: 7 + Math.random() * 5, drag: 0.4, tint: i % 2 ? SOOT : GREY, cover: 0.7, fire: 0, wait: 1.1 * slow, spin: R(0.1), grow: 0.4 }); }
+    if (far < 9e6) for (let i = 0; i < Math.min(9, 3 + size * 0.3) && bits.length < 40; i++) { const s = 14 + size * 1.6; bits.push({ p: pos.clone(), v: new THREE.Vector3(R(s) + vx * 0.6, Math.abs(R(s)) * (ground || water ? 1.3 : 0.8) + 5 + vy * 0.6, R(s) + vz * 0.6), t: 1.4 + Math.random() * 1.8, k: 0.5 + Math.random() * 0.5 }); }
+    if (far < 4e5) { blast.pos.copy(pos).y += size * 1.6; blast.t = 0.45; blast.k = size * 45; }
+    for (let i = 0; i < 26; i++) fire.emit(x, y, z, R(size * 5.5) + vx, Math.abs(R(size * 5.5)) + vy, R(size * 5.5) + vz, 0.5 + Math.random() * 0.9, 0.7 + Math.random() * 1.3, 4, 3, 1.6, 0, 0.5, 15);
   }
   // ---- what is knocked loose: rubble, splinters and plates as small solid lumps, and an aircraft in five pieces. They fly, bounce, come to rest and stay until the next mission (or until newer ones need the place).
   const LUMPS = 420, PAL = { brick: [[0.27, 0.11, 0.075], [0.2, 0.09, 0.06], [0.2, 0.18, 0.155]], stone: [[0.17, 0.16, 0.145], [0.115, 0.11, 0.1], [0.22, 0.205, 0.18]], metal: [[0.16, 0.17, 0.18], [0.07, 0.07, 0.075], [0.28, 0.29, 0.3]], wood: [[0.13, 0.085, 0.05], [0.2, 0.14, 0.085], [0.05, 0.075, 0.025]], cloth: [[0.8, 0.8, 0.78], [0.78, 0.17, 0.02], [0.7, 0.7, 0.68]] };
@@ -106,7 +108,7 @@ export function createFx(scene, camera, stage) {
   function debris(pos, d, n, size, what) { const P = PAL[what] || PAL.stone, wood = what === 'wood', plate = what === 'metal' || what === 'cloth';                  // out of a wall most of it falls back the way the aircraft came, and down
     for (let i = 0; i < n; i++) { const o = L[nl], s = size * (0.35 + 1.5 * Math.random() ** 2.5), c = P[Math.floor(Math.random() * 3)], k = 0.7 + Math.random() * 0.5; o.on = 1; o.p.set(pos.x + R(size * 5), pos.y + R(size * 5), pos.z + R(size * 5)); o.v.set(R(9) - d.x * 9 * Math.random(), 3 + R(7), R(9) - d.z * 9 * Math.random()); if (wood) o.v.addScaledVector(d, 26 * Math.random());
       o.w.set(R(9), R(9), R(9)); o.q.random(); o.s.set(s * (wood ? 0.35 : 1), s * (plate ? 0.12 : wood ? 0.35 : 0.65), s * (wood ? 3.5 : plate ? 1.5 : 1)); lumps.setColorAt(nl, col.setRGB(c[0] * k, c[1] * k, c[2] * k)); nl = (nl + 1) % LUMPS; high = Math.max(high, nl || LUMPS); } lumps.instanceColor.needsUpdate = true;
-    if (!plate) for (let i = 0; i < Math.min(16, n / 2); i++) { const g = wood ? 0.09 : 0.3 + Math.random() * 0.12; smoke.emit(pos.x + R(size * 6), pos.y + R(size * 5), pos.z + R(size * 6), R(5) - d.x * 6, R(3) + 1, R(5) - d.z * 6, size * 5 + 1, 2.5 + Math.random() * 3.5, g, g * 0.95, g * 0.86, 2.2, 1.1, 0.8, 0.5); } }
+    if (!plate) for (let i = 0; i < Math.min(7, n / 6); i++) { const g = wood ? 0.12 : 0.34 + Math.random() * 0.12; big.puff('billow', pos.x + R(size * 5), pos.y + R(size * 4), pos.z + R(size * 5), R(5) - d.x * 7, R(3) + 1, R(5) - d.z * 7, size * 20 + 5, { secs: 3.5 + Math.random() * 4, drag: 1.1, lift: -0.3, tint: [g, g * 0.95, g * 0.86], cover: 0.75, fire: 0 }); } }
   /** Has everything that shows only later made and in the scene, unseen, while the loading screen is up: the shapes of missiles, bombs and rockets (their file loads after this scene is made), and the pieces of these aircraft, which took their time at the moment of the first kill. */
   const spare = new Map(); function ready(keys) { for (const k in rounds) rounds[k].geometry = weaponGeo(k); for (const key of keys) if (!spare.has(key)) { const set = pieces(key); if (!set) continue; spare.set(key, set.map(pc => { const m = new THREE.Mesh(pc.geo, pc.mat); m.visible = false; m.castShadow = m.receiveShadow = true; scene.add(m); return m; })); } }
   /** An aircraft comes apart. wall: it flew into something, and its nose and middle are inside it. */
@@ -118,9 +120,9 @@ export function createFx(scene, camera, stage) {
     for (const w of wrecks) { const m = w.m, p = m.position; w.t += dt; if (!w.still) { w.v.y -= 9.8 * dt; w.v.multiplyScalar(1 - 0.1 * dt); p.addScaledVector(w.v, dt); const h = floor(p) + Math.min(w.half.x, w.half.y, w.half.z) * w.sc * 0.75; m.quaternion.multiply(spin.set(w.w.x * dt * 0.5, w.w.y * dt * 0.5, w.w.z * dt * 0.5, 1).normalize());
         if (p.y < h) { if (h < 3 && terrainHeight(p.x, p.z) <= 0 && surface(p.x, p.z).kind === 'water') { m.visible = false; w.still = true; w.fire = 0; } else { if (w.v.y < -6) for (let i = 0; i < 6; i++) smoke.emit(p.x + R(2), h, p.z + R(2), R(5), 2 + R(2), R(5), 2.5, 2 + Math.random() * 2, 0.14, 0.12, 0.09, 2.4, 1.6, 0, 0.7);
             p.y = h; w.v.y *= -0.3; w.v.x *= 1 - 2.2 * dt; w.v.z *= 1 - 2.2 * dt; w.w.multiplyScalar(1 - 3 * dt); v1.copy(UP).applyQuaternion(m.quaternion); if (v1.y < 0) v1.negate(); m.quaternion.premultiply(flat.setFromUnitVectors(v1, UP).slerp(spin.identity(), Math.max(0, 1 - 4 * dt))); if (w.v.lengthSq() < 1.5 && w.t > 1) w.still = true; } } }                // it slides, slows, and settles on its flat side
-      w.fire -= dt * (w.still ? 0.06 : 0.3); if (w.fire > 0 && dt > 0 && p.distanceToSquared(near) < 4e6 && Math.random() < 26 * dt) blaze(p.x, p.y, p.z, 2.4 * w.sc, 2.2 * w.sc, true); } }
+      w.fire -= dt * (w.still ? 0.06 : 0.3); if (w.fire > 0 && p.distanceToSquared(near) < 9e6) blaze(p.x, p.y, p.z, 2.6 * w.sc, dt, w.half.x + w.half.z * 3, Math.min(1, w.fire)); } }
   function update(dt, battle, crafts, ahead = 0) {   // ahead: how far the picture runs before the last rules step, in seconds (lead() in main.js)
-    if (dt > 0) tumble(dt, battle.time);
+    ticks += dt; tumble(dt, battle.time);
     // Missiles, rockets and bombs, with their smoke.
     for (const k in rounds) counts[k] = 0;
     for (const m of battle.missiles) {
@@ -153,7 +155,8 @@ export function createFx(scene, camera, stage) {
     for (const { ac, group } of crafts) {
       const p = ac.pos, s = ac.spec, sc = s.scale || 1, P = group.userData, k = group.scale.x;   // sc: how big its fires are. k: how much its shape is enlarged
       if (!ac.alive) { if (!ac.crashed) { v1.copy(p); if (s.engines) { const [x, y, z] = s.engines[Math.random() * 4 | 0], u = Math.random(); v1.set(x * u, y, z * u + 2).applyQuaternion(ac.quat).add(p); }   // a bomber burns along the wing
-        fire.emit(v1.x + R(2), v1.y + R(2), v1.z + R(2), ac.vel.x * 0.6, ac.vel.y * 0.6, ac.vel.z * 0.6, s.engines ? 4.5 : 7, 0.3, 3.5, 1.4, 0.3, 1.5, 1); smoke.emit(v1.x, v1.y, v1.z, R(4), R(4) + 2, R(4), s.engines ? 4 : 6, 5 + Math.random() * 3, 0.04, 0.04, 0.04, 3, 0.6, -1, 0.9); } continue; }
+        fire.emit(v1.x + R(2), v1.y + R(2), v1.z + R(2), ac.vel.x * 0.6, ac.vel.y * 0.6, ac.vel.z * 0.6, s.engines ? 4.5 : 7, 0.3, 3.5, 1.4, 0.3, 1.5, 1); if (Math.random() < 11 * dt) big.puff('burst', v1.x, v1.y, v1.z, ac.vel.x * 0.55, ac.vel.y * 0.55, ac.vel.z * 0.55, s.engines ? 22 : 17, { secs: 1.7, to: 0.55, drag: 1.4, tint: BLACK, fire: 1.2 });
+        if (Math.random() < 13 * dt) big.puff('billow', v1.x - ac.vel.x * 0.12, v1.y - ac.vel.y * 0.12, v1.z - ac.vel.z * 0.12, ac.vel.x * 0.18 + R(2), ac.vel.y * 0.1 + 1, ac.vel.z * 0.18 + R(2), s.engines ? 24 : 19, { secs: 7 + Math.random() * 4, drag: 0.7, tint: Math.random() < 0.6 ? BLACK : SOOT, fire: 1.4, spin: R(0.2), grow: 0.4 }); } continue; }
       if (ac.engines && dt > 0) s.engines.forEach(([x, y, z], i) => { const dead = stopped(ac, i), g = 0.05 + Math.random() * 0.08; if (!dead && (s.power || !P.whole?.visible)) return;   // old jet engines leave a thin dark line; an engine that has been shot out burns
         v1.set(x, y + (dead ? 0.3 : 0), z + 2.2).applyQuaternion(ac.quat).add(p); trails.add((P.soot ??= s.engines.map(() => ({})))[i], v1, dead ? 2.5 : 1.3, dead ? 6 : 2.2); if (!dead) return;
         for (let j = 0; j < 2; j++) { const u = j * dt * 0.5; smoke.emit(v1.x - ac.vel.x * u + R(0.8), v1.y - ac.vel.y * u + R(0.8), v1.z - ac.vel.z * u + R(0.8), ac.vel.x * 0.12 + R(3), ac.vel.y * 0.12 + R(3), ac.vel.z * 0.12 + R(3), 1.6, 1.5 + Math.random() * 2, g, g, g, 3.8, 0.9, -0.6, 0.6);
@@ -167,13 +170,11 @@ export function createFx(scene, camera, stage) {
       if (dt > 0 && p.y > 7000 && !s.power) P.nozzles.forEach((t, i) => trails.add(W[P.tips.length + i], v1.copy(t).multiplyScalar(k).applyQuaternion(ac.quat).add(p), 0.85, 14, 26));
       if (ac.onGround && speed > 20 && ac.input.brake) smoke.emit(p.x, p.y - s.gearH, p.z, R(2), 1, R(2), 2, 1, 0.6, 0.6, 0.6, 3, 1, 0, 0.3);
     }
-    for (let i = fires.length - 1; i >= 0; i--) { const f = fires[i]; if (battle.time > f.until) { fires.splice(i, 1); continue; }
-      for (let n = Math.min(3, dt * (26 + f.size * 1.5)); n > 0; n--) if (Math.random() < n) blaze(f.pos.x, f.pos.y, f.pos.z, f.size * 0.6, 1.7 + f.size * 0.24, true);
-      if (Math.random() < 14 * dt) smoke.emit(f.pos.x + R(f.size * 0.3), f.pos.y + 1 + f.size * 0.3, f.pos.z + R(f.size * 0.3), R(1.5) + 3, 7 + Math.random() * 5, R(1.5), f.size * 0.45, 7 + Math.random() * 5, 0.03, 0.03, 0.03, 4, 0.15, 0, 0.8); }
-    smoke.update(dt); fire.update(dt);
+    for (let i = fires.length - 1; i >= 0; i--) { const f = fires[i], left = f.until - battle.time; if (left < 0) { fires.splice(i, 1); continue; } blaze(f.pos.x, f.pos.y, f.pos.z, 1.5 + f.size * 0.5, dt, f.seed, Math.min(1, left / 8, 0.2 + (f.age += dt))); }
+    smoke.update(dt); fire.update(dt); big.update(dt, camera);
   }
-  return { update, explosion, debris, shatter, ready, clear() { for (const w of wrecks) scene.remove(w.m); wrecks.length = 0; for (const o of L) o.on = 0; nl = high = lumps.count = 0; smoke.clear(); fire.clear(); trails.clear(); tracks.clear(); guns.clear(); bits.length = 0; blast.t = 0; fires.length = 0; },
-    burn(pos, size, until) { fires.push({ pos: pos.clone(), size, until }); },
+  return { update, explosion, debris, shatter, ready, clear() { for (const w of wrecks) scene.remove(w.m); wrecks.length = 0; for (const o of L) o.on = 0; nl = high = lumps.count = 0; smoke.clear(); fire.clear(); big.clear(); trails.clear(); tracks.clear(); guns.clear(); bits.length = 0; blast.t = 0; fires.length = 0; },
+    burn(pos, size, until) { fires.push({ pos: pos.clone(), size, until, age: 0, seed: Math.random() }); },
     guns(ac, n, d, turret) { guns.fire(ac, n, d < 350, turret); if (turret) { if (d < 900 && Math.random() < 0.5) { muzzle(turret.T, turret, turret.side, v1, v2); v1.applyQuaternion(ac.quat).add(ac.pos); smoke.emit(v1.x, v1.y, v1.z, ac.vel.x * 0.93 + R(2), ac.vel.y * 0.93 + R(2), ac.vel.z * 0.93 + R(2), 0.5, 0.5 + Math.random() * 0.3, 0.6, 0.6, 0.6, 4, 1.2, 0, 0.3); } return; } const s = ac.spec.scale || 1;
       if (d < 900) for (const [x, y, z] of ac.spec.gun.ports) if (Math.random() < 0.5) { v1.set(x, y, z - 1.2).multiplyScalar(s).applyQuaternion(ac.quat).add(ac.pos); smoke.emit(v1.x, v1.y, v1.z, ac.vel.x * 0.93 + R(2), ac.vel.y * 0.93 + R(2), ac.vel.z * 0.93 + R(2), 0.5, 0.5 + Math.random() * 0.3, 0.6, 0.6, 0.6, 4, 1.2, 0, 0.3); } },   // powder smoke, left behind in the wake
     /** Engine i of a bomber has been shot out. */

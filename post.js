@@ -3,6 +3,7 @@
 // another one each frame: JOIN lays every frame into a picture of the screen's size, each point moved along with whatever it belongs to, so a dozen coarse frames add up to a fine one. SHOW sharpens that and bends it as a lens does.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { BLOCK, cloudBlock } from './cloud.js';
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', V2 = (x = 0, y = 0) => ({ value: new THREE.Vector2(x, y) });
 export const MOVERS = 6;   // aircraft near the camera whose own motion the motion blur knows
@@ -31,24 +32,11 @@ const blanket = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMa
       gl_FragColor = s / sum; }` }));
 MARKS.push(blanket.material); blanket.frustumCulled = false; blanket.renderOrder = 2.5; blanket.visible = false; blanket.layers.set(2);
 
-// Two kinds of cellular noise and one smooth one in a block that repeats in every direction: r billowy cloud shape, g b a ever finer wisps. Worked out once, at start-up, on another core: it takes a laptop two seconds.
-function billows(n) {
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, out = new Uint8Array(n * n * n * 4);
-  const cells = f => { const p = new Float32Array(f * f * f * 3).map(rnd); return (x, y, z) => { x *= f; y *= f; z *= f; const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z); let m = 9;   // distance to the nearest of a set of scattered points
-    for (let c = -1; c < 2; c++) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const o = (((k + c + f) % f * f + (j + b + f) % f) * f + (i + a + f) % f) * 3, dx = i + a + p[o] - x, dy = j + b + p[o + 1] - y, dz = k + c + p[o + 2] - z, d = dx * dx + dy * dy + dz * dz; if (d < m) m = d; }
-    return Math.max(0, 1 - Math.sqrt(m)); }; };
-  const lattice = f => { const p = new Float32Array(f * f * f).map(rnd), at = (i, j, k) => p[((k % f) * f + j % f) * f + i % f], s = t => t * t * (3 - 2 * t); return (x, y, z) => { x *= f; y *= f; z *= f; const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), u = s(x - i), v = s(y - j), w = s(z - k), L = (a, b, t) => a + (b - a) * t;
-    return L(L(L(at(i, j, k), at(i + 1, j, k), u), L(at(i, j + 1, k), at(i + 1, j + 1, k), u), v), L(L(at(i, j, k + 1), at(i + 1, j, k + 1), u), L(at(i, j + 1, k + 1), at(i + 1, j + 1, k + 1), u), v), w); }; };
-  const w4 = cells(4), w8 = cells(8), w14 = cells(14), w20 = cells(20), s4 = lattice(4), s8 = lattice(8), s16 = lattice(16);
-  for (let k = 0, o = 0; k < n; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++, o += 4) { const x = i / n, y = j / n, z = k / n, a = w4(x, y, z), b = w8(x, y, z), c = w14(x, y, z), d = w20(x, y, z);
-    const smooth = s4(x, y, z) * 0.55 + s8(x, y, z) * 0.3 + s16(x, y, z) * 0.15, bill = a * 0.6 + b * 0.3 + c * 0.1; out[o] = 255 * Math.min(1, Math.max(0, bill * 0.62 + smooth * 0.5)); out[o + 1] = 255 * b; out[o + 2] = 255 * c; out[o + 3] = 255 * d; }
-  return out;
-}
-/** The block as a texture, blank until `made` keeps its promise. */
+/** The clouds' block of noise (cloud.js) as a texture, blank until `made` keeps its promise: it takes a laptop two seconds, so another core does it. */
 export function cloudVolume(n = 64) {
   const t = new THREE.Data3DTexture(null, n, n, n); t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
-  const fill = out => { t.image.data = out; t.needsUpdate = true; };
-  t.made = new Promise((ok, no) => { const src = URL.createObjectURL(new Blob([`${billows}\npostMessage(billows(${n}));`])), w = new Worker(src); w.onmessage = e => { w.terminate(); URL.revokeObjectURL(src); ok(e.data); }; w.onerror = no; }).catch(() => billows(n)).then(fill); return t;
+  const fill = out => { t.image.data = BLOCK.data = out; t.needsUpdate = true; };
+  t.made = new Promise((ok, no) => { const src = URL.createObjectURL(new Blob([`${cloudBlock}\npostMessage(cloudBlock(${n}));`])), w = new Worker(src); w.onmessage = e => { w.terminate(); URL.revokeObjectURL(src); ok(e.data); }; w.onerror = no; }).catch(() => cloudBlock(n)).then(fill); return t;
 }
 
 const DEPTH = `uniform sampler2D tDepth; uniform vec4 uProj; uniform vec2 uNF, uSize; uniform float uD;   // uProj: how wide the view is and where its middle lies; uNF: near and far; uD: full pixels to one small one
@@ -130,7 +118,7 @@ void main() {   // the clouds are worked out as if the frame were not set to one
   ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tCloud, 0) - 1, small = textureSize(tDist, 0) - 1; int D = int(uD); vec4 px = texelFetch(tDiffuse, p, 0); vec3 col = px.rgb; float z = zAt(p), W = 0.0, V = 0.0, ao = 0.0; vec4 cl = vec4(0.0);
   vec3 S = vec3(-1.0); float near = z; if (px.a > 0.01 && px.a < 0.99) for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854; ivec2 q = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * 2.0)), ivec2(0), ivec2(uSize) - 1); float zq = zAt(q); near = min(near, zq); if (zq < 1e8 || S.r >= 0.0) continue; vec4 s = texelFetch(tDiffuse, q, 0); if (s.a <= 0.01) S = s.rgb; }
   bool edge = S.r >= 0.0; if (edge) z = 1e9;   // against the sky, part something and part sky (the sky alone writes no alpha): each part gets the cloud that lies in front of it
-  bool before = z < 400.0 && texelFetch(tDist, clamp(p / D, ivec2(0), small), 0).g >= z;                         // in front of all cloud
+  bool before = z < 1.0 || z < 400.0 && texelFetch(tDist, clamp(p / D, ivec2(0), small), 0).g >= z;                         // in front of all cloud: the cockpit always, whatever it flies through
   if (!before) { vec2 f = (gl_FragCoord.xy - uJit * uSize) / (uD * 0.5) - 0.5, b = floor(f), k = f - b;
     for (int i = 0; i < 4; i++) { ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), top); vec4 n = texelFetch(tCloud, q, 0); float zq = zAt(ivec2(spot(q))), zc = zq < 400.0 && texelFetch(tDist, min(q >> 1, small), 0).g >= zq ? 1e9 : zq, v = ((o.x == 1 ? k.x : 1.0 - k.x) * (o.y == 1 ? k.y : 1.0 - k.y) + 0.001) / (0.02 + (n.a < 0.1 && (zc > 1e8) != (z > 1e8) && texelFetch(tDist, min(q >> 1, small), 0).r < z * 0.95 ? 0.0 : abs(zc - z) / min(zc, z))); cl += n * v; V += v; }
     if (V < 0.5) for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; ivec2 q = clamp(ivec2(round(f + 3.0 * vec2(cos(a), sin(a)))), ivec2(0), top); float zq = zAt(ivec2(spot(q))), zc = zq < 400.0 && texelFetch(tDist, min(q >> 1, small), 0).g >= zq ? 1e9 : zq, v = 0.2 / (0.02 + abs(zc - z) / min(zc, z)); cl += texelFetch(tCloud, q, 0) * v; V += v; } }   // none of the four lies at this distance: ask further round
