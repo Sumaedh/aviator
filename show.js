@@ -27,7 +27,7 @@ const SHOTS = {
     { t: 48.4, on: 0, at: [-6, 9, 28], fov: 40, aim: [0, -5, -30], roll: 0.35, lag: 0.4 },   // she is over the top of it, in the sun, and rolls in
     { t: 53, on: 0, line: 1, at: [5, 2.5, 110], fov: 9, to: 0.65, lag: 0.35 },   // behind her: down on to his tail
     { t: 58, on: 0, at: [-5, 1.5, -22], fov: 26, roll: 0.8, lag: 0.3 },   // her: guns
-    { t: 61.6, on: 1, line: 1, at: [6, 2.5, 52], fov: 16, to: 0.12, lag: 0.5 },   // him from ahead, her behind him
+    { t: 61.6, on: 1, line: 1, at: [6, 2.5, 74], fov: 16, to: 0.12, lag: 0.5 },   // him from ahead, her behind him
     { t: 64.6, on: 0, line: 1, at: [18, 10, 110], fov: 11, to: 0.5, lag: 1 },   // both, going home
     { t: 71.5, on: 0, line: 1, at: [-12, 4, 36], by: [2, 1, 45], fov: 22, to: 0.5, lag: 1 }   // and the camera is left behind
   ],
