@@ -266,6 +266,7 @@ function addRemote(P) {
   ac.pos.set(0, -9000, 0); addCraft(ac); P.gen = gen; return ac;
 }
 const retire = ac => { ac.alive = false; ac.crashed = 'gone'; ac.wreckDone = true; };
+const blow = d => clamp(+d || 0, 0, 300);   // a hit another player reports: never more than a weapon can do, never a repair
 function netMsg(m) {
   if (!net || !m || m.f === net.id) return; let P = peers.get(m.f);
   if (m.t === 'me') { if (!P) { peers.set(m.f, P = { id: m.f }); hud.say(`${String(m.n).slice(0, 16)} joined`, '#7cc4ff', 4); }
@@ -274,8 +275,8 @@ function netMsg(m) {
   else if (m.t === 's' && P?.ac && P.gen === gen) { const ac = P.ac, n = ac.netS; n.p.fromArray(m.p); n.q.fromArray(m.q); n.v.fromArray(m.v); n.age = 0; if (!n.got) { n.got = true; ac.pos.copy(n.p); ac.quat.copy(n.q); ac.vel.copy(n.v); }
     ac.thr = m.a[0]; ac.ab = m.a[1]; ac.gear = m.a[2]; ac.g = m.a[3]; ac.trigger.gun = !!(m.a[4] & 2); ac.trigger.flare = !!(m.a[4] & 4);
     if ((m.a[4] & 1) && !ac.alive) { ac.alive = true; ac.hp = ac.spec.hp; ac.crashed = null; ac.wreckDone = false; ac.flares = ac.spec.flares; ac.pos.copy(n.p); } }
-  else if (m.t === 'hit' && m.to === net.id && player.alive && mode === 'fly') { const hold = battle.net; battle.net = null; battle.hurt(player, +m.d || 0, P?.ac || null, m.how); battle.net = hold; }
-  else if (m.t === 'hit' && bots?.find(m.to)) { const B = bots.find(m.to); if (B.ac.alive) { const hold = battle.net; battle.net = null; battle.hurt(B.ac, +m.d || 0, P?.ac || null, m.how); battle.net = hold; } }
+  else if (m.t === 'hit' && m.to === net.id && player.alive && mode === 'fly') { const hold = battle.net; battle.net = null; battle.hurt(player, blow(m.d), P?.ac || null, m.how); battle.net = hold; }
+  else if (m.t === 'hit' && bots?.find(m.to)) { const B = bots.find(m.to); if (B.ac.alive) { const hold = battle.net; battle.net = null; battle.hurt(B.ac, blow(m.d), P?.ac || null, m.how); battle.net = hold; } }
   else if (m.t === 'msl' && P?.ac && P.gen === gen) { const at = m.to === net.id ? player : bots?.find(m.to)?.ac || peers.get(m.to)?.ac; if (at?.alive) battle.incoming(P.ac, at); if (at === player) { netThreat = 7; hud.say('MISSILE LAUNCH', '#ff5a4a', 3); } }
   else if (m.t === 'dead' && P) { if (P.ac && P.gen === gen) P.ac.alive = false; const killer = m.by === net.id ? 'You' : (peers.get(m.by) || bots?.find(m.by))?.name; const B = bots?.find(m.by); if (B) B.ac.kills++;
     if (m.by === net.id) { player.kills++; save.coins += 15; keep(); } hud.say(killer ? `${killer} shot down ${P.name}` : `${P.name} crashed`, m.by === net.id ? '#ffe14a' : '#ccc', 5); }
@@ -283,7 +284,7 @@ function netMsg(m) {
   else if (m.t === 'closed') { ui.status = 'The host closed the room.'; toMenu(); }
 }
 async function goOnline(host) {
-  const tidy = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8), code = tidy(ui.room) || (host ? Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('') : '');
+  const tidy = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8), code = tidy(ui.room) || (host ? Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('') : '');
   if (!code) { ui.status = 'Type the room code the host gave you.'; return drawMenu(); }
   if (net) leaveOnline(); ui.room = code; ui.status = host ? 'Opening the room…' : 'Joining…'; drawMenu();
   try { net = await joinRoom(code, { host, local: params.get('net') === 'local', on: netMsg }); } catch (e) { ui.status = e.message; net = null; return drawMenu(); }
