@@ -415,7 +415,9 @@ export function aimAt(ac, dir, dt = 1 / 60, out = ac.input) {
   // The sideways path error is taken where it will be once a roll-out is done, so the bank comes off before the path arrives, not after.
   const k = AIM.k * V, wMax = s.gMax * G;
   let Fx = clamp(k * (ex - ac.beta + AIM.tr * (ax - rp)) + V * ax, -wMax, wMax) + G * upB.x, Fy = clamp(k * (ey + ac.alpha - hold) + V * ay, -wMax, wMax) + G * upB.y;
-  if (off < 0.5 && dir.y * V >= ac.vel.y) Fy = Math.max(Fy, 0.35 * G); else if (off < 0.5) { const u = Fx * upB.x + Fy * upB.y, n = upB.x * upB.x + upB.y * upB.y; if (u < 0.25 * G && n > 0.05) { Fx += (0.25 * G - u) / n * upB.x; Fy += (0.25 * G - u) / n * upB.y; } }   // a little below the nose: push, whichever way the wings lie, do not roll onto its back
+  if (off < 0.5 && dir.y * V >= ac.vel.y) Fy = Math.max(Fy, 0.35 * G);                                     // a little below the nose: push, do not roll onto its back
+  else if (off < 0.5) { const n = Math.hypot(upB.x, upB.y), u = (Fx * upB.x + Fy * upB.y) / n; if (u < 0.25 * G && n > 0.2) {   // and below the flight path as well: push, whichever way the wings lie. Lift that points down pulls the other way in a bank, so a little to the side is a little bank away from it; only well to the side is worth rolling toward and pulling
+    const r = (Fx * upB.y - Fy * upB.x) / n, w = clamp(2 * Math.abs(r) / Math.max(-u, 0.5 * G) - 1, 0, 1), R_ = r * (w + (1 - w) * clamp(4 * u / G, -1, 1)), U_ = Math.max(w * 0.25 * G + (1 - w) * Math.abs(u), 0.25 * G); Fx = (R_ * upB.y + U_ * upB.x) / n; Fy = (U_ * upB.y - R_ * upB.x) / n; } }
   out.roll = clamp(AIM.kr / s.tauRoll * Math.atan2(Fx, Fy) / s.pMax, -1, 1);
   // Pitch: the angle of attack that puts the nose on the point. While the path is still swinging up behind the nose that angle is shrinking,
   // and the fly-by-wire follows a moving target late, so it is asked for where the angle will be, not where it is.
@@ -423,8 +425,9 @@ export function aimAt(ac, dir, dt = 1 / 60, out = ac.input) {
   if (aim < hold && off > 0.5) aim = hold + (aim - hold) * 0.15;                                          // far below the nose: roll over and pull, do not bunt
   ac.aimA = aim; ac.aimT = 2; out.pitch = clamp((aim - hold) * gpr / s.gMax, -1, 1);                                   // pitch: for the stick in the cockpit, what a hand would be doing
   // Rudder: skid the nose the last few degrees, straight away; the bank brings the flight path round after it.
-  out.yaw = (1 - ss(AIM.r0, AIM.r1, off)) * clamp((ex - ac.beta + AIM.tb * 1.5 / YAW.w * (ax - rp) + AIM.ty * o.y) / 0.14, -1, 1);
+  const R0 = s.jet ? 0.15 : 0.1;
+  out.yaw = (1 - ss(R0, R0 + 0.1, off)) * clamp((ex - ac.beta + (s.jet ? 1 : 1.3) * 1.5 / YAW.w * (ax - rp) + AIM.ty * o.y) / 0.14, -1, 1);
   return off;
 }
 export const YAW = { w: 4.5 };
-export const AIM = { k: 0.6, tr: 0.6, kr: 0.35, tg: 1.3, tq: 0.04, tb: 1, ty: 0.25, r0: 0.06, r1: 0.12, tf: 0.25 };
+export const AIM = { k: 0.6, tr: 0.6, kr: 0.35, tg: 1.3, tq: 0.04, ty: 0.25, tf: 0.25 };

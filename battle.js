@@ -176,13 +176,13 @@ export class Battle {
   /** Assisted, mouse: a hand cannot keep a point on something that crosses the sky, it is always a third of a second late. Once the point (`aim`: yaw, pitch) is near the firing solution on the chosen aircraft it is carried along with it,
    *  and drawn the last bit onto it unless the hand is leading it away; what is left to the hand is the difference. Near the edge of the cone it takes hold softly, and a push breaks it. */
   follow(ac, aim, dt) {
-    const t = ac.target, C = ac.carry ??= { t: null, yaw: 0, pitch: 0, ay: 0, ap: 0, ly: 0, lp: 0 }, r = t?.alive && t.spec && t.team !== ac.team && !ac.onGround && !ac.gearDown ? t.pos.distanceTo(ac.pos) : 1e9; if (r > REACH_M) { C.t = null; C.ly = C.lp = 0; return 0; }
+    const t = ac.target, C = ac.carry ??= { t: null, yaw: 0, pitch: 0, ay: 0, ap: 0, ly: 0, lp: 0, vy: 0, vp: 0 }, y0 = aim.yaw, p0 = aim.pitch, r = t?.alive && t.spec && t.team !== ac.team && !ac.onGround && !ac.gearDown ? t.pos.distanceTo(ac.pos) : 1e9; if (r > REACH_M) { C.t = null; C.ly = C.lp = C.vy = C.vp = 0; return 0; }
     this.solve(ac, e); const yaw = Math.atan2(e.x, -e.z), pitch = Math.asin(clamp(e.y, -1, 1)), turn = x => Math.atan2(Math.sin(x), Math.cos(x)), flat = Math.cos(pitch);
     const oy = turn(yaw - aim.yaw) * flat, op = pitch - aim.pitch, off = Math.hypot(oy, op), wide = t.spec.radius / r, k = clamp((CONE + wide * 2 - off) / CONE * 1.6, 0, 1) * clamp((REACH_M - r) / 200, 0, 1) * clamp((r / Math.max(1, way_.copy(ac.vel).sub(t.vel).dot(e)) - 0.7) * 2, 0, 1);   // the last: nobody is carried into him
     if (C.t === t && k > 0) { const m = CARRY * dt, my = turn(aim.yaw - C.ay) * flat, mp = aim.pitch - C.ap, hand = Math.hypot(my, mp) / dt, away = (my * oy + mp * op) < 0 ? hand : 0, pull = k * DRAW * dt * clamp(1 - away / 0.25, 0, 1);
       aim.yaw += (clamp(turn(yaw - C.yaw), -m, m) * k) + turn(yaw - aim.yaw) * pull; aim.pitch = clamp(aim.pitch + clamp(pitch - C.pitch, -m, m) * k + op * pull, -1.5, 1.5); }
     const soft = C.t === t && k > 0 ? Math.min(1, 4 * dt) : 1, L = LAG * k / dt; C.ly += ((C.t === t ? clamp(turn(yaw - C.yaw) * L, -0.06, 0.06) : 0) - C.ly) * soft; C.lp += ((C.t === t ? clamp((pitch - C.pitch) * L, -0.06, 0.06) : 0) - C.lp) * soft;
-    C.t = t; C.yaw = yaw; C.pitch = pitch; C.ay = aim.yaw; C.ap = aim.pitch; return k;
+    C.t = t; C.yaw = yaw; C.pitch = pitch; C.ay = aim.yaw; C.ap = aim.pitch; C.vy = (aim.yaw - y0) / dt; C.vp = (aim.pitch - p0) / dt; return k;   // vy, vp: how fast it is carried, for the frames drawn between two steps
   }
   /** Where the nose is sent for the point `aim` to be met: as far ahead of it as the nose trails behind something that moves evenly (LAG seconds of its own turning). */
   led(ac, aim, out) { const C = ac.carry, y = aim.yaw + (C?.ly || 0), p = aim.pitch + (C?.lp || 0); return out.set(Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)); }
