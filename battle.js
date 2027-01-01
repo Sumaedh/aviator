@@ -24,7 +24,7 @@ const hidden = (g, p) => { const n = Math.ceil(Math.hypot(p.x - g.x, p.z - g.z) 
 const rnd = (s = 1) => (Math.random() * 2 - 1) * s, ZERO = new Vector3();
 
 // Where to point so that rounds fired now meet the target: bullets keep the shooter's velocity and drop with gravity.
-const RELOAD = 12, CATCH = Math.cos(0.13), HOLD = Math.cos(0.2), REACH = 0.35;   // seconds; radians off the nose where sight() takes hold and lets go; radians a second it follows
+const RELOAD = 12, CATCH = 0.13, HOLD = 0.2, REACH = 0.35;   // seconds; radians off the nose where sight() takes hold and lets go; radians a second it follows
 export function leadDirection(from, fromVel, to, toVel, muzzle, out) {
   let t = from.distanceTo(to) / muzzle;
   for (let i = 0; i < 3; i++) { out.copy(to).sub(from).addScaledVector(toVel, t).addScaledVector(fromVel, -t); out.y += 0.5 * G * t * t; t = out.length() / muzzle; }
@@ -163,11 +163,12 @@ export class Battle {
   /** Assisted on keys, a gamepad, a thumb or a free pointer: once the nose is within seven degrees of the firing solution on the chosen aircraft, `out` is where to point to keep it there, and the guns can be brought on
    *  without a mouse. sx, climb: what the stick asks for (right, up). Pushed on past the solution for half a second it lets go; so it does when the target turns faster than it follows (REACH), near the ground and beyond gun range. */
   sight(ac, sx, climb, dt, out) {
-    const t = ac.target, S = ac.sightD ??= new Vector3(); ac.forward(f); if (!ac.sighted) S.copy(f);
+    const t = ac.target, S = ac.sightD ??= new Vector3(); ac.forward(f);
     if (!t?.alive || !t.spec || t.team === ac.team || ac.onGround || ac.gearDown || ac.agl < 150 || t.pos.distanceTo(ac.pos) > 1300) return ac.sighted = false;
-    leadDirection(ac.pos, ac.vel, t.pos, t.vel, ac.spec.gun.speed, e); if (e.dot(f) < (ac.sighted ? HOLD : CATCH) || t.forward(d).dot(e) < -0.35) return ac.sighted = false;   // not head-on: that pass would be a gift
+    const wide = (t.spec.radius || 8) / t.pos.distanceTo(ac.pos);   // close behind something big a few degrees are less than its wing
+    leadDirection(ac.pos, ac.vel, t.pos, t.vel, ac.spec.gun.speed, e); if (e.angleTo(f) > (ac.sighted ? HOLD + wide * 2 : CATCH + wide) || t.forward(d).dot(e) < -0.35) return ac.sighted = false;   // not head-on: that pass would be a gift
     const dy = Math.atan2(e.x, -e.z) - Math.atan2(f.x, -f.z), side = Math.atan2(Math.sin(dy), Math.cos(dy)), up = Math.asin(e.y) - Math.asin(f.y), past = (Math.abs(sx) > 0.3 && side * Math.sign(sx) < 0.02) || (Math.abs(climb) > 0.3 && up * Math.sign(climb) < 0.02);
-    ac.pastT = past ? (ac.pastT || 0) + dt : 0; if (ac.pastT > 0.5) return ac.sighted = false;
+    ac.pastT = past ? (ac.pastT || 0) + dt : 0; if (ac.pastT > 0.5) return ac.sighted = false; if (!ac.sighted) S.copy(e);   // straight onto him: led there at a steady rate the nose arrived still turning and went 15 degrees past
     const off = Math.acos(clamp(S.dot(e), -1, 1)), k = off < 1e-4 ? 1 : Math.min(1, REACH * dt / off); S.lerp(e, k).normalize(); ac.sighted = true; return out.copy(S) && true;
   }
   /** Assisted, wheels up: is this the last moment to pull up? Follows the path of a pull that begins once the wings are level, half a second at a time, against the ground under it; until the wings are level the lift goes on pulling where it pulls now (`fall`). */
