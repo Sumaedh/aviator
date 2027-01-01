@@ -438,7 +438,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 58, NEWS = ['The game opens sooner: pictures, land and clouds are made ready side by side from the first moment', 'On keys, a gamepad or a phone the nose settles on the enemy you turn onto and no longer swings past him', 'The first bomber level can be won in a propeller fighter without a mouse', 'Grades are fairer: an S in a propeller fighter now has to be earned as in a jet'];
+const RELEASE = 59, NEWS = ['Ten Names: fly as low as you like, the nose stays yours. In Assisted flying the aircraft now pulls itself up only when nothing else would save it', 'The jets start up the fjord slow enough for its bends','The game opens sooner: pictures, land and clouds are made ready side by side from the first moment', 'On keys, a gamepad or a phone the nose settles on the enemy you turn onto and no longer swings past him'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
