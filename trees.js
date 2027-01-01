@@ -135,10 +135,10 @@ export function createTrees(scene, renderer, climate) {
   const reset = () => { cells.clear(); centre = ''; was.x = 1e9; down.length = 0; };
   return { around, regrow() { if (felled.size) { felled.clear(); reset(); } }, grow(name, again) { if (again) streets = null; if (name) { const change = name !== land || !models.length; land = name; if (change && SHAPES.size) dress(); if (change || again) reset(); } },
     /** For the far shadows: the trees within r of a spot as cards turned to the sun, thinned out far off as the cards you see are. Nothing before their pictures are taken. */
-    cast(x, z, r) { if (!SHOTS.value) return null; const P = cP.array, Q = cQ.array, cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), k = (r / CELL + 1) ** 2; let n = 0; AT.value.set(x, z);
+    cast(x, z, r, all) { if (!SHOTS.value) return null; const P = cP.array, Q = cQ.array, cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), k = (r / CELL + 1) ** 2; let n = 0; AT.value.set(x, z);
       for (const [i, j, d] of RINGS) { if (d > k) break; const c = cells.get((cx + i) + ',' + (cz + j)); if (!c?.n) continue; let keep = c.n; const dist = (Math.sqrt(d) - 0.8) * CELL; if (dist > 450) { const least = (1.1 - 0.74 * sm(450, 1500, dist)) * 255; keep = 0; while (keep < c.n && c.q[keep * 4 + 2] <= least) keep++; }
         if (n + keep > MAX) break; P.set(c.p.subarray(0, keep * 4), n * 4); Q.set(c.q.subarray(0, keep * 4), n * 4); n += keep; }
-      castG.instanceCount = n; for (const a of [cP, cQ]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * 4); a.needsUpdate = true; } return n ? caster : null; },
+      castG.instanceCount = n ||= +!!all; for (const a of [cP, cQ]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * 4); a.needsUpdate = true; } return n ? caster : null; },
     /** Changes whenever more trees have been planted or the land has changed. */
     get planted() { return cells.size + (SHOTS.value?.id || 0) * 4096; },
     /** Once the models have loaded. */
