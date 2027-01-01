@@ -14,6 +14,7 @@ window.__lag = async (base, o = {}) => {
     // network cold
     const cold = u => { if (o.cold === false) return u; try { const x = new URL(u, document.baseURI); if (/^https?:/.test(x.protocol) && /\/aviator[@/]/.test(x.href)) { x.searchParams.set('cold', N); return x.href; } } catch { } return u; };
     { const f0 = window.fetch; window.fetch = (r, i) => f0(typeof r === 'string' ? cold(r) : r instanceof Request ? new Request(cold(r.url), r) : r, i); const d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'); Object.defineProperty(HTMLImageElement.prototype, 'src', { ...d, set(v) { if (!/^(data|blob):/.test(v)) this.crossOrigin = 'anonymous'; d.set.call(this, cold(v)); } }); }
+    { const W = window.Worker; window.Worker = class extends W { constructor(u, o) { const x = new URL(u, document.baseURI); super(x.protocol === 'blob:' || x.origin === location.origin ? u : URL.createObjectURL(new Blob([`importScripts(${JSON.stringify(x.href)})`], { type: 'text/javascript' })), o); } }; }   // a worker may not come from another address
     // graphics
     const P = WebGL2RenderingContext.prototype, acc = L.acc = {}; let gl = null, inF = false;
     const wrap = (k, bytes) => { const f = P[k]; P[k] = function (...a) { const t = performance.now(), r = f.apply(this, a), d = performance.now() - t; const A = acc[k] ??= [0, 0, 0]; A[0]++; A[1] += d; if (d > 30) L.big.push([Math.round(now()), k, Math.round(d), L.lastKey || '']); return r; }; };
