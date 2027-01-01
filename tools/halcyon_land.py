@@ -41,7 +41,7 @@ bed = cv2.resize(old, (n, m), interpolation=cv2.INTER_CUBIC); o = -d; sea = -np.
 h = np.where(d > 0, np.maximum(h, .1), np.minimum(sea, -.15)).astype(np.float32); final = h.reshape(M, F, N, F).mean((1, 3)).astype(np.float64)
 # Under the terraces and the stairs the land has to lie below their floors, as it is drawn: straight from cell to cell. Each point of a floor that pokes out pushes its four cells down by the least it takes.
 Cu, Cv = B['x'] - P['X'] + cell / 2, B['z'] - P['Z'] + cell / 2; S = []
-for a, b, c_, e, y in P['pads']: u, v = np.meshgrid(np.arange(a + 1, b - (5 if y in (44, 68) else 0), 3.), np.arange(c_, e + 1, 3.)); S += [(p, q, y - (.9 if y > 3 else .6)) for p, q in zip(u.ravel(), v.ravel())]
+for a, b, c_, e, y in P['pads']: u, v = np.meshgrid(np.append(np.arange(a + 1, b, 3.), [b] + [b + 3] * (y >= 44)), np.arange(c_, e + 1, 3.)); S += [(p, q, y - (.9 if y > 3 else .6)) for p, q in zip(u.ravel(), v.ravel())]
 for a, b, mid, w, lo, hi in P['flights']: u, v = np.meshgrid(np.arange(a, b + 1, 2.), np.arange(mid - w - 2, mid + w + 3, 3.)); S += [(p, q, lo + (hi - lo) * (p - a) / (b - a) - 1.6) for p, q in zip(u.ravel(), v.ravel())]
 S = np.array(S); fx, fy = (S[:, 0] - Cu) / cell, (S[:, 1] - Cv) / cell; i, j = np.floor(fx).astype(int), np.floor(fy).astype(int); fx -= i; fy -= j; W = np.stack([(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy], 1); K = np.stack([j * N + i, j * N + i + 1, (j + 1) * N + i, (j + 1) * N + i + 1], 1); g = final.ravel(); before = g.copy()
 for _ in range(400):

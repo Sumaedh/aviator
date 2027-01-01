@@ -26,16 +26,16 @@ for n, a in zip(NAMES, [wall, floor, roof, marble, step] + [None] * 5):
     else: b.inputs['Base Color'].default_value = (*PLAIN[NAMES.index(n)], 1)
 # --- shapes
 class Mesh:
-    def __init__(s, grid): s.v, s.f, s.m, s.t, s.uv, s.grid = [], [], [], [], [], grid
-    def quad(s, p, m, out, tint=1., grid=None, up=None):                                                # four corners going round; out: which way is outside
+    def __init__(s, grid): s.v, s.f, s.m, s.t, s.uv, s.grid = [], [], [], [], [], grid   # t: a tint for every point
+    def quad(s, p, m, out, tint=1., grid=None, up=None):                                                # four corners going round; out: which way is outside; tint: one, or one for the first side and one for the side opposite
         p = [np.array(q, float) for q in p]; n = np.cross(p[1] - p[0], p[3] - p[0]); n = np.cross(p[2] - p[0], p[3] - p[1]) if np.linalg.norm(n) < 1e-9 else n
         if n @ np.array(out, float) < 0: p = [p[1], p[0], p[3], p[2]]; n = -n
         n /= np.linalg.norm(n); g = grid or s.grid; a = max(1, math.ceil(max(np.linalg.norm(p[1] - p[0]), np.linalg.norm(p[2] - p[3])) / g - .01)); b = max(1, math.ceil(max(np.linalg.norm(p[3] - p[0]), np.linalg.norm(p[2] - p[1])) / g - .01))
         e = np.array(up, float) if up is not None else (np.array([0, 0, 1.]) if abs(n[2]) < .95 else np.array([0, -1., 0])); e = e - n * (e @ n); e /= np.linalg.norm(e); r = np.cross(e, n); i0 = len(s.v)
         for j in range(b + 1):
-            for i in range(a + 1): x, y = i / a, j / b; q = (p[0] * (1 - x) + p[1] * x) * (1 - y) + (p[3] * (1 - x) + p[2] * x) * y; s.v.append(q); s.uv.append((q @ r / REP[m], q @ e / REP[m]))
+            for i in range(a + 1): x, y = i / a, j / b; q = (p[0] * (1 - x) + p[1] * x) * (1 - y) + (p[3] * (1 - x) + p[2] * x) * y; s.v.append(q); s.t.append(tint[0] * (1 - y) + tint[1] * y if isinstance(tint, tuple) else tint); s.uv.append((q @ r / REP[m], q @ e / REP[m]))
         for j in range(b):
-            for i in range(a): k = i0 + j * (a + 1) + i; s.f.append((k, k + 1, k + a + 2, k + a + 1)); s.m.append(m); s.t.append(tint)
+            for i in range(a): k = i0 + j * (a + 1) + i; s.f.append((k, k + 1, k + a + 2, k + a + 1)); s.m.append(m)
     def tri(s, p, m, out, tint=1., up=None): s.quad([p[0], p[1], p[2], p[2]], m, out, tint, 99, up)
     def box(s, x0, x1, y0, y1, z0, z1, m, tint=1., top=None, skip='', grid=None):                       # skip: sides nobody sees, of w e n s t b
         for k, q, o in (('w', [(x0, y0, z0), (x0, y1, z0), (x0, y1, z1), (x0, y0, z1)], (-1, 0, 0)), ('e', [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], (1, 0, 0)), ('n', [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], (0, -1, 0)), ('s', [(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)], (0, 1, 0)), ('t', [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], (0, 0, 1)), ('b', [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)], (0, 0, -1))):
@@ -87,7 +87,7 @@ def flight(M, k, run, half, rise, landings=0, deep=11.):                        
         x, z = q * (r + lay), q * up; n = max(2, round(up / .21)); 
         if k > 1 or k == 1: M.quad([(x, -half, z), (x, half, z), (x + r, half, z + up), (x + r, -half, z + up)], STEP, (-.5, 0, 1), up=(1, 0, .55))
         else:
-            for i in range(n): a, c = x + r * i / n, z + up * i / n; d = up / n; M.quad([(a, -half, c), (a, half, c), (a, half, c + d), (a, -half, c + d)], FLOOR, (-1, 0, 0), .80, 5.2); M.quad([(a, -half, c + d), (a, half, c + d), (a + r / n, half, c + d), (a + r / n, -half, c + d)], FLOOR, (0, 0, 1), 1., 5.2)
+            for i in range(n): a, c = x + r * i / n, z + up * i / n; d = up / n; M.quad([(a, -half, c), (a, half, c), (a, half, c + d), (a, -half, c + d)], FLOOR, (-1, 0, 0), (.48, 1.), 5.2); M.quad([(a, -half, c + d), (a, half, c + d), (a + r / n, half, c + d), (a + r / n, -half, c + d)], FLOOR, (0, 0, 1), 1., 5.2)
         if q < landings: M.quad([(x + r, -half, z + up), (x + r + lay, -half, z + up), (x + r + lay, half, z + up), (x + r, half, z + up)], FLOOR, (0, 0, 1))
     for s in (-1, 1):                                                                                  # the cheek walls: level pieces going up like a stair of their own
         for q in range(parts):
@@ -177,7 +177,7 @@ def _(M, k):                                                                    
     if k < 2: [M.box(.5 * math.cos(a) - .05, .5 * math.cos(a) + .05, .5 * math.sin(a) - .05, .5 * math.sin(a) + .05, 0, 1.2, BRONZE, skip='tb') for a in (.5, 2.6, 4.7)]; M.turned(0, 0, [(.02, .2), (.12, .2), (.5, .06), (.9, .07)], n, BRONZE)
 @model('hal_pot')
 def _(M, k):                                                                                          # a clay jar as tall as a man's chest
-    M.turned(0, 0, [(0, .2), (.06, .24), (.4, .5), (.75, .55), (1.0, .4), (1.16, .22), (1.22, .3), (1.27, .31), (1.27, .22), (1.1, .15)], (20, 9, 5)[k], ROOF, np.array([.95, .9, .85]))
+    M.turned(0, 0, [(0, .2), (.06, .24), (.4, .5), (.75, .55), (1.0, .4), (1.16, .22), (1.22, .3), (1.27, .31), (1.27, .22), (1.1, .15)], (20, 9, 5)[k], ROOF, np.array([.60, .65, .68]))
 @model('hal_bench')
 def _(M, k): M.box(-1.1, 1.1, -.28, .28, .4, .54, MARBLE); [M.box(x - .14, x + .14, -.22, .22, 0, .4, MARBLE, skip='tb') for x in (-.75, .75)] if k < 2 else None
 @model('hal_stand')
@@ -210,7 +210,7 @@ for name, M in ALL.items():
     me = bpy.data.meshes.new(name); me.from_pydata([(x, -y, z) for x, y, z in M.v], [], [f[::-1] for f in M.f]); ob = bpy.data.objects.new(name, me); sc.collection.objects.link(ob); [me.materials.append(m) for m in MATS]; me.polygons.foreach_set('material_index', M.m); u = me.uv_layers.new(name='UVMap'); li = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', li); u.data.foreach_set('uv', np.array(M.uv, np.float32)[li].ravel()); obs.append(ob)
     c = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER'); me.color_attributes.active_color = c; [o.select_set(False) for o in sc.objects]; ob.select_set(True); bpy.context.view_layer.objects.active = ob; [setattr(o, 'hide_render', o is not ob) for o in sc.objects if o.type == 'MESH']
     sc.cycles.samples = 48; bpy.ops.object.bake(type='AO', target='VERTEX_COLORS'); a = np.empty(len(li) * 4, np.float32); c.data.foreach_get('color', a); ao = a.reshape(-1, 4)[:, 0]; s = np.zeros(len(M.v)); n = np.zeros(len(M.v)); np.add.at(s, li, ao); np.add.at(n, li, 1); ao = (s / n.clip(1))[li]
-    tint = np.repeat(np.array([np.ones(3) * t for t in M.t]), 4, 0)[:len(li)]; v = np.array(M.v)[li]; w = 1 + .05 * np.sin(v[:, 0] * .7 + 3 * np.sin(v[:, 1] * .31)) * np.sin(v[:, 1] * .53 + v[:, 2] * .9); k = .36 + .64 * np.clip(ao * 1.08, 0, 1) ** 1.1; col = np.clip(tint * w[:, None] * (k[:, None] ** np.array([.92, 1.0, 1.10])), 0, 1); c.data.foreach_set('color', np.hstack([col, np.ones((len(li), 1))]).astype(np.float32).ravel())
+    tint = np.array([np.ones(3) * t for t in M.t])[li]; v = np.array(M.v)[li]; w = 1 + .05 * np.sin(v[:, 0] * .7 + 3 * np.sin(v[:, 1] * .31)) * np.sin(v[:, 1] * .53 + v[:, 2] * .9); k = .36 + .64 * np.clip(ao * 1.08, 0, 1) ** 1.1; col = np.clip(tint * w[:, None] * (k[:, None] ** np.array([.92, 1.0, 1.10])), 0, 1); c.data.foreach_set('color', np.hstack([col, np.ones((len(li), 1))]).astype(np.float32).ravel())
     print(name.ljust(20), sum(1 for _ in M.f) * 2, 'triangles')
 for o in sc.objects: o.hide_render = False; o.select_set(True)
 bpy.ops.export_scene.gltf(filepath=OUT, use_selection=True, export_yup=True, export_image_format='AUTO', export_vertex_color='ACTIVE')
