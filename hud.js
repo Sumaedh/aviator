@@ -9,6 +9,7 @@ const v = new THREE.Vector3(), w = new THREE.Vector3(), f = new THREE.Vector3(),
 const DROP = { kind: '', pos: null, vel: new THREE.Vector3() };   // what would fall if it were let go now
 const WEAPON_NAME = { aam: 'Missile', rocket: 'Rocket', bomb: 'Bomb' };
 
+const known = ac => ac.ace || ac.bot || ac.remote;   // shown by name and not by type: aces, and whoever is met online
 export function createHud(canvas, camera, lens) {
   const x = canvas.getContext('2d'); let W = 1, H = 1, S = 1; const msgs = []; let mark = 0, dead = 0, shown = 0;   // seconds left of the crosses that say a round has struck, and that he is done for
   function resize() { const r = Math.min(devicePixelRatio || 1, 2); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = W * r; canvas.height = H * r; x.setTransform(r, 0, 0, r, 0, 0); S = clamp(H / 900, 0.7, 1.4); for (const m of msgs) m.rows = null; }
@@ -74,7 +75,7 @@ export function createHud(canvas, camera, lens) {
     for (const ac of battle.aircraft) { if (ac === p || !ac.alive) continue; const d = ac.pos.distanceTo(p.pos); if (d > 30000 || !project(ac.pos, P) || !P.on) continue;
       const foe = ac.team !== p.team, s = clamp(1400 / d, 0.5, 1) * 12 * S; x.strokeStyle = x.fillStyle = foe ? red : blue; x.globalAlpha = ac === tgt ? 1 : 0.8;
       if (ac === tgt && p.weapon === 'aam' && p.lock >= 1) continue; if (foe) line(P.x - s, P.y - s, P.x + s, P.y - s, P.x + s, P.y + s, P.x - s, P.y + s, P.x - s, P.y - s - 0.8 * S); else line(P.x - s, P.y + s * 0.6, P.x, P.y - s * 0.6, P.x + s, P.y + s * 0.6);
-      if (ac !== tgt) { font(12); text(foe ? (ac.ace ? ac.name + ' ' : '') + (d / 1852).toFixed(1) : ac.name, P.x, P.y + s + 16 * S, 'center'); } }
+      if (ac !== tgt) { font(12); text(foe ? (known(ac) ? ac.name + ' ' : '') + (d / 1852).toFixed(1) : ac.name, P.x, P.y + s + 16 * S, 'center'); } }
     for (const g of battle.ground) { if (!g.alive || g.team === p.team || g.parent || g.quiet) continue; const d = g.pos.distanceTo(p.pos); if (d > 16000 || !project(g.pos, P) || !P.on) continue;
       x.strokeStyle = x.fillStyle = g.tag ? red : '#ff9a4a'; x.globalAlpha = g === tgt ? 1 : 0.75; const s = 7 * S; line(P.x, P.y - s, P.x + s, P.y, P.x, P.y + s, P.x - s, P.y, P.x, P.y - s); if (d < 9000) { font(11); text(g.kind.toUpperCase(), P.x, P.y + s + 12 * S, 'center'); } }
     x.globalAlpha = 1;
@@ -83,7 +84,7 @@ export function createHud(canvas, camera, lens) {
       const d = tgt.pos.distanceTo(p.pos), tv = tgt.vel || u.set(0, 0, 0), closure = -(w.copy(tv).sub(p.vel).dot(v.copy(tgt.pos).sub(p.pos)) / d);
       x.strokeStyle = x.fillStyle = red;
       if (project(tgt.pos, P) && P.on) { const s = 20 * S; if (!(p.weapon === 'aam' && p.lock >= 1)) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line(P.x + a * s, P.y + b * s * 0.5, P.x + a * s, P.y + b * s, P.x + a * s * 0.5, P.y + b * s);
-        font(14, 700); text(`${tgt.spec ? (tgt.ace ? tgt.name : tgt.spec.name) : tgt.kind.toUpperCase()}  ${(d / 1852).toFixed(1)} nm  ${closure >= 0 ? '+' : ''}${(closure * KT).toFixed(0)} kt`, P.x, P.y - 38 * S, 'center');
+        font(14, 700); text(`${tgt.spec ? (known(tgt) ? tgt.name : tgt.spec.name) : tgt.kind.toUpperCase()}  ${(d / 1852).toFixed(1)} nm  ${closure >= 0 ? '+' : ''}${(closure * KT).toFixed(0)} kt`, P.x, P.y - 38 * S, 'center');
         if (tgt.spec) { x.fillRect(P.x - 20 * S, P.y + 26 * S, 40 * S * clamp(tgt.hp / tgt.spec.hp, 0, 1), 3 * S); }
         if (p.weapon === 'aam' && p.veil > 0.6 && p.lock < 1) { font(14, 700); x.fillStyle = '#ffd24a'; text('IN CLOUD: NO LOCK', P.x, P.y + 52 * S, 'center'); }
         if (p.weapon === 'aam' && p.lock > 0) { x.strokeStyle = p.lock >= 1 ? red : '#ffd24a'; const r = 30 * S; x.beginPath(); x.arc(P.x, P.y, r, -1.57, -1.57 + 6.283 * p.lock); ink(); if (p.lock >= 1) line(P.x, P.y - r, P.x + r, P.y, P.x, P.y + r, P.x - r, P.y, P.x, P.y - r); if (p.lock >= 1) { font(18, 700); x.fillStyle = red; text('SHOOT', P.x, P.y + 52 * S, 'center'); } }
