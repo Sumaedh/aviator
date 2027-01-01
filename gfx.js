@@ -268,6 +268,7 @@ void main() {
     // shortcut: done on the finished picture, so it also wobbles anything in front of the wake; give it the depth buffer if that ever shows
     vec2 pa = (vUv - uHeatA) * vec2(uAspect, 1.0), ba = (uHeatB - uHeatA) * vec2(uAspect, 1.0); float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
     float w = uHeat * (1.0 - smoothstep(0.0, uHeatR * (0.7 + h), length(pa - ba * h))) * (1.0 - 0.55 * h);
+    float l = length(ba); w *= max(smoothstep(0.0, uHeatR, dot(pa, ba) / max(l, 1e-3)), 1.0 - smoothstep(uHeatR, 2.0 * uHeatR, l));   // it begins at the nozzle: seen from the side the tail ahead of it stands still (it came out torn), seen from behind the nozzle lies in it
     c += w * 0.0024 * vec2(sin(vUv.y * 210.0 + uT * 37.0) + sin(vUv.y * 83.0 - uT * 23.0), cos(vUv.x * 170.0 - uT * 29.0)); }
   float ice = 0.0, crys = 0.0, rim = 0.0, glint = 0.0;
   if (uDrops + uIce > 0.0 && zAt(ivec2(vUv * uSize)) > 1.0) { vec2 c0 = c, q = (vUv - 0.5) * vec2(uAspect, 1.0); float R = length(q) + 1e-4;
