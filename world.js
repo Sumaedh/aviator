@@ -27,7 +27,7 @@ const DOTS = { value: new THREE.DataTexture(dotPixels(), 512, 512) }; DOTS.value
 
 // Photographs of the ground seen from above (assets/ground.webp: 10 tiles of 1024 px, 2 across), kept as one texture array so the terrain shader reads any of them
 // through a single sampler. Layers: 0 grass, 1 alpine meadow, 2 rock, 3 sand, 4 snow, 5 asphalt, 6 forest canopy, 7 crop rows, 8 apron concrete, 9 old tarmac. Each tile averages a quarter of white,
-// so until the sheet has loaded a flat quarter-grey stands in and the land looks as it did without photographs.
+// so until the sheet has loaded a flat quarter-grey stands in and the land looks as it did without photographs. Layer 10 is the face of a mountain wall (assets/cliff.webp, `crag` below): how light, slope along and up, how far out.
 const GROUND_N = 11, GROUND = { value: groundArray(new Uint8Array(GROUND_N * 4).fill(137), 1) };
 function groundArray(data, size) { const t = new THREE.DataArrayTexture(data, size, size, GROUND_N); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.onUpdate = () => { t.image.data = null; }; t.needsUpdate = true; return t; }   // 42 MB, only weight once the chip has them
 export const loadGround = come => come.then(data => { GROUND.value.dispose(); GROUND.value = groundArray(data, Math.sqrt(data.length / 4 / GROUND_N)); });
@@ -131,7 +131,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         vec3 rough_ = vec3(0.0); float tone = 1.0, stand = 0.0, hew = smoothstep(0.07, 0.16, slope), sheer = slope;   // on a slope the rock itself is laid, from the side it is seen from; what of it looks up carries grass or snow
         if (hew > 0.0) { vec3 w = pow(abs(nGeo), vec3(6.0)); w /= w.x + w.y + w.z; vec2 bend = vec2(nBig * 210.0, nMid * 14.0); vec4 c = vec4(0.0), t = vec4(0.0);
           crag(vWp.xy + bend, dpx.xy, dpy.xy, w.z, dCam, t); rough_ += vec3(t.y, t.z, 0.0); c += t; t = vec4(0.0); crag(vWp.zy + bend, dpx.zy, dpy.zy, w.x, dCam, t); rough_ += vec3(0.0, t.z, t.y); c += t; t = vec4(0.0); crag(vWp.xz + bend, dpx.xz, dpy.xz, w.y, dCam, t); rough_ += vec3(t.y, 0.0, t.z); c += t;
-          tone = mix(1.0, c.x / max(w.x * step(0.03, w.x) + w.y * step(0.03, w.y) + w.z * step(0.03, w.z), 0.01), hew); stand = c.w * hew; rough_ *= 0.55 * hew; sheer = 1.0 - normalize(nGeo - rough_).y; }
+          tone = mix(1.0, c.x / max(w.x * step(0.03, w.x) + w.y * step(0.03, w.y) + w.z * step(0.03, w.z), 0.01), hew * (0.82 - 0.22 * smoothstep(500.0, 3000.0, dCam))); stand = c.w * hew; rough_ *= (0.5 - 0.12 * smoothstep(500.0, 3000.0, dCam)) * hew; sheer = 1.0 - normalize(nGeo - rough_).y; }
         float bare = mix(slope, sheer, 0.55) + stand * 0.25, cliff = smoothstep(0.2 + 0.2 * uTropic, 0.3 + 0.24 * uTropic, bare + (nMid - 0.5) * 0.14 + 0.2 * (1.0 + uTropic) * bluff * smoothstep(0.05, 0.14, slope));
         rock *= tone;
         col = mix(col, mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), rock, 0.25), 0.4 * hew * (1.0 - cliff));   // what grows on a ledge is dry and has stones in it

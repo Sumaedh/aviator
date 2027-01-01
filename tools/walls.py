@@ -1,5 +1,5 @@
 # Buttresses and gullies on the steep slopes of the whole world, where the formula and the erosion left smooth sheets. Every steep place is moved in or out of its wall by up to 125 m (the higher it is, the further), by a pattern that runs down the slope. (The rain of erode.c is no use here: it lets everything steeper than 42 degrees slide.)
-# Changes assets/relief.png and relief_n.webp in place: run it once, after every other tool that shapes the land, from the relief before release 67 (git show c3e5653:assets/relief.png > <folder>/relief.png, the same for relief_n.webp).
+# Changes assets/relief.png and relief_n.webp in place: run it once, after every other tool that shapes the land, from the relief before release 68 (git show c3e5653:assets/relief.png > <folder>/relief.png, the same for relief_n.webp).
 #   ERODE=<compiled erode.c> python3 tools/walls.py <folder> [preview.jpg]        about 20 s. Nothing within 90 m of the sea, near a rock of the coast, on the bridge's islands, on Halcyon or by the tunnel is touched.
 import subprocess, json, sys, os, struct, numpy as np, cv2
 A = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); SRC, UNIT = sys.argv[1], .05
