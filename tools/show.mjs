@@ -19,7 +19,7 @@ const FLIGHT = {
     secs: 80 },
   prop: { keys: ['swift', 'marlin'], v: 116, ahead: 380, over: 3400, lag: 8, start: [3330, 2860, -6500],   // propellers cannot climb over the tall part: they go in where the top is 200 m above them
     lead: [[3250, 2900, -7000], [3000, 3000, -8000], [2000, 3100, -8650], [600, 3120, -8700], [-150, 3160, -9350], [650, 3150, -10080], [1500, 3150, -10380], [2500, 3150, -10450], [2950, 3300, -10550], [3150, 3450, -10850], [3000, 3450, -11250]],
-    split: 7, lost: [[2400, 3100, -10700], [2500, 3050, -11100], [2450, 3050, -11700], [2000, 3050, -12200], [1000, 3050, -12200], [0, 3000, -11500], [-1500, 2900, -10000], [-4000, 2700, -7000]], secs: 110 } }[era];
+    split: 7, lost: [[2400, 3100, -10700], [2500, 3050, -11100], [2450, 3050, -11700], [2000, 3050, -12200], [1000, 3050, -12200], [0, 3000, -11500], [-1500, 2900, -10000], [-4000, 2700, -7000]], secs: 118 } }[era];
 
 SKY.cover = 0.4; SKY.x = 0; SKY.z = 0; SKY.late = 0; SKY.t = 0;
 let seed = 20270101; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // the same flight every time
@@ -39,12 +39,12 @@ const way = (p, W, S, t, v) => { let u = 0, len = 0; for (;; S.i++) { at(W[S.i -
   let i = S.i, rest = Math.max(0, u) + F.ahead; for (; rest > len && i < W.length - 1; ) { rest -= len; i++; at(W[i - 1], t, b); len = at(W[i], t, a).sub(b).length(); }                                     // and the point that far ahead of there, round the corners: the nose goes to that, so corners are flown as curves
   aimAt(p, b.addScaledVector(a, rest / len).sub(p.pos).normalize(), 1 / 60); hold(p, v); return S.i >= W.length - 1 && u > len; };
 // Somebody who has the other in front of them: nose a little ahead of where he is, speed by how far.
-const chase = (p, q, far) => { d.copy(q.pos).sub(p.pos); const r = d.length(), lead = Math.min(1, r / 600) * 0.6; d.addScaledVector(q.vel, lead).addScaledVector(p.vel, -lead); aimAt(p, d.normalize(), 1 / 60); p.input.throttle = Math.min(1, Math.max(0.1, 0.62 + (q.vel.length() + Math.max(-40, Math.min(70, (r - far) * 0.25)) - p.vel.length()) * 0.03)); p.input.brake = r < far * 0.7 ? 1 : 0; };
+const chase = (p, q, far, k) => { d.copy(q.pos).sub(p.pos); const r = d.length(), lead = Math.min(1, r / 600) * 0.6; d.addScaledVector(q.vel, lead).addScaledVector(p.vel, -lead); aimAt(p, d.normalize(), 1 / 60); p.input.throttle = Math.min(1, Math.max(0.1, 0.62 + (q.vel.length() + Math.max(-40, Math.min(70, (r - far) * k)) - p.vel.length()) * 0.03)); p.input.brake = r < far * 0.7 ? 1 : 0; };
 
 F.lead.unshift(F.start); const rows = [], S = { i: 1 }, P = { i: 1 }, log = []; let lost = -1, found = -1, blind = 0;
 for (let n = 0; n < F.secs * 60; n++) { const t = n / 60; SKY.t = t;
-  if (found < 0) { if (way(sabre, F.lead, S, t, F.v) || (lost >= 0 && sabre.pos.y > F.over)) found = t; } else chase(sabre, pike, era === 'jet' ? 300 : 170);
-  if (lost < 0) { blind = S.i >= F.split && veil(sabre.pos, pike.pos) > 0.8 ? blind + 1 / 60 : 0; if (blind > 0.8) { lost = t; pike.ai.trail = null; pike.ai.mode = 'player'; F.lost.unshift([pike.pos.x + 11 * t, pike.pos.y, pike.pos.z + 5 * t]); } } else way(pike, F.lost, P, t, F.v * (era === 'jet' ? 0.96 : 0.86));
+  if (found < 0) { if (way(sabre, F.lead, S, t, F.v) || (lost >= 0 && sabre.pos.y > F.over)) found = t; } else chase(sabre, pike, era === 'jet' ? 300 : 150, era === 'jet' ? 0.25 : 0.12);
+  if (lost < 0) { blind = S.i >= F.split && veil(sabre.pos, pike.pos) > 0.8 ? blind + 1 / 60 : 0; if (blind > 0.8) { lost = t; pike.ai.trail = null; pike.ai.mode = 'player'; F.lost.unshift([pike.pos.x + 11 * t, pike.pos.y, pike.pos.z + 5 * t]); } } else way(pike, F.lost, P, t, F.v * (era === 'jet' ? 0.96 : found >= 0 && t > found + 18 ? 1.14 : 0.86));   // a propeller fighter cannot shed the speed of her dive: once he knows she is there he opens the throttle, or she would slide past him
   B.step(1 / 60); B.events.length = 0;
   if (n % (60 / RATE) === 0) for (const p of [sabre, pike]) rows.push(p.pos.x, p.pos.y, p.pos.z, p.quat.x, p.quat.y, p.quat.z, p.quat.w, p.thr, p.ab, p.g, p.da || 0, p.de || 0);
   if (n % 60 === 0) { const c = p => cloudAt(p.pos.x, p.pos.y, p.pos.z), f = sabre.forward(a), off = b.copy(pike.pos).sub(sabre.pos), r = off.length(), bank = p => Math.round(Math.asin(Math.max(-1, Math.min(1, d.set(1, 0, 0).applyQuaternion(p.quat).y))) * -57.3);
