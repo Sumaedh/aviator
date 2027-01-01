@@ -28,7 +28,7 @@ const DOTS = { value: new THREE.DataTexture(dotPixels(), 512, 512) }; DOTS.value
 // Photographs of the ground seen from above (assets/ground.webp: 10 tiles of 1024 px, 2 across), kept as one texture array so the terrain shader reads any of them
 // through a single sampler. Layers: 0 grass, 1 alpine meadow, 2 rock, 3 sand, 4 snow, 5 asphalt, 6 forest canopy, 7 crop rows, 8 apron concrete, 9 old tarmac. Each tile averages a quarter of white,
 // so until the sheet has loaded a flat quarter-grey stands in and the land looks as it did without photographs.
-const GROUND_N = 10, GROUND = { value: groundArray(new Uint8Array(GROUND_N * 4).fill(137), 1) };
+const GROUND_N = 11, GROUND = { value: groundArray(new Uint8Array(GROUND_N * 4).fill(137), 1) };
 function groundArray(data, size) { const t = new THREE.DataArrayTexture(data, size, size, GROUND_N); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.onUpdate = () => { t.image.data = null; }; t.needsUpdate = true; return t; }   // 42 MB, only weight once the chip has them
 export const loadGround = come => come.then(data => { GROUND.value.dispose(); GROUND.value = groundArray(data, Math.sqrt(data.length / 4 / GROUND_N)); });
 
@@ -68,6 +68,11 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         if (kF > 0.01) { const mat2 R = mat2(0.8, -0.6, 0.6, 0.8); c = mix(c, textureGrad(uGround, vec3(R * p / 2600.0, L), R * dx / 2600.0, R * dy / 2600.0).rgb, kF); }
         c *= 4.0; if (kC > 0.01) { const mat2 R = mat2(0.6, -0.8, 0.8, 0.6); c *= mix(vec3(1.0), textureGrad(uGround, vec3(R * p / 7.3, L), R * dx / 7.3, R * dy / 7.3).rgb * 4.0, kC * 0.75); }
         return c; }
+      // The face of a mountain wall (tools/cliff.py, layer 10): how light it is, its slope along and up the wall, how far it stands out. Two sizes at a time: 230 m with what lies on it close to, 230 m with its gullies further off, those alone from afar.
+      void crag(vec2 p, vec2 dx, vec2 dy, float w, float dCam, inout vec4 c) { if (w < 0.03) return; float n = 1.0 - smoothstep(500.0, 1100.0, dCam), f = smoothstep(5000.0, 11000.0, dCam);
+        vec4 b = vec4(0.25, 0.5, 0.5, 0.5); if (n < 1.0) b = mix(textureGrad(uGround, vec3(p.x / 941.0 + 0.37, p.y / 941.0, 10.0), dx / 941.0, dy / 941.0), b, n); if (n > 0.0) b += (textureGrad(uGround, vec3(p / 41.0, 10.0), dx / 41.0, dy / 41.0) - vec4(0.25, 0.5, 0.5, 0.5)) * n * 0.7;
+        vec4 a = f < 1.0 ? textureGrad(uGround, vec3(p / 230.0, 10.0), dx / 230.0, dy / 230.0) : vec4(0.25, 0.5, 0.5, 0.5); a = mix(a, vec4(0.25, 0.5, 0.5, 0.5), f);
+        c += w * vec4(a.r * b.r * 16.0, (a.gb + b.gb - 1.0) * 4.0, a.a - 0.5 + (b.a - 0.5) * mix(4.0, 0.2, n)); }
       ${HEAD}
       ${HILL_GLSL}
       ${SOIL_GLSL}
@@ -102,7 +107,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           forest = mix(forest, vec3(0.02, 0.066, 0.014), uTropic); }
         if (hill_ > 0.0) grass = mix(mix(grass, mix(vec3(0.2, 0.17, 0.065), vec3(0.105, 0.12, 0.034), smoothstep(0.44, 0.72, moist)) * (0.86 + 0.28 * nFine), 0.8 * hill_ * (1.0 - uClimate.y)), mix(vec3(0.3, 0.205, 0.13), vec3(0.2, 0.135, 0.085), dB.x) * (0.86 + 0.28 * nFine), soil_);   // halcyon.js
         forest *= 0.6 + 0.8 * dB.x;
-        vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * mix(vec3(1.0), vec3(0.5, 0.53, 0.46), uTropic) * (0.7 + 0.6 * dB.x) * (0.84 + 0.16 * sin(h * 0.09 + nMid * 9.0) * (1.0 - smoothstep(900.0, 3200.0, dCam))); // bare rock, in strata (near only: far off, bands drawn across the coarse ground mesh turn into hatching)
+        vec3 rock = mix(vec3(0.1, 0.095, 0.09), vec3(0.3, 0.27, 0.235), nMid * 0.4 + nBig * 0.6) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), uClimate.y) * mix(vec3(1.0), vec3(0.5, 0.53, 0.46), uTropic) * (0.9 + 0.2 * dB.x); // bare rock
         vec3 sand = mix(mix(vec3(0.55, 0.49, 0.36), vec3(0.6, 0.43, 0.25), uClimate.y), vec3(0.86, 0.8, 0.66), uTropic) * (0.85 + 0.3 * nFine);
         vec2 onIsle = isle(vWp.xz);   // the islands by the bridge: how far to the road (isles.js)
         float bluff = smoothstep(0.13, 0.36, abs(coast.x) / max(abs(coast.y), 5.0)) * (1.0 - smoothstep(90.0, 190.0, coast.y));   // near the sea and high above it: rock, not beach
@@ -123,14 +128,15 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           col = mix(col, mix(vec3(0.028, 0.055, 0.024) * mix(vec3(1.0), turf * 1.6, kC), crop_, 1.0 - hedge_), farm); hedge_ *= farm; }
         if (bluff > 0.01 && h < 18.0) sand = mix(sand, rock * textureGrad(uGround, vec3(vWp.xz / 37.0, 2.0), dpx.xz / 37.0, dpy.xz / 37.0).rgb * 4.0, bluff);
         col = mix(sand, col, smoothstep(1.5, 8.0 + 9.0 * uTropic, h + nFine * 3.0));
-        float cliff = smoothstep(0.2 + 0.2 * uTropic, 0.38 + 0.24 * uTropic, slope + (nMid - 0.5) * 0.14 + 0.2 * (1.0 + uTropic) * bluff * smoothstep(0.05, 0.14, slope));
-        if (cliff > 0.01) rock *= 0.8 + 0.4 * mix(0.5, sNoise(vec2((vWp.x + vWp.z) * 0.045, h * 0.006)), 1.0 - smoothstep(900.0, 3200.0, dCam)); // streaks running down the face
-        if (cliff > 0.01) { vec3 an = abs(nGeo); float wall = smoothstep(0.3, 0.55, slope);                                                               // rock faces are seen from the side: the photograph goes on the wall, so its layers lie level
-          vec3 rt = gnd(vWp.xz * 1.6, dpx.xz * 1.6, dpy.xz * 1.6, 2.0, kN, kF);
-          if (wall > 0.01) rt = mix(rt, mix(gnd(vWp.xy * 1.6, dpx.xy * 1.6, dpy.xy * 1.6, 2.0, kN, kF), gnd(vWp.zy * 1.6, dpx.zy * 1.6, dpy.zy * 1.6, 2.0, kN, kF), an.x / (an.x + an.z + 0.001)), wall);
-          rock *= rt; }
+        vec3 rough_ = vec3(0.0); float tone = 1.0, stand = 0.0, hew = smoothstep(0.07, 0.16, slope), sheer = slope;   // on a slope the rock itself is laid, from the side it is seen from; what of it looks up carries grass or snow
+        if (hew > 0.0) { vec3 w = pow(abs(nGeo), vec3(6.0)); w /= w.x + w.y + w.z; vec2 bend = vec2(nBig * 210.0, nMid * 14.0); vec4 c = vec4(0.0), t = vec4(0.0);
+          crag(vWp.xy + bend, dpx.xy, dpy.xy, w.z, dCam, t); rough_ += vec3(t.y, t.z, 0.0); c += t; t = vec4(0.0); crag(vWp.zy + bend, dpx.zy, dpy.zy, w.x, dCam, t); rough_ += vec3(0.0, t.z, t.y); c += t; t = vec4(0.0); crag(vWp.xz + bend, dpx.xz, dpy.xz, w.y, dCam, t); rough_ += vec3(t.y, 0.0, t.z); c += t;
+          tone = mix(1.0, c.x / max(w.x * step(0.03, w.x) + w.y * step(0.03, w.y) + w.z * step(0.03, w.z), 0.01), hew); stand = c.w * hew; rough_ *= 0.55 * hew; sheer = 1.0 - normalize(nGeo - rough_).y; }
+        float bare = mix(slope, sheer, 0.55) + stand * 0.25, cliff = smoothstep(0.2 + 0.2 * uTropic, 0.3 + 0.24 * uTropic, bare + (nMid - 0.5) * 0.14 + 0.2 * (1.0 + uTropic) * bluff * smoothstep(0.05, 0.14, slope));
+        rock *= tone;
+        col = mix(col, mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), rock, 0.25), 0.4 * hew * (1.0 - cliff));   // what grows on a ledge is dry and has stones in it
         col = mix(col, rock, cliff);
-        float snowLine = mix(1650.0 + nBig * 500.0, -260.0, uClimate.x) + (uClimate.y + uTropic) * 5000.0 - uClimate.w * 700.0 - uClimate.z * 250.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6 - 0.12 * uClimate.x, 0.36 - 0.1 * uClimate.x, slope + (nMid - 0.5) * 0.16 * uClimate.x) * (1.0 - 0.55 * trees * uClimate.x) * mix(1.0, smoothstep(1.0, 5.0, h), uClimate.x);   // winter: snow down to the shore, thinner under the trees
+        float snowLine = mix(1650.0 + nBig * 500.0, -260.0, uClimate.x) + (uClimate.y + uTropic) * 5000.0 - uClimate.w * 700.0 - uClimate.z * 250.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6 - 0.12 * uClimate.x, 0.36 - 0.1 * uClimate.x, mix(slope, sheer, 0.7) + (nMid - 0.5) * 0.16 * uClimate.x) * (1.0 - 0.55 * trees * uClimate.x) * mix(1.0, smoothstep(1.0, 5.0, h), uClimate.x);   // winter: snow down to the shore, thinner under the trees
         snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x) * (1.0 - 0.75 * hedge_ * uClimate.x * smoothstep(200.0, 700.0, dCam));                                                              // winter: wind-blown ground shows through the thin places
         if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.88 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.4), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
@@ -208,12 +214,10 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
  float dull = (1.0 - paved) * (1.0 - snow) * (1.0 - uWet) * (1.0 - wet); material.specularColor *= 1.0 - 0.7 * dull; material.specularF90 = mix(1.0, 0.1, dull);`)   // grass and soil trap light between them: without this a field looked at against a low sun shone like water
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = clamp(1.0 - dCam / 9000.0, 0.0, 1.0);
-        vec2 bump = dA.yz * ((0.12 + 0.3 * trees) * (1.0 - smoothstep(300.0, 2600.0, dCam)) + 0.2 * cliff * (1.0 - smoothstep(2500.0, 11000.0, dCam))) + dB.yz * 0.4 * near * nearK * (cliff + trees + 0.2);
+        vec2 bump = dA.yz * ((0.12 + 0.3 * trees) * (1.0 - smoothstep(300.0, 2600.0, dCam))) + dB.yz * 0.4 * near * nearK * (trees + 0.2); bump *= 1.0 - hew;
         if (snow + film > 0.0 && uClimate.x + uFlakes > 0.0 && kN > 0.0) { vec2 wd = vec2(0.94, 0.34); vec3 rp = sNoiseD(vec2(dot(vWp.xz, wd) * 1.1, dot(vWp.xz, vec2(-wd.y, wd.x)) * 0.35)), lp = sNoiseD(vWp.xz * 0.31 + 5.0);                 // ripples across the wind, and soft hummocks
           bump = mix(bump, (vec2(wd.x * rp.y - wd.y * rp.z * 0.3, wd.y * rp.y + wd.x * rp.z * 0.3) * 0.16 * kC + lp.yz * 0.13) * kN * max(1.0 - paved * 0.6, 0.0) + bump * 0.3, max(snow * (1.0 - paved), film)); }
-        vec3 face = vec3(0.0); float wall = smoothstep(0.2, 0.4, slope) * near;                                                                                // a steep wall: lumps laid out from above stood on it in rows of spots, so its ledges and joints are laid out on the wall itself
-        if (wall > 0.01) { bump *= 1.0 - 0.85 * wall; vec3 px = sNoiseD(vec2((vWp.x + vWp.z) / 27.0, h / 9.0) + nMid * 2.0); face = vec3(px.y * 0.5, px.z, px.y * 0.5) * 0.75 * wall * (1.0 - smoothstep(900.0, 4200.0, dCam)); }   // one read for both directions: a second one cost 3 ms on the owner's laptop with a wall across the picture
-        normal = normalize(mat3(viewMatrix) * normalize(nGeo - (vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.35) + face * (1.0 - snow * 0.6)) * (1.0 - 0.94 * paved * uWet)));`);
+        normal = normalize(mat3(viewMatrix) * normalize(nGeo - (vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.35) + rough_ * (1.0 - snow * 0.6)) * (1.0 - 0.94 * paved * uWet)));`);
   }, grid ? 'terrain' : 'terrain-formula');
 }
 export function createTerrain(scene, renderer) {

@@ -70,7 +70,7 @@ function castShadows(dir) { if (coming) return;
 export const AIR_GLSL = `
 uniform vec3 uSunDir, uSunCol, uHaze, uGlow, uZenith; uniform float uHazeK, uTime, uCover; uniform sampler2D uNoise, uShade, uReflect; uniform sampler3D uVol; uniform vec4 uShadeBox; uniform mat4 uReflectM; uniform float uReflectOn, uMirrorY, uWet, uRainOn, uFlakes, uLamps, uNight; uniform vec3 uBeamP; uniform vec4 uBeamD, uCap; uniform vec2 uDrift;
 // 1 in sunlight, 0 where a mountain stands between this point and the sun.
-float sunlit(vec3 wp) { return smoothstep(-14.0, 30.0, wp.y - texture2D(uShade, (wp.xz - uShadeBox.xy) * uShadeBox.zw).r); }
+float sunlit(vec3 wp) { return smoothstep(-14.0, 30.0, wp.y - textureLod(uShade, (wp.xz - uShadeBox.xy) * uShadeBox.zw, 0.0).r); }
 // 1 in sunlight, 0 in the shadow of a building or a tree up to a kilometre off (shade.js). n: which way the surface faces. Near the aircraft the sun's own, finer shadow map does the work.
 uniform highp sampler2DShadow uFar; uniform mat4 uFarM; uniform vec4 uFarAt; uniform vec3 uFarNear, uFarLift;
 float farlit(vec3 wp, vec3 n) {
@@ -130,7 +130,8 @@ vec3 applyAir(vec3 col, vec3 wp) {
   float dy = v.y * d / 1700.0, k = abs(dy) < 0.01 ? 1.0 : (1.0 - exp(-dy)) / dy;
   float t = exp(-uHazeK * d * exp(-max(cameraPosition.y, 0.0) / 1700.0) * k);
   float s = max(dot(v, uSunDir), 0.0);
-  return mix(uHaze + uGlow * (pow(s, 5.0) * 0.5 + pow(s, 48.0) * 0.8), col, t);
+  float g = pow(s, 5.0) * 0.5 + pow(s, 48.0) * 0.8; if (g > 0.01) g *= 0.25 * sunlit(cameraPosition) + 0.5 * sunlit(mix(cameraPosition, wp, 0.5)) + 0.25 * sunlit(wp);   // air in a mountain's shadow does not glow
+  return mix(uHaze + uGlow * g, col, t);
 }`;
 // Land, sea and grass lie all round the camera, and two thirds of that is behind it. They are kept in order of bearing, the whole round twice over, so that what the camera faces is one unbroken run of them.
 export const SECTORS = 64; const TURN = Math.PI * 2, ray = new THREE.Vector3(), slice = { from: 0, n: SECTORS };
@@ -153,16 +154,18 @@ THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogWorld;\n#
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogWorld = transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition;\n#endif';
 THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n varying vec3 vFogWorld;\n' + AIR_GLSL + '\n#endif';
 // The far shadows take the sun's light away exactly as its own shadow map does, so the two meet without a seam.
-THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );
+// And so does a mountain's shadow (release 68: it used to dim the finished colour to a third, so trees threw shadows and snow glittered where no sun was).
+THREE.ShaderChunk.lights_fragment_begin = '#if defined(USE_FOG) && defined(STANDARD)\n float lit_ = sunlit(vFogWorld);\n#endif\n' + THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );
 		#if defined( USE_FOG ) && UNROLLED_LOOP_INDEX == 0
 		directLight.color *= farlit( vFogWorld, inverseTransformDirection( geometryNormal, viewMatrix ) );
+		#ifdef STANDARD
+		directLight.color *= lit_;
+		#endif
 		#endif`);
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
-  float lit_ = sunlit(vFogWorld);                                                                      // in a mountain's shadow only the blue light of the sky is left
-  #if defined(STANDARD) && NUM_DIR_LIGHTS > 0
-    lit_ = max(lit_, 1.0 - smoothstep(0.0, 0.3, dot(normal, directionalLights[0].direction)));          // a face turned from the sun had none to lose
+  #ifndef STANDARD
+    gl_FragColor.rgb *= mix(vec3(0.3, 0.37, 0.5), vec3(1.0), sunlit(vFogWorld));                        // what knows no sun of its own: in a mountain's shadow only the blue light of the sky is left
   #endif
-  gl_FragColor.rgb *= mix(vec3(0.3, 0.37, 0.5), vec3(1.0), lit_);
   #ifdef STANDARD
     vec3 up_ = inverseTransformDirection(normal, viewMatrix);
     if (uLamps + uBeamD.w > 0.0) gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_));

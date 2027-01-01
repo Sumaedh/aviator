@@ -56,7 +56,7 @@ export function createGrass(scene, level, half, shared) {
         diffuseColor.rgb = vBlade * mix(vec3(0.75), pow(leaf_.rgb / leaf_.a, vec3(2.2)) / (vMown > 0.5 ? vec3(0.044, 0.056, 0.016) : vec3(0.064, 0.064, 0.030)), vMown > 0.5 ? 0.5 : 0.8);`)   // the picture's own light and shade, on the colour of this field
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);')   // both faces of a blade are lit as the field is
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularF90 = 0.35;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vBlade * uSunCol * vTip.z * 0.35 * pow(max(dot(normalize(vFogWorld - cameraPosition), uSunDir), 0.0), 5.0);'); }, 'grass' + k));   // light through the blades, looking toward the sun
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vBlade * uSunCol * sunlit(vFogWorld) * vTip.z * 0.35 * pow(max(dot(normalize(vFogWorld - cameraPosition), uSunDir), 0.0), 5.0);'); }, 'grass' + k));   // light through the blades, looking toward the sun
     m.onBeforeRender = (r, s, camera) => { const v = ahead(camera, 0.3); from.value = starts[v.from]; g.instanceCount = close.length + starts[v.from + v.n] - starts[v.from]; };
     m.frustumCulled = false; m.receiveShadow = true; m.visible = false; return m; });
   const g = new THREE.Group(); g.name = 'grass'; g.add(...meshes); scene.add(g);

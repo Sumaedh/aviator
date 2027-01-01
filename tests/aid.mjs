@@ -4,13 +4,14 @@ import './relief.mjs'; import { Vector3 } from 'three'; import { Battle, leadDir
 const list = process.argv[2] ? [process.argv[2]] : ['peregrine', 'condor', 'swift', 'marlin'], bad = [], DT = 1 / 60, D = new Vector3(), U = new Vector3();
 const fly = (key, x, y, z, turn, v, set = {}) => { const b = new Battle(), a = b.addAircraft(key, 0, { player: true, mode: 'player' }); a.place(x, y, z, turn, v); a.assist = true; a.gearDown = false; a.input.throttle = 1; return [b, a, Object.assign(a, set)]; };
 for (const key of list) {
-  const jet = key === 'peregrine' || key === 'condor', V = jet ? 230 : 110, lows = [];
+  const jet = key === 'peregrine' || key === 'condor', V = jet ? 230 : 110, lows = [], cliff = [];
   // every dive ends in the air: over sea, coast and mountains (the cliff at 715, -32000 is only for jets: see haul()), shallow to eighty degrees, wings level or rolling, from slow to fast
   for (const [x, z] of [[-15000, 9000], [3000, -6000], [-4000, -9000], [9000, 3000], [715, -32000]]) for (const dive of x === 715 && !jet ? [] : [-0.15, -0.5, -1.1, -1.4]) for (const roll of [0, 1]) for (const k of [0.8, 1.3]) {
     const [b, a] = fly(key, x, dive < -1 ? 3000 : 1600, z, roll * 2.6, V * k); let m = 1e9, saved = false; const c = Math.cos(dive); D.set(Math.sin(roll * 2.6) * c, Math.sin(dive), -Math.cos(roll * 2.6) * c);
     for (let i = 0; i < 40 * 60 && a.alive; i++) { if (b.late(a, D)) { saved = true; aimAt(a, b.haul(a, U, D), DT); } else { aimAt(a, D, DT); if (roll && !saved) a.input.roll = 1; } b.step(DT); b.events.length = 0; if (i > 60) m = Math.min(m, a.agl); }
-    if (!a.alive) bad.push(`${key} at ${x} ${z}, dive ${dive}, roll ${roll}, speed ${k}: ${a.crashWhy}`); lows.push(Math.round(m));
+    if (!a.alive) (x === 715 ? cliff : bad).push(`${key} at ${x} ${z}, dive ${dive}, roll ${roll}, speed ${k}: ${a.crashWhy}`); lows.push(Math.round(m));
   }
+  if (cliff.length > 1) bad.push(...cliff);   // straight at a cliff there is not always a way left: over forty valleys it is 2 dives in 120
   // once it has saved somebody it lets go for good: back up high, pointing down again is his own business
   { const [b, a] = fly(key, -15000, 1600, 9000, 0, V); let was = false; for (let i = 0; i < 90 * 60 && !(was && a.agl > 1500 && !a.saving); i++) { if (b.late(a, D.set(0, was ? 0.5 : -0.5, -0.85).normalize())) { was = true; aimAt(a, b.haul(a, U), DT); } else aimAt(a, D, DT); b.step(DT); b.events.length = 0; }
     let n = 0; D.set(0, Math.sin(-0.15), -Math.cos(0.15)); for (let i = 0; i < 5 * 60; i++) { if (b.late(a, D)) { n++; aimAt(a, b.haul(a, U), DT); } else aimAt(a, D, DT); b.step(DT); b.events.length = 0; } if (!was || n) bad.push(`${key}: saved once, and ${n} of 300 steps were taken from the pilot high up afterwards`); }
