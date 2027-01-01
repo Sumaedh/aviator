@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { air, AIR } from './gfx.js';
+import { air, AIR, BEHIND } from './gfx.js';
 import { screens } from './mfd.js';
 
 const HIP = new THREE.Vector3(0, -0.774, 0.01), v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), ONE = new THREE.Quaternion(), DEG = Math.PI / 180;
@@ -30,6 +30,13 @@ const dressed = new Map(), wear = (m, make) => dressed.get(m) || dressed.set(m, 
 const fit = m => wear(m, m => { const k = m.clone(); if (m.name === 'glass') { k.color.set(0x05070a); k.opacity = 0.08; k.depthWrite = false; k.envMapIntensity = 1.6; return air(k); } return m.name === 'jetpit' ? air(k, lined, 'jetpit') : m.vertexColors && m.name === 'pit' ? air(k, inside, 'pit') : ['suit', 'kit', 'helmet', 'seat'].includes(m.name) ? (m.name === 'suit' && (k.side = THREE.DoubleSide), air(k, sat, 'sat')) : air(k); });
 export let SUIT = '#3f4a34'; export function tailor(c) { SUIT = c; for (const [m, k] of dressed) if (m.name === 'suit') k.color.set(c).multiplyScalar(1.6); }
 
+// A mirror: what stands behind, looked up by the way it throws a glance from the pilot's eye, which is the cabin's origin. Where there is no such picture (Performance mode, seen from outside) it shows sky and ground.
+const glance = new THREE.ShaderMaterial({ name: 'mirror', fog: false, uniforms: { ...BEHIND, uHaze: AIR.uHaze, uZenith: AIR.uZenith },
+  vertexShader: 'varying vec3 vP, vN; varying float vUp; void main() { vP = position; vN = normal; vUp = (mat3(modelMatrix) * reflect(normalize(position), normal)).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D uBehind; uniform mat4 uBehindM; uniform float uBehindOn; uniform vec3 uHaze, uZenith; varying vec3 vP, vN; varying float vUp;
+    void main() { vec4 c = uBehindM * vec4(reflect(normalize(vP), normalize(vN)), 0.0);
+      vec3 far = uBehindOn > 0.5 ? texture2D(uBehind, clamp(c.xy / max(c.w, 1e-3) * 0.5 + 0.5, 0.003, 0.997)).rgb : mix(uHaze * 0.3, mix(uHaze, uZenith, clamp(vUp * 1.5, 0.0, 1.0)), smoothstep(-0.02, 0.02, vUp));
+      gl_FragColor = vec4(far * vec3(0.78, 0.81, 0.8), 1.0); }` });
 // Two bones bent so that the third stands where it is wanted, the elbow (or knee) staying on the side it was on. Everything in the skeleton's own axes.
 export function limb(rig, a, b, c) { const at = o => o.getWorldPosition(new THREE.Vector3()), turn = o => o.getWorldQuaternion(new THREE.Quaternion()), S = at(a), E = at(b), W = at(c), up = E.clone().sub(S), low = W.clone().sub(E), l1 = up.length(), l2 = low.length(), qp = turn(a.parent).invert(), qa = turn(a), qb = turn(b), qc = turn(c), A = new THREE.Quaternion(), B = new THREE.Quaternion();
   return { W, to(t, twist = ONE) { const n = v0.copy(t).sub(S), d = Math.min(n.length(), (l1 + l2) * 0.999), k = (l1 * l1 + d * d - l2 * l2) / (2 * d); n.normalize(); const side = v1.copy(up).addScaledVector(n, -up.dot(n)).normalize(), e = v2.copy(n).multiplyScalar(k).addScaledVector(side, Math.sqrt(Math.max(0, l1 * l1 - k * k)));
@@ -61,6 +68,7 @@ export function board(g, key, done) { const P = g.userData, L = LOOK[key]; if (!
     for (const n of PARTS) if (pit[n]) { const o = K[n] = put(pit[n].clone()); if (NEEDLES.includes(n)) o.userData.rest = rest(o.children[0]); o.userData.y = o.position.y; }
     if (L.jet) { const s = K.live = screens(); K.screens.traverse(m => { if (m.isMesh) { m.material = air(s.mat); m.castShadow = false; m.onBeforeRender = r => s.before(r); } }); let m; crew.seat.traverse(o => { if (o.isMesh) m = o; }); K.seat = put(new THREE.Mesh(seatGeo ||= plain(m), m.material)); K.seat.position.copy(HIP);
       if (L.deck) K.deck.position.z = -0.88 * (1 - L.deck), K.deck.scale.z = L.deck; if (L.rail) { K.rail.scale.x = L.rail; K.aft.visible = K.lining.visible = false; } }
+    if (K.mirror) { let o; pit.mirror.traverse(c => { if (c.isMesh) o = c; }); K.mirrors = C.add(new THREE.Mesh(plain(o), glance)).children.at(-1); K.mirrors.frustumCulled = false; C.remove(K.mirror); delete K.mirror; }
     DIM.value.setRGB(...(L.jet ? [0.05, 0.065, 0.055] : [0.12, 0.045, 0.018])); if (K.grip) { K.grip.position.sub(K.stick.position); K.stick.add(K.grip); }
     const rig = cloneSkinned(crew.rig), bone = n => rig.getObjectByName(n); rig.position.copy(HIP).add(v0.set(...(L.sit || [0, 0, 0]))); rig.updateMatrixWorld(true);
     K.right = limb(rig, bone('armR'), bone('foreR'), bone('handR')); K.left = limb(rig, bone('armL'), bone('foreL'), bone('handL')); K.feet = ['L', 'R'].map(s => limb(rig, bone('thigh' + s), bone('shin' + s), bone('foot' + s)));
