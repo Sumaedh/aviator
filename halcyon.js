@@ -26,7 +26,7 @@ const HILL = [-30, 560, -100, 330], ease = t => { t = Math.min(1, Math.max(0, t)
 export const bare = (x, z) => 1 - ease(Math.hypot(Math.max(HILL[0] - x + X, x - X - HILL[1], 0), Math.max(HILL[2] - z + Z, z - Z - HILL[3], 0)) / 50);
 const f1 = n => n.toFixed(1), box = (a, b, c, d) => `box_(p, vec4(${f1(a)}, ${f1(b)}, ${f1(c)}, ${f1(d)}))`, least = l => l.reduce((a, b) => `min(${a}, ${b})`);
 export const HILL_GLSL = `float box_(vec2 p, vec4 b) { return length(max(max(b.xz - p, p - b.yw), 0.0)); }
- float bareHill(vec2 p) { p -= vec2(${f1(X)}, ${f1(Z)}); return 1.0 - smoothstep(0.0, 50.0, ${box(...HILL)}); }
+ float bareHill(vec2 p) { p -= vec2(${f1(X)}, ${f1(Z)}); return 1.0 - smoothstep(0.0, 110.0, ${box(...HILL)}); }
  float paved(vec2 p) { p -= vec2(${f1(X)}, ${f1(Z)}); return ${box(-60, 420, -140, 170)} > 0.0 ? 99.0 : ${least([...Object.values(PADS).map(([a, b, c, d]) => box(a, b, c, d)), ...FLIGHTS.map(([a, b, c, w]) => box(a, b, c - w - 1.5, c + w + 1.5)), `distance(p, vec2(${f1(ROUND[0])}, ${f1(ROUND[1])})) - ${f1(ROUND[2])}`])}; }`;
 /** On the hill the ground is half bare earth, washed out where it is steep below the great terrace, half dry grass: 1 is earth. Needs the noise of DOTS_GLSL. */
 export const SOIL_GLSL = `float soil(vec2 p) { float b = bareHill(p); if (b <= 0.0) return 0.0; vec2 q = p - vec2(${f1(X)}, ${f1(Z)}); return b * smoothstep(0.43, 0.6, sFbm(p / 70.0) * 0.65 + sNoise(p / 19.0) * 0.35 + 0.22 * (1.0 - smoothstep(0.0, 22.0, length(max(abs(q - vec2(79.0, 53.0)) - vec2(13.0, 31.0), 0.0))))); }`;
