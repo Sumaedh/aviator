@@ -22,6 +22,7 @@ export class Score {
   event(e, p, battle) {
     if (e.type === 'groundkill' && e.by === p) { this.add({ aaa: 'Flak gun', sam: 'Missile site', truck: 'Truck', fuel: 'Fuel store', radar: 'Radar', hangar: 'Hangar', bunker: 'Bunker', ship: 'Ship', tunnel: 'Tunnel doors' }[e.g.kind] || 'Target', GROUND[e.g.kind] || 100, 0.5); if (p.agl < 60) this.add('low pass', 50, 0, true); return; }
     if (e.type === 'wave') { for (const a of e.foes) this.worth += air(a); this.add(`Wave ${e.n} cleared`, 200 + e.n * 50 + e.left * 10, 0.5); return; }
+    if (e.type === 'served') { this.add('Back in the fight', 150, 0.5); return; }
     if (e.type === 'gate') { this.add('Gate', 60, 0.25); return; }
     if (e.type === 'objective') { this.points += 200; if (e.saved) this.add(`${e.saved} is safe`, 400, 1); const L = e.kind === 'land' && p.touchdown; if (L) { if (p.trapped) this.add('Caught the wire', 200); this.add(L.sink < 1.5 ? 'Greased landing' : L.sink < 3 ? 'Good landing' : 'Down in one piece', L.sink < 1.5 ? 300 : L.sink < 3 ? 200 : 50); } return; }
     if (e.type !== 'kill' || e.victim.player || e.victim.team === p.team) return;

@@ -8,8 +8,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { weaponGeo, weaponMat, armed, rack, STORE_SHAPE, RACK, HANG, PER_TUBE } from './weapons.js';
-import { surveyed, borrowed, panelled } from './panels.js';
-import { IN, board, fly, loadCrew, seated, tailor } from './pit.js';
+import { surveyed, borrowed, panelled, marked, livery } from './panels.js';
+import { IN, behind, board, eyeOf, fly, loadCrew, seated, tailor } from './pit.js';
 
 // A skin stretched over cross-sections. Each station: z, width, height, y offset, e (2 = ellipse, higher = boxier).
 export function loft(stations, seg = 24, hole) { // hole = [z0, z1]: leave the top open between those stations, for a cockpit
@@ -96,23 +96,23 @@ function roughness() { // green: how rough. blue: how much bare metal shows thro
   for (let i = 0; i < 520; i++) { x.fillStyle = `rgba(0,64,255,${0.25 + Math.random() * 0.6})`; x.fillRect(Math.random() * 512, Math.random() * 512, 1 + Math.random() * 4, 1 + Math.random() * 1.5); }
   roughTex = new THREE.CanvasTexture(c); roughTex.wrapS = roughTex.wrapT = THREE.RepeatWrapping; return roughTex;
 }
-export const SCHEMES = { // paint schemes for the player's aircraft, bought in the hangar. Each is a repainted skin (assets/skins/<aircraft>_<scheme>.webp, from tools/paint.py skins); the colours here paint the code-built airframe and the hangar's swatch
+export const SCHEMES = { // paint schemes for the player's aircraft, bought in the hangar. The propeller fighters have a painted sheet for each (assets/skins/<aircraft>_<scheme>.webp); on the jets livery() in panels.js lays it on: `pat` is its pattern there, `third` its third colour. The colours also paint the code-built airframe and the hangar's swatch
   standard: { name: 'Squadron', price: 0 },
-  arctic: { name: 'Arctic', price: 300, top: '#d5dbdf', camo: '#9aa6b0', belly: '#e4e8ea', accent: '#2a6fb8', mark: ['#4a6f9c', '#e8e8e2'] },
-  desert: { name: 'Desert', price: 300, top: '#b89a6a', camo: '#8a6e48', belly: '#d8ccb0', accent: '#5a3a22', mark: ['#5a3a22', '#e8dcc0'] },
-  jungle: { name: 'Jungle', price: 300, top: '#3f4f30', camo: '#5c5136', belly: '#a8b0a0', accent: '#2a3324', mark: ['#d8d2b8', '#2a3324'] },
-  ocean: { name: 'Ocean', price: 400, top: '#3a5068', camo: '#56708a', belly: '#c2ccd2', accent: '#e4e6e0', mark: ['#e4e6e0', '#3a5068'] },
-  night: { name: 'Night', price: 500, top: '#1c1f23', camo: '#14161a', belly: '#1c1f23', accent: '#7a1410', mark: ['#7a1410', '#3a3f45'], gloss: 1.45 },
-  ghost: { name: 'Ghost', price: 500, top: '#474e56', camo: '#3d444c', belly: '#525a62', accent: '#69727b', mark: ['#69727b', '#474e56'], gloss: 1.35 },
-  splinter: { name: 'Splinter', price: 600, top: '#8a949c', camo: '#3b444c', belly: '#a9b1b7', accent: '#5d6871', mark: ['#d0d4d6', '#3b444c'] },
-  aggressor: { name: 'Aggressor', price: 700, top: '#7fa3c4', camo: '#27405e', belly: '#b4c4d2', accent: '#b3201c', mark: ['#b3201c', '#e8e8e2'] },
-  digital: { name: 'Digital', price: 700, top: '#868f96', camo: '#5a646c', belly: '#aab2b8', accent: '#b4bbc0', mark: ['#2a3038', '#b4bbc0'] },
-  tiger: { name: 'Tiger', price: 800, top: '#d8891e', camo: '#141210', belly: '#e8d7b0', accent: '#141210', mark: ['#141210', '#d8891e'] },
-  shark: { name: 'Sharkmouth', price: 900, top: '#7b8791', camo: '#8a1612', belly: '#a8b0b6', accent: '#8a1612', mark: ['#c8cdd1', '#8a1612'] },
-  airshow: { name: 'Airshow', price: 1000, top: '#e9e7e0', camo: '#b3201c', belly: '#1d3f86', accent: '#1d3f86', mark: ['#1d3f86', '#e9e7e0'], gloss: 0.7 },
-  testpilot: { name: 'Test Pilot', price: 1000, top: '#e6e4dc', camo: '#e8601c', belly: '#e6e4dc', accent: '#e8601c', mark: ['#141414', '#e8601c'], gloss: 0.8 },
-  racer: { name: 'Air Racer', price: 1200, top: '#b3201c', camo: '#e9e6dc', belly: '#e9e6dc', accent: '#f2c230', mark: ['#f2c230', '#141210'], gloss: 0.7 },
-  metal: { name: 'Bare Metal', price: 1500, top: '#b4b8bc', camo: '#2f3526', belly: '#b4b8bc', accent: '#1d3f86', mark: ['#1d3f86', '#b4b8bc'], orm: true }
+  arctic: { name: 'Arctic', price: 300, top: '#d5dbdf', camo: '#9aa6b0', belly: '#e4e8ea', accent: '#2a6fb8', mark: ['#4a6f9c', '#e8e8e2'], pat: 1 },
+  desert: { name: 'Desert', price: 300, top: '#b89a6a', camo: '#8a6e48', belly: '#d8ccb0', accent: '#5a3a22', mark: ['#5a3a22', '#e8dcc0'], pat: 1 },
+  jungle: { name: 'Jungle', price: 300, top: '#3f4f30', camo: '#5c5136', belly: '#a8b0a0', accent: '#2a3324', mark: ['#d8d2b8', '#2a3324'], pat: 2, third: '#2a3324' },
+  ocean: { name: 'Ocean', price: 400, top: '#3a5068', camo: '#56708a', belly: '#c2ccd2', accent: '#e4e6e0', mark: ['#e4e6e0', '#3a5068'], pat: 1 },
+  night: { name: 'Night', price: 500, top: '#1c1f23', camo: '#14161a', belly: '#1c1f23', accent: '#7a1410', mark: ['#7a1410', '#3a3f45'], gloss: 1.45, pat: 10 },
+  ghost: { name: 'Ghost', price: 500, top: '#474e56', camo: '#3d444c', belly: '#525a62', accent: '#69727b', mark: ['#69727b', '#474e56'], gloss: 1.35, pat: 1 },
+  splinter: { name: 'Splinter', price: 600, top: '#8a949c', camo: '#3b444c', belly: '#a9b1b7', accent: '#5d6871', mark: ['#d0d4d6', '#3b444c'], pat: 3, third: '#5d6871' },
+  aggressor: { name: 'Aggressor', price: 700, top: '#7fa3c4', camo: '#27405e', belly: '#b4c4d2', accent: '#b3201c', mark: ['#b3201c', '#e8e8e2'], pat: 3, third: '#3f6690' },
+  digital: { name: 'Digital', price: 700, top: '#868f96', camo: '#5a646c', belly: '#aab2b8', accent: '#b4bbc0', mark: ['#2a3038', '#b4bbc0'], pat: 4, third: '#b4bbc0' },
+  tiger: { name: 'Tiger', price: 800, top: '#d8891e', camo: '#141210', belly: '#e8d7b0', accent: '#141210', mark: ['#141210', '#d8891e'], pat: 5 },
+  shark: { name: 'Sharkmouth', price: 900, top: '#7b8791', camo: '#8a1612', belly: '#a8b0b6', accent: '#8a1612', mark: ['#c8cdd1', '#8a1612'], pat: 11 },
+  airshow: { name: 'Airshow', price: 1000, top: '#e9e7e0', camo: '#b3201c', belly: '#1d3f86', accent: '#1d3f86', mark: ['#1d3f86', '#e9e7e0'], gloss: 0.7, pat: 6, third: '#1d3f86' },
+  testpilot: { name: 'Test Pilot', price: 1000, top: '#e6e4dc', camo: '#e8601c', belly: '#e6e4dc', accent: '#e8601c', mark: ['#141414', '#e8601c'], gloss: 0.8, pat: 7 },
+  racer: { name: 'Air Racer', price: 1200, top: '#b3201c', camo: '#e9e6dc', belly: '#e9e6dc', accent: '#f2c230', mark: ['#f2c230', '#141210'], gloss: 0.7, pat: 8, third: '#f2c230' },
+  metal: { name: 'Bare Metal', price: 1500, top: '#b4b8bc', camo: '#2f3526', belly: '#b4b8bc', accent: '#1d3f86', mark: ['#1d3f86', '#b4b8bc'], orm: true, pat: 9 }
 };
 const reliefs = [];
 function relief(body) { // height picture for the skin: grey is flush, dark is a gap between panels, light dots are rivet heads, soft blotches are metal that is not quite flat
@@ -297,25 +297,26 @@ let skinBase = 'assets/';
 // 'hi' and 'lo' are each a mesh, or a group of meshes when the model has several materials.
 export function loadSkins(base = 'assets/') { skinBase = base; const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // a model that fails to load leaves its aircraft code-built
   const arms = loader.loadAsync(base + 'weapons.glb').then(f => armed(f.scene)).catch(() => {});   // before any aircraft, which are dressed once
-  return Promise.allSettled(Object.keys(SKIN).map(key => loader.loadAsync(`${base}${key}.glb${SKIN[key].petals ? '?70' : ''}`).then(async f => { await arms; const k = {}; f.scene.traverse(o => { const n = o.userData.name; if (/^(hi|lo|far|well|cone|petal_(hi|lo)|(hub|blades|leg|tail)_(hi|lo|far))$/.test(n)) k[n] = o; }); if (k.hi && k.lo) { if (SKIN[key].petals) for (const o of [k.hi, k.lo, k.far]) surveyed(o, SKIN[key].plain ? undefined : borrowed); skins[key] = k; } })).concat(loader.loadAsync(base + 'gear.glb').then(f => { f.scene.updateMatrixWorld(true); f.scene.traverse(o => { if (/_(hi|lo|far)$/.test(o.name)) LEGS[o.name] = o; }); }), loadCrew(base)));
+  return Promise.allSettled(Object.keys(SKIN).map(key => loader.loadAsync(`${base}${key}.glb${{ peregrine: '?71', condor: '?70' }[key] || ''}`).then(async f => { await arms; const k = {}; f.scene.traverse(o => { const n = o.userData.name; if (/^(hi|lo|far|well|cone|petal_(hi|lo)|(hub|blades|leg|tail)_(hi|lo|far))$/.test(n)) k[n] = o; }); if (k.hi && k.lo) { if (SKIN[key].petals) for (const o of [k.hi, k.lo, k.far]) surveyed(o, SKIN[key].plain ? undefined : borrowed); skins[key] = k; } })).concat(loader.loadAsync(base + 'gear.glb').then(f => { f.scene.updateMatrixWorld(true); f.scene.traverse(o => { if (/_(hi|lo|far)$/.test(o.name)) LEGS[o.name] = o; }); }), loadCrew(base)));
 }
-const FOE = new THREE.Color(0.6, 0.5, 0.47), tint = (sc, jet) => { const k = c => Math.min(1.9, Math.max(0.35, c)), a = new THREE.Color(sc.top), b = new THREE.Color(PAINT[jet ? 'jet0' : 'prop0'].top); return a.setRGB(k(a.r / b.r), k(a.g / b.g), k(a.b / b.b)); };   // what a scheme does to a jet's own paint
+const FOE = new THREE.Color(0.6, 0.5, 0.47), tint = sc => { const k = c => Math.min(1.9, Math.max(0.35, c)), a = new THREE.Color(sc.top), b = new THREE.Color(PAINT.prop0.top); return a.setRGB(k(a.r / b.r), k(a.g / b.g), k(a.b / b.b)); };   // what a scheme does to a propeller fighter's own paint
 /** A jet's own shade (tools/jets.py): how much of the sky each point sees, in intakes and wheel bays, under the wings, between the nozzles. Pale paint throws light about in there, so pale is never as dark as black is. */
 const shaded = sh => { sh.vertexShader = 'attribute float _shade; varying float vShade;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vShade = _shade;'); sh.fragmentShader = 'varying float vShade;\n' + sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
   { float s_ = clamp(vShade, 0.0, 1.0); reflectedLight.indirectDiffuse *= s_ / (1.0 - diffuseColor.rgb * (1.0 - metalnessFactor) * (1.0 - s_)); reflectedLight.indirectSpecular *= computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), s_, material.roughness); }`); };
-const bothOf = sh => { panelled(sh); shaded(sh); };
+/** A jet's paint. The order is the other way round in the shader: what comes last here is laid on first. */
+const coated = (key, pictured, sc) => sh => { pictured ? marked(sh) : panelled(sh); shaded(sh); livery(sh, key, sc || null, pictured ? 'pictured' : key); };
 let NOZZLE; const nozzle = src => NOZZLE ||= gleam(Object.assign(air(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: src.metalness, roughness: src.roughness }), shaded, 'shaded'), { userData: { shade: true } }));   // heat-stained steel, whatever the scheme
 function paint(key, team, scheme, src) { // one material per look: the model's own paint, tinted or with another skin for the other side or for a scheme bought in the hangar
-  if (src.name === 'nozzle') return nozzle(src); const jet = !DESIGN[key].prop, own = src.name === 'skin', id = jet || own ? `${key}/${team}/${scheme}/${src.uuid}` : src.uuid; if (paints.has(id)) return paints.get(id);   // own: the propeller fighters' painted sheet, which every scheme has its own version of. The jets keep their pictures: a scheme is a tint
+  if (src.name === 'nozzle') return nozzle(src); const jet = !DESIGN[key].prop, own = src.name === 'skin', id = jet || own ? `${key}/${team}/${scheme}/${src.uuid}` : src.uuid; if (paints.has(id)) return paints.get(id);   // own: the propeller fighters' painted sheet, which every scheme has its own version of. The jets keep their own paint: a scheme is laid over it in the shader
   const own_ = src.isMeshPhysicalMaterial ? THREE.MeshStandardMaterial.prototype.copy.call(new THREE.MeshStandardMaterial(), src) : src.clone();   // a second coat of lacquer makes a shader the graphics driver needs three to four seconds for, twice
   if (own_.normalMap) own_.normalMap.channel = 0;   // the Peregrine's fuselage names a second layout its packed file no longer has (the two were the same): read there, its panel lines and rivets were flat
-  const m = air(own_), sc = scheme !== 'standard' && SCHEMES[scheme], tone = () => tint(sc, jet);
+  const m = air(own_), sc = scheme !== 'standard' && SCHEMES[scheme];
   if (m.transparent) { m.userData.pane = true; m.color.set(jet ? 0xc9b98a : 0x9aa5aa); m.metalness = 1; m.roughness = 0.05; m.envMapIntensity = 1.3; m.opacity = 1; air(m, clear, 'pane'); }   // canopy glass
-  else if (jet) { const plan = m.userData.plan = !!SKIN[key].plain || src.name === 'flat'; m.userData.shade = true; air(m, plan ? bothOf : shaded, plan ? 'panelled' : 'shaded'); }
+  else if (jet) { const plan = m.userData.plan = !!SKIN[key].plain || src.name === 'flat'; m.userData.shade = true; air(m, coated(key, !plan, sc), plan ? 'panelled' : 'coated'); }
   if (own) { const file = sc ? scheme : team ? 'foe' : '', swap = (file, done) => new THREE.TextureLoader().load(`${skinBase}skins/${key}_${file}.webp`, t => { const o = m.map; t.flipY = o.flipY; t.wrapS = o.wrapS; t.wrapT = o.wrapT; t.anisotropy = o.anisotropy; t.channel = o.channel; done(t); m.needsUpdate = true; }, undefined, () => {});
-    if (sc) m.color.copy(tone()); else if (team) m.color.setRGB(0.95, 0.78, 0.6);   // a tint until the skin has arrived, and for good if it never does
+    if (sc) m.color.copy(tint(sc)); else if (team) m.color.setRGB(0.95, 0.78, 0.6);   // a tint until the skin has arrived, and for good if it never does
     if (file) swap(file, t => { t.colorSpace = m.map.colorSpace; m.map = t; m.color.setRGB(1, 1, 1); }); if (sc.orm) swap(scheme + '_orm', t => { m.roughnessMap = m.metalnessMap = m.aoMap = t; }); if (sc.gloss) m.roughness *= sc.gloss; }
-  else if (jet && !m.transparent) { if (sc) { m.color.multiply(tone()); if (sc.gloss) m.roughness *= sc.gloss; if (sc.orm && m.metalness < 0.9) { m.metalness = 0.92; m.metalnessMap = null; m.roughness = Math.min(m.roughness, 0.5); } } else if (team) m.color.multiply(FOE); }
+  else if (jet && !m.transparent) { if (sc) { if (sc.gloss) m.roughness *= sc.gloss; if (sc.orm && m.metalness < 0.9) { m.metalness = 0.92; m.metalnessMap = null; m.roughness = Math.min(m.roughness, 0.5); } } else if (team) m.color.multiply(FOE); }
   paints.set(id, gleam(m)); return m;
 }
 const rich = P => P.own && (!detail.lite || !!SKIN[P.key].fold);   // the propeller fighters' full shape is lighter than the jets' light one
@@ -357,7 +358,7 @@ function applySkin(g) { const P = g.userData, S = SKIN[P.key], K = skins[P.key];
     g.add(gl); gl.position.set(x, y, z0 - 0.05); gl.scale.setScalar(r0 - 0.06); gl.layers.mask = g.layers.mask; });   // the flame and the view up the pipe stand in the model's own nozzles
   P.tips[0].set(-S.tip[0], S.tip[1], S.tip[2]); P.tips[1].set(S.tip[0], S.tip[1], S.tip[2]);
   load(g);
-  board(g, P.key, () => furnished(g)); if (!detail.far) { P.crew = seated(P.key, detail.parked); if (P.crew) { P.crew.layers.mask = g.layers.mask; g.add(P.crew); } }
+  board(g, P.key, () => furnished(g)); if (!detail.far) { P.crew = seated(P.key, detail.parked); if (P.crew) { P.crew.layers.mask = g.layers.mask; g.add(P.crew); if (P.key === 'condor' && !P.own) cleared(g); } }
 }
 // What it carries, where sim.js says it hangs (`hang`): each weapon by itself, everything they hang from in one piece. Only your own throw shadows, the others' are too small to see.
 function load(g) { const P = g.userData, jet = !SKIN[P.key].prop, racks = [], put = (w, into) => { w.castShadow = P.own; w.layers.mask = g.layers.mask; into.add(w); return w; };
@@ -366,7 +367,7 @@ function load(g) { const P = g.userData, jet = !SKIN[P.key].prop, racks = [], pu
     if (shape === 'pod' && P.hi) { const all = weaponGeo('tips'), t = new THREE.BufferGeometry(); Object.assign(t.attributes, all.attributes); t.setIndex(all.index); w.userData.tips = put(mesh(t, weaponMat()), w).geometry; } }   // the seven rockets in your own pods, counted down as they go
   P.racks = put(mesh(mergeGeometries(racks) || weaponGeo(), weaponMat()), g); (P.fine ||= []).push(P.racks); hue(P, P.scheme); }
 const UNDER = { peregrine: '#8d9499', condor: '#9aa1a6' };   // the colour of the jets' undersides, which are pictures
-function hue(P, scheme) { const c = P.racks?.geometry.attributes.color, jet = UNDER[P.key], sc = scheme !== 'standard' && SCHEMES[scheme], k = new THREE.Color(jet || (sc || PAINT['prop' + P.team]).belly); if (!c) return; if (jet && sc) k.multiply(tint(sc, true)); else if (jet && P.team) k.multiply(FOE); for (let i = 0; i < c.count; i++) c.setXYZ(i, k.r, k.g, k.b); c.needsUpdate = true; }   // racks and rails wear the paint of the wing over them
+function hue(P, scheme) { const c = P.racks?.geometry.attributes.color, jet = UNDER[P.key], sc = scheme !== 'standard' && SCHEMES[scheme], k = new THREE.Color(jet || (sc || PAINT['prop' + P.team]).belly); if (!c) return; if (jet && sc) { if (sc.pat < 11) k.set(sc.belly); } else if (jet && P.team) k.multiply(FOE); for (let i = 0; i < c.count; i++) c.setXYZ(i, k.r, k.g, k.b); c.needsUpdate = true; }   // racks and rails wear the paint of the wing over them
 const petals = {}; function petal(key, hi) { const id = key + !!hi; return petals[id] ||= (o => { const k = o.geometry.clone(), A = k.attributes.position, f = new Float32Array(A.count * 3); o.updateMatrix(); for (let i = 0; i < A.count; i++) vA.fromBufferAttribute(A, i).applyMatrix4(o.matrix).toArray(f, i * 3); k.setAttribute('position', new THREE.BufferAttribute(f, 3)); return k; })(skins[key][hi ? 'petal_hi' : 'petal_lo']); }
 function lay(ring, tilt) { const r = ring.userData.r; if (Math.abs((ring.userData.tilt ?? 9) - tilt) < 0.002) return; ring.userData.tilt = tilt;   // hinge each petal about the pipe's rim
   petalTilt.makeRotationY(tilt).setPosition(r, 0, 0); for (let k = 0; k < ring.count; k++) ring.setMatrixAt(k, petalAt.makeRotationZ(k / ring.count * Math.PI * 2).multiply(petalTilt)); ring.instanceMatrix.needsUpdate = true; }
@@ -392,16 +393,17 @@ export const dress = suit => { SUIT = suit; PIT?.suit.color.set(suit); tailor(su
 // From the cockpit a propeller fighter goes without its own windscreen frame and hood, whose bars stand outside ours: the triangles wholly between two z and above a height (SKIN[key].hood).
 function opened(geo, [z0, z1, y], M) { const A = geo.attributes.position, I = geo.index.array, keep = []; for (let i = 0; i < I.length; i += 3) { let inside = 0; for (let k = 0; k < 3; k++) { vA.fromBufferAttribute(A, I[i + k]).applyMatrix4(M); inside += vA.z > z0 && vA.z < z1 && vA.y > y; } if (inside < 3) keep.push(I[i], I[i + 1], I[i + 2]); }
   const k = new THREE.BufferGeometry(); for (const n in geo.attributes) k.setAttribute(n, geo.attributes[n]); k.setIndex(keep); k.boundingSphere = geo.boundingSphere; return k; }
-// The heavy jet's own model has a front cockpit, dark blocks in plain greys (its paint is never quite grey): ours stands in its place.
-function emptied(geo, P, M) { const A = geo.attributes.position, C = geo.attributes.color, I = geo.index.array, { y, z } = P.eye, keep = []; for (let i = 0; i < I.length; i += 3) { vA.set(0, 0, 0); for (let k = 0; k < 3; k++) vA.add(vB.fromBufferAttribute(A, I[i + k])); vA.multiplyScalar(1 / 3).applyMatrix4(M); if (Math.abs(C.getX(I[i]) - C.getZ(I[i])) < 0.015 && Math.abs(vA.x) < 0.5 && vA.y > y - 1.3 && vA.y < y + 0.1 && vA.z > z - 1.34 && vA.z < z + 0.5) continue; keep.push(I[i], I[i + 1], I[i + 2]); }
+// The heavy jet's own model has two places in it, dark blocks in plain greys (its paint is never quite grey): ours stand there instead, in front only in your own.
+function emptied(geo, own, M) { const A = geo.attributes.position, C = geo.attributes.color, I = geo.index.array, [y, z] = eyeOf('condor'), keep = []; for (let i = 0; i < I.length; i += 3) { vA.set(0, 0, 0); for (let k = 0; k < 3; k++) vA.add(vB.fromBufferAttribute(A, I[i + k])); vA.multiplyScalar(1 / 3).applyMatrix4(M); if (Math.abs(C.getX(I[i]) - C.getZ(I[i])) < 0.015 && vA.y > y - 1.3 && vA.y < y + 0.1 && (vA.z > z + 0.5 ? vA.z < z + 2.15 && Math.abs(vA.x) < 0.42 : own && Math.abs(vA.x) < 0.5 && vA.z > z - 1.34)) continue; keep.push(I[i], I[i + 1], I[i + 2]); }
   const k = new THREE.BufferGeometry(); for (const n in geo.attributes) k.setAttribute(n, geo.attributes[n]); k.setIndex(keep); k.boundingSphere = geo.boundingSphere; return k; }
-const bare = new Map();
-function furnished(g) { const P = g.userData; if (P.key === 'condor' && !P.bare) { P.bare = true; g.updateWorldMatrix(true, true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(); for (const o of solid(P.skin)) { if (o.material.name !== 'flat') continue; const was = o.geometry; o.geometry = bare.get(was) || bare.set(was, emptied(was, P, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))).get(was); const b = P.body?.find(b => b[0] === o); if (b) b[1] = o.geometry; } }
+const bare = [new Map(), new Map()];
+function cleared(g) { const P = g.userData, done = bare[+!!P.own]; g.updateWorldMatrix(true, true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(); for (const o of solid(P.skin)) { if (o.material.name !== 'flat') continue; const was = o.geometry; o.geometry = done.get(was) || done.set(was, emptied(was, P.own, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))).get(was); const b = P.body?.find(b => b[0] === o); if (b) b[1] = o.geometry; } }
+function furnished(g) { const P = g.userData; if (P.key === 'condor' && !P.back) { P.back = behind(); P.back.castShadow = true; g.add(P.back); cleared(g); }
   enter(g, !!P.inPit); }
 /** Into the cockpit and out of it: the aircraft is drawn in a pass of its own from there (layer 1), without the pilot's head. A model's own nose and wings are what the pilot sees. Left out: its glass (he looks through it across the whole screen, which cost 3 ms at 3440 by 1440) and, in a propeller fighter, its own bare cockpit, which stands where ours does. */
 export function enter(g, on) { const P = g.userData, real = !!(P.skin && P.kit); P.inPit = on; g.traverse(o => { if (!o.userData.late && !o.isLight) o.layers.set(on ? 1 : 0); }); if (P.pilot) P.pilot.visible = !on;
   if (P.skin) { P.skin.visible = !on || real; P.frame.visible = on && !real; for (const o of solid(P.skin)) { if (o.material === ghost || o.material.userData.pane || (P.hub && o.material.name === 'plain')) o.visible = !on; else if (P.hub && !o.userData.mark && !o.userData.turn) o.geometry = on ? o.userData.cut ||= opened(o.userData.whole ||= o.geometry, SKIN[P.key].hood, new THREE.Matrix4().copy(g.matrixWorld).invert().multiply(o.matrixWorld)) : o.userData.whole || o.geometry; } }
-  if (P.kit) { P.cabin.visible = on; P.cabin.position.set(0, ...(on ? [P.eye.y, P.eye.z] : P.seat)); if (P.hub) for (const [n, o] of Object.entries(P.kit)) if (o?.isObject3D && !['rig', 'stick', 'lever'].includes(n)) o.visible = on; P.kit.helmet.visible = !on; IN.value = +on; } }
+  if (P.kit) { P.cabin.visible = on; P.cabin.position.set(0, ...(on ? [P.eye.y, P.eye.z] : P.seat)); if (P.hub) for (const [n, o] of Object.entries(P.kit)) if (o?.isObject3D && !['rig', 'stick', 'lever'].includes(n)) o.visible = on; if (P.back) P.kit.bows.visible = P.kit.mirrors.visible = on; P.kit.helmet.visible = !on; IN.value = +on; } }
 export const reskin = groups => groups.forEach(applySkin);
 export const repaint = (g, scheme) => { const P = g.userData; if (P.skin) { clad(P, P.skin, scheme); hue(P, scheme); const was = P.scheme; P.scheme = scheme; letter(g); P.scheme = was; } };   // the hangar tries a scheme on before you buy it // for aircraft built before their model arrived
 
@@ -505,7 +507,7 @@ export function animateAircraft(g, ac, dt, far = false, near = false) { // far: 
   if (p.vanes) for (const o of p.vanes) { const u = o.userData; let a = 0; for (const [k, by] of u.turn) a += by * (ac[k] || 0); o.quaternion.setFromAxisAngle(u.axis, a); o.position.copy(u.home).applyQuaternion(o.quaternion).add(u.at); }   // ailerons, flaps, tailplanes and rudders about their hinges
   if (p.stick) { p.stick.rotation.set(ac.stick.pitch * 0.2, 0, -ac.stick.roll * 0.2); p.lever.position.z = p.lever.userData.z - 0.1 * ac.thr;
     vA.set(1, 0, 0).applyQuaternion(ac.quat); vB.set(0, 1, 0).applyQuaternion(ac.quat); p.adi.rotation = Math.atan2(-vA.y, vB.y); p.adi.offset.y = Math.asin(Math.max(-1, Math.min(1, vA.set(0, 0, -1).applyQuaternion(ac.quat).y))) * 0.57; } // the attitude display follows the real horizon
-  if (p.crew) { const whole = !!p.kit && (p.inPit || near); if (p.kit) p.cabin.visible = whole; p.crew.visible = !whole && !far; }
+  if (p.crew) { const whole = !!p.kit && (p.inPit || near); if (p.kit) p.cabin.visible = whole; if (p.back) p.back.visible = whole; p.crew.visible = !whole && !far; }
   if (p.kit && p.cabin.visible) fly(p.kit, ac);
   if (p.hub) { const rpm = ac.alive ? 6 + ac.thr * 34 : 0; p.blades.rotation.z -= rpm * dt * 6.28; if (p.boss) p.boss.rotation.z = p.blades.rotation.z; p.blades.visible = !ac.alive; p.disc.visible = ac.alive; p.disc.material.opacity = 1 + Math.max(0, 14 - rpm) * 0.15; p.disc.rotation.z += dt * 2.3; p.disc.material.color.copy(AIR.uHaze.value).multiplyScalar(0.6); }
   const blink = performance.now() % 1300; p.lights[0].visible = p.lights[1].visible = ac.alive; p.lights[2].visible = ac.alive && blink < 90;

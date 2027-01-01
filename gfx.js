@@ -11,6 +11,7 @@ import { POSTS } from './isles.js'; import { FIRES, X as HX, Z as HZ } from './h
 import { createWeather } from './weather.js'; import { OPEN_GLSL, ACROSS, DOWN, LAYERS } from './skylight.js';
 
 // Uniforms every material shares: where the sun is and what the air looks like.
+export const BEHIND = { uBehind: { value: null }, uBehindOn: { value: 0 }, uBehindM: { value: new THREE.Matrix4() } };   // what the cockpit's mirrors show: the picture, whether there is one, and the way from the cabin's axes into it
 export const AIR = {
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uHaze: { value: new THREE.Color(0.6, 0.7, 0.8) }, uGlow: { value: new THREE.Color(1, 0.7, 0.4) },
   uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uFine: { value: 1 }, uStray: { value: 0 }, uNoise: { value: null }, uVol: { value: null }, uBounce: { value: new THREE.Color(0, 0, 0) }, uOpen: { value: new THREE.Data3DTexture(new Uint8Array([191, 128, 128, 128]), 1, 1, 1) }, uCover: { value: 0.4 },
@@ -82,7 +83,7 @@ float noise3(vec3 x) { vec3 p = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 *
 float patchy(vec2 x) { vec2 i = floor(x), f = x - i; return textureLod(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r; }
 // Snow the wind has left on level ground: long tongues, broken up at their edges. much: from 0 (bare) to 1 (covered). px: how much ground a pixel covers.
 float blown(vec2 p, float much, float px) { vec2 w = vec2(p.x * 0.94 + p.y * 0.34, p.y * 0.94 - p.x * 0.34) + (patchy(p * 0.05) - 0.5) * 5.0;
-  float n = patchy(w * vec2(0.05, 0.3)) * 0.46 + patchy(w * vec2(0.2, 1.1) + 31.0) * 0.32 * (1.0 - smoothstep(0.6, 2.0, px)) + patchy(p * 5.0) * 0.14 * (1.0 - smoothstep(0.08, 0.3, px)) + 0.04; float t = 0.86 - much * 0.8; return max(smoothstep(t - 0.05, t + 0.05 + 0.1 * smoothstep(0.3, 3.0, px), n), 0.4 * smoothstep(t - 0.2, t, n)); }   // and a thin veil round each
+  float n = patchy(w * vec2(0.05, 0.3)) * 0.46 + patchy(w * vec2(0.2, 1.1) + 31.0) * 0.32 * (1.0 - smoothstep(0.6, 2.0, px)) + patchy(w * vec2(1.6, 7.0) + 9.0) * 0.14 * (1.0 - smoothstep(0.08, 0.3, px)) + 0.04; float t = 0.86 - much * 0.8; return max(smoothstep(t - 0.05, t + 0.05 + 0.1 * smoothstep(0.3, 3.0, px), n), 0.4 * smoothstep(t - 0.2, t, n)); }   // and a thin veil round each
 // What the season leaves on things (uCap): snow in clumps with a clear edge, sand as a film. up: which way the surface faces. need: how level it must be to hold. foot: how much has gathered against the thing's foot.
 float lain(vec3 p, vec3 up, float need, float foot) { vec2 q = p.xz + p.y * 0.37; float soft = uCap.b > 0.5 ? 0.05 : 0.2; if (foot <= 0.0 && up.y < need - soft - 0.3) return 0.0;   // too steep for any of it: most of a street is walls
   float t = up.y + (patchy(q * 0.8) - 0.5) * 0.4 + (patchy(q * 3.7) - 0.5) * 0.14 + (patchy(q * 15.0) - 0.5) * 0.05; return uCap.w * max(smoothstep(need - soft, need + soft, t), uCap.b > 0.5 ? foot : 0.0); }
@@ -250,7 +251,7 @@ const GROUND = { temperate: [0.1, 0.13, 0.1], autumn: [0.18, 0.12, 0.06], winter
 const PLACE = { autumn: { sun: 0.7, haze: 2.4, tint: [1.08, 1, 0.88], cover: 0.05, warm: 0.22 }, winter: { sun: 0.42, haze: 1.6, tint: [0.94, 0.99, 1.06], cover: 0.02, cap: [0.8, 0.84, 0.9, 0.95] }, spring: { sun: 0.95, haze: 0.8, tint: [0.97, 1, 1.02], cover: 0.03 },
   desert: { sun: 1.3, haze: 2.6, tint: [1.2, 1, 0.76], cover: -0.2, warm: 0.12, cap: [0.42, 0.3, 0.17, 0.45] }, tropic: { sun: 1.4, haze: 1.5, tint: [0.96, 1.02, 1.03], cover: 0.06 } };
 const LENS_FRAG = `
-layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uFlow, uIce, uBolt, uOwn, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; uniform sampler2D uFrost; varying vec2 vUv;
+layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uFlow, uIce, uBolt, uOwn, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; uniform vec4 uDim; uniform sampler2D uFrost; varying vec2 vUv;
 //DEPTH
 #include <tonemapping_pars_fragment>
 vec3 film(vec3 c) { c = clamp(AgXToneMapping(c * 1.35), 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -268,6 +269,7 @@ void main() {
     // shortcut: done on the finished picture, so it also wobbles anything in front of the wake; give it the depth buffer if that ever shows
     vec2 pa = (vUv - uHeatA) * vec2(uAspect, 1.0), ba = (uHeatB - uHeatA) * vec2(uAspect, 1.0); float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
     float w = uHeat * (1.0 - smoothstep(0.0, uHeatR * (0.7 + h), length(pa - ba * h))) * (1.0 - 0.55 * h);
+    float l = length(ba); w *= max(smoothstep(0.0, uHeatR, dot(pa, ba) / max(l, 1e-3)), 1.0 - smoothstep(uHeatR, 2.0 * uHeatR, l));   // it begins at the nozzle: seen from the side the tail ahead of it stands still (it came out torn), seen from behind the nozzle lies in it
     c += w * 0.0024 * vec2(sin(vUv.y * 210.0 + uT * 37.0) + sin(vUv.y * 83.0 - uT * 23.0), cos(vUv.x * 170.0 - uT * 29.0)); }
   float ice = 0.0, crys = 0.0, rim = 0.0, glint = 0.0;
   if (uDrops + uIce > 0.0 && zAt(ivec2(vUv * uSize)) > 1.0) { vec2 c0 = c, q = (vUv - 0.5) * vec2(uAspect, 1.0); float R = length(q) + 1e-4;
@@ -291,7 +293,8 @@ void main() {
       col /= W; } }
   col *= 1.0 - 0.45 * clamp(rim, -1.0, 1.0) + 0.7 * min(glint, 1.0);
   if (ice > 0.0) { vec3 b = vec3(0.0); for (int i = 0; i < 6; i++) { float w = float(i) * 1.047 + crys * 3.0; b += min(texture2D(tDiffuse, clamp(uv + vec2(cos(w), sin(w)) * vec2(1.0 / uAspect, 1.0) * 0.03, 0.0, 1.0)).rgb, 4.0); } b /= 6.0; col = mix(col, mix(b, vec3(dot(b, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.96, 1.0, 1.05), 0.6) * (1.05 + 0.9 * crys) + dot(b, vec3(0.1)), ice * clamp(0.62 + 0.55 * crys, 0.0, 1.0)); }   // ice scatters: what is behind it is a glow
-  col = film(col + texture2D(tBloom, uv).rgb * 0.05);
+  col += texture2D(tBloom, uv).rgb * 0.05; if (uDim.x > 0.0) { float L = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, L * uDim.w * vec3(0.72, 1.0, 1.75), uDim.x * (1.0 - smoothstep(uDim.y, uDim.z, col.r))); }   // after dark an eye sees shapes and no colour: what only the moon lights turns grey and blue, what a lamp lights keeps its own
+  col = film(col);
   // The sun in the lens: a glow, a streak across the frame and faint reflections inside the glass. It dims when something covers the sun.
   if (uSunVis > 0.0) {
     float seen = uSunVis * smoothstep(0.55, 0.95, dot(film(texture2D(tDiffuse, clamp(uSunUv, 0.0, 1.0)).rgb), vec3(0.3333)));
@@ -371,11 +374,11 @@ export function createStage(canvas) {
   // Every light is on every layer: if two passes of a frame see a different number of lights, three.js looks up every material in the world again (4 ms a frame on the owner's laptop).
   const pitCam = new THREE.PerspectiveCamera(); pitCam.layers.set(1); sun.layers.enableAll(); const sc = sun.shadow.camera, sh = sun.shadow;
   let glow, lit = 0;   // the light of guns and flares throws no shadow, so the cockpit walls have to be put between it and the panel by hand
-  const pit = { enabled: false, get on() { return this.enabled; }, camera: pitCam, before() { const e = pitCam.projectionMatrix.elements;
+  const pit = { enabled: false, cabin: null, get on() { return this.enabled; }, camera: pitCam, before() { const e = pitCam.projectionMatrix.elements;
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
     sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; cast(span); } };
-  const lensU = { uT: { value: 0 }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
+  const lensU = { uT: { value: 0 }, uDim: { value: new THREE.Vector4(0, 0.001, 0.02, 1.7) }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
@@ -406,6 +409,7 @@ export function createStage(canvas) {
     falling = weather; AIR.uWet.value = weather === 'rain' ? 1 : 0; AIR.uFlakes.value = weather === 'snow' ? 1 : 0; AIR.uLamps.value = time.lamps || 0; AIR.uNight.value = time.moon ? 1 : 0;
     const el = time.elev * Math.PI / 180, az = time.az * Math.PI / 180, dir = AIR.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)); castShadows(dir);
     const u = sky.material.uniforms; u.turbidity.value = time.turbidity; u.rayleigh.value = time.rayleigh; u.mieCoefficient.value = time.mie || 0.005; lensU.uWarm.value = time.warm || 0; u.mieDirectionalG.value = 0.82; u.sunPosition.value.copy(dir);
+    { const d = lensU.uDim.value, sand = land === 'desert'; d.y = sand ? 0.004 : 0.001; d.z = sand ? 0.03 : 0.02; d.w = sand ? 1.6 : 1.7; }   // sand sends back some red by moonlight too: at the threshold of green lands it came out in brown and blue patches
     lensU.uExposure.value = time.exposure;
     // Light the world with the sky itself, and read the haze colours off its horizon.
     skyScene.add(sky);
@@ -414,7 +418,7 @@ export function createStage(canvas) {
     const away = new THREE.Color(), toward = new THREE.Color();
     look(-dir.z, 0.03, dir.x, away); look(dir.x, 0.05, dir.z, toward); look(-dir.x * 0.3, 1, -dir.z * 0.3, AIR.uZenith.value);
     scene.add(sky);
-    if (P.tint) { const t = new THREE.Color(...P.tint); away.multiply(t); toward.multiply(t); } AIR.uHaze.value.copy(away); AIR.uGlow.value.copy(toward).sub(away).multiplyScalar(0.9); AIR.uGlow.value.r = Math.max(0, AIR.uGlow.value.r); AIR.uGlow.value.g = Math.max(0, AIR.uGlow.value.g); AIR.uGlow.value.b = Math.max(0, AIR.uGlow.value.b);
+    if (P.tint && !time.moon) { const t = new THREE.Color(...P.tint); away.multiply(t); toward.multiply(t); } AIR.uHaze.value.copy(away); AIR.uGlow.value.copy(toward).sub(away).multiplyScalar(0.9); AIR.uGlow.value.r = Math.max(0, AIR.uGlow.value.r); AIR.uGlow.value.g = Math.max(0, AIR.uGlow.value.g); AIR.uGlow.value.b = Math.max(0, AIR.uGlow.value.b);
     AIR.uHazeK.value = time.haze; AIR.uCover.value = SKY.cover = time.cover; post.cloudU.uMistK.value = ({ golden: 1, day: 0.45, dusk: 0.8, night: 0.6 }[name] ?? 1) * ({ autumn: 1.5, spring: 1.2, desert: 0, tropic: 1.3 }[land] ?? 1) * (weather === 'rain' ? 1.6 : 1);
     // Sunlight reddens and dims as it sinks: it comes through more air (so many times the thickness overhead), and the air takes blue first, then green.
     // On a clear day a face turned to the sun gets three to five times the light of the whole sky (tests: light.js numbers in CLAUDE.md): that is what makes a shadow read as one.
@@ -453,6 +457,17 @@ export function createStage(canvas) {
     const lawn = scene.getObjectByName('grass'), hide = [lawn, N.group, weather.fall].filter(o => o?.visible), mirrored = AIR.uReflectOn.value; for (const o of hide) o.visible = false; AIR.uReflect.value = blank; AIR.uReflectOn.value = 0; AIR.uNear.value = null; renderer.shadowMap.autoUpdate = false; sky.position.copy(N.at); veil.position.copy(N.at); veil.scale.setScalar(40); scene.add(veil);
     for (let n = fresh ? 6 : 1; n--; side = (side + 1) % 6) { cube.texture.generateMipmaps = !n; renderer.setRenderTarget(cube, side); renderer.clear(); renderer.render(scene, eyes.children[side]); }
     renderer.setRenderTarget(null); scene.remove(veil); veil.position.set(0, 0, 0); veil.scale.setScalar(1); sky.position.copy(camera.position); renderer.shadowMap.autoUpdate = true; AIR.uReflect.value = mirror.texture; AIR.uReflectOn.value = mirrored; AIR.uNear.value = cube.texture; for (const o of hide) o.visible = true; }
+  // What the cockpit's mirrors show: the world behind the pilot and his own tail, drawn small from his eye about 20 times a second, without the cockpit. Each mirror looks its picture up by where it throws his glance (pit.js), so it may be bent and hang anywhere.
+  const astern = new THREE.WebGLRenderTarget(320, 224, { type: THREE.HalfFloatType }), rear = new THREE.PerspectiveCamera(56, 320 / 224, 0.5, 160000), about = new THREE.Quaternion(0, 1, 0, 0), behindAt = new THREE.Vector3(); for (const l of [1, 2, 3]) rear.layers.enable(l); let seen = 0;
+  BEHIND.uBehind.value = astern.texture; BEHIND.uBehindM.value.makeRotationFromQuaternion(about).premultiply(rear.projectionMatrix);
+  // A mirror is a hand wide, so whatever would come out smaller than about three of its points is left out of it: the town and the parked aircraft from two kilometres up cost more than the rest of the picture. Of what is many things in one (a block of houses, a row of aircraft) the single thing counts.
+  const inView = THREE.Frustum.prototype.intersectsObject, ball = new THREE.Sphere(); let glance = false;
+  THREE.Frustum.prototype.intersectsObject = function (o) { if (glance && o.isMesh) { const many = o.isInstancedMesh && o.boundingSphere, g = o.geometry.boundingSphere, block = o.name.startsWith('far '); if (g) { ball.copy(many || g).applyMatrix4(o.matrixWorld); const one = block ? 10 : many ? g.radius : ball.radius; if (one < 0.006 * (ball.center.distanceTo(rear.position) - (many || block ? ball.radius : 0))) return false; } } return inView.call(this, o); };
+  function behind(whole) { const C = pit.cabin, on = BEHIND.uBehindOn; if (!C || !(whole || pit.enabled && !lite && !stage.room?.on)) { on.value = 0; return; } if (!whole && on.value && Math.abs(AIR.uTime.value - seen) < 0.04) return; seen = AIR.uTime.value;
+    C.updateWorldMatrix(true, false); C.matrixWorld.decompose(rear.position, rear.quaternion, behindAt); behindAt.copy(rear.position); rear.quaternion.multiply(about); rear.updateMatrixWorld();
+    const hide = [scene.getObjectByName('grass'), weather.fall, C].filter(o => o?.visible), mirrored = AIR.uReflectOn.value; for (const o of hide) o.visible = false; AIR.uReflect.value = blank; AIR.uReflectOn.value = 0; renderer.shadowMap.autoUpdate = false; veil.position.copy(behindAt); veil.scale.setScalar(40); scene.add(veil); weather.px(rear, astern.height);
+    glance = !whole; renderer.setRenderTarget(astern); renderer.clear(); renderer.render(scene, rear); renderer.setRenderTarget(null); glance = false; weather.px(camera, drawnH);
+    scene.remove(veil); veil.position.set(0, 0, 0); veil.scale.setScalar(1); renderer.shadowMap.autoUpdate = true; AIR.uReflect.value = mirror.texture; AIR.uReflectOn.value = mirrored; for (const o of hide) o.visible = true; on.value = 1; }
   // Everything there is, for one frame behind the loading screen: what is out of the picture, switched off (the afterburner's flame, a missile's smoke, the cockpit) or has nothing to show yet. Left out, it cost its half second the first time it was seen in flight.
   function bare(root) { const undo = [], set = (o, k, v) => { const was = o[k]; if (was === v) return; o[k] = v; undo.push(() => { o[k] = was; }); }; camera.layers.enable(1); undo.push(() => camera.layers.disable(1));
     root.traverse(o => { if (o.isLight) return; set(o, 'visible', true); if (!o.material) return; set(o, 'frustumCulled', false); if (o.isInstancedMesh && !o.count) set(o, 'count', 1); const g = o.geometry; if (g.drawRange.count === 0) set(g.drawRange, 'count', 3); if (g.instanceCount === 0) set(g, 'instanceCount', 1); });
@@ -467,7 +482,7 @@ export function createStage(canvas) {
     weather.update(dt, camera, falling, drawnH, mist); lens.uFlow.value = (lens.uFlow.value + dt * Math.min(1.8, weather.speed / 130)) % 4096; lens.uIce.value = stage.ice;
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
     cast(reach(focus, movers)); sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
-    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = lens.uIce.value = 0; const shut = !open; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); } post.render(dt, movers, room, undo.length > 0); }); if (shut) open = false; for (const f of undo) f(); pace(dt);
+    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = lens.uIce.value = 0; lens.uDim.value.x = room?.on ? 0 : AIR.uNight.value * 0.8; const shut = !open; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); behind(all); } post.render(dt, movers, room, undo.length > 0); }); if (shut) open = false; for (const f of undo) f(); pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
   // Where the browser can time the graphics chip, a slow processor is not mistaken for slow graphics.
