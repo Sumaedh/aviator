@@ -416,8 +416,8 @@ export function aimAt(ac, dir, dt = 1 / 60, out = ac.input) {
   // The sideways path error is taken where it will be once a roll-out is done, so the bank comes off before the path arrives, not after.
   const k = AIM.k * V, wMax = s.gMax * G;
   let Fx = clamp(k * (ex - ac.beta + AIM.tr * (ax - rp)) + V * ax, -wMax, wMax) + G * upB.x, Fy = clamp(k * (ey + ac.alpha - hold) + V * ay, -wMax, wMax) + G * upB.y;
-  if (off < 0.5 && dir.y * V >= ac.vel.y) Fy = Math.max(Fy, 0.35 * G);                                     // a little below the nose: push, do not roll onto its back
-  else if (off < 0.5) { const n = Math.hypot(upB.x, upB.y), u = (Fx * upB.x + Fy * upB.y) / n; if (u < 0.25 * G && n > 0.2) {   // and below the flight path as well: push, whichever way the wings lie. Lift that points down pulls the other way in a bank, so a little to the side is a little bank away from it; only well to the side is worth rolling toward and pulling
+  const PUSH = s.jet ? 0.45 : 0.75; if (off < PUSH && dir.y * V >= ac.vel.y) Fy = Math.max(Fy, 0.35 * G);                                     // a little below the nose: push, do not roll onto its back
+  else if (off < PUSH) { const n = Math.hypot(upB.x, upB.y), u = (Fx * upB.x + Fy * upB.y) / n; if (u < 0.25 * G && n > 0.2 && upB.y > 0) {   // and below the flight path as well: push, whichever way the wings lie. Lift that points down pulls the other way in a bank, so a little to the side is a little bank away from it; only well to the side is worth rolling toward and pulling
     const r = (Fx * upB.y - Fy * upB.x) / n, w = clamp(2 * Math.abs(r) / Math.max(-u, 0.5 * G) - 1, 0, 1), R_ = r * (w + (1 - w) * clamp(4 * u / G, -1, 1)), U_ = Math.max(w * 0.25 * G + (1 - w) * Math.abs(u), 0.25 * G); Fx = (R_ * upB.y + U_ * upB.x) / n; Fy = (U_ * upB.y - R_ * upB.x) / n; } }
   out.roll = clamp(AIM.kr / s.tauRoll * Math.atan2(Fx, Fy) / s.pMax, -1, 1);
   // Pitch: the angle of attack that puts the nose on the point. While the path is still swinging up behind the nose that angle is shrinking,
