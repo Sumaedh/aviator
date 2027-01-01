@@ -488,7 +488,7 @@ function updateCamera(dt) {
     camera.up.copy(camUp); camera.lookAt(c.copy(rp).addScaledVector(camDir, 400).addScaledVector(UP, h));
     fov = 58 + (save.fov || 0) + clamp(speed / 380, 0, 1) * 12 + p.ab * 5;
   }
-  shake = Math.max(0, shake - dt * 2.2); const s = (shake + (mode === 'fly' && p.alive ? clamp((speed - 150) / 900, 0, 0.12) * (p.agl < 150 ? 2 : 1) + p.ab * 0.05 + Math.max(0, p.g - 6) * 0.04 + (p.sep > 0.25 && !p.onGround ? 0.5 : 0) : 0)) * (save.shake ?? 1); // the airframe shakes when the wing stalls
+  shake = Math.max(0, shake - dt * 2.2); const s = (shake + (mode === 'fly' && p.alive ? clamp((speed - 150) / 900, 0, 0.12) * (p.agl < 150 ? 2 : 1) + p.ab * 0.05 + Math.max(0, p.g - 6) * 0.04 + (p.onGround ? 0 : p.sep > 0.25 ? 0.5 : p.buffet * 0.16 + Math.min(0.25, Math.abs(p.airRoll) * 0.6 + Math.abs(p.airUp) * 0.05)) : 0)) * (save.shake ?? 1); // the airframe shakes when the wing stalls
   if (s > 0) { camera.rotateX((Math.random() - 0.5) * 0.012 * s); camera.rotateY((Math.random() - 0.5) * 0.012 * s); camera.rotateZ((Math.random() - 0.5) * 0.02 * s); }
   const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive, P = entry?.group.userData; stage.pit.enabled = inPit;
   if (P && !!P.inPit !== inPit) enter(entry.group, inPit);

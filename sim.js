@@ -144,7 +144,7 @@ export class Aircraft {
   reset() {
     const s = this.spec;
     Object.assign(this, { thr: 0.8, ab: 0, thrust: 0, shaft: 0, washQ: 0, swirl: 0, gearDown: false, gear: 0, flaps: 0, flapsDown: false, hp: s.hp, alive: true, onGround: false, wow: 0, alpha: 0, beta: 0, alphaDot: 0, betaDot: 0, sep: 0,
-      g: 1, ias: 0, mach: 0, agl: 1000, ammo: s.gun.ammo, stores: { ...s.stores }, flares: s.flares, gunHeat: 0, airTime: 9, trapped: false, cat: false, crashed: null, crashWhy: null, touchdown: null,
+      g: 1, ias: 0, mach: 0, agl: 1000, ammo: s.gun.ammo, stores: { ...s.stores }, flares: s.flares, gunHeat: 0, airTime: 9, trapped: false, cat: false, torn: 0, airUp: 0, airRoll: 0, buffet: 0, crashed: null, crashWhy: null, touchdown: null,
       de: 0, da: 0, dr: 0, trimE: 0, aBias: 0, aimA: null, aimT: 0, cdStores: 0, holdPsi: 0, psiI: 0, steerAngle: 0, fuel: s.fuelMax * 0.8, mass: s.mass });
     this.omega.set(0, 0, 0); this.omegaDot.set(0, 0, 0);
   }
@@ -180,7 +180,7 @@ export class Aircraft {
     atmosphere(this.pos.y, A);
     qi.copy(q).invert();
     if (env.wind) env.wind(this.pos, wind, this.agl); else wind.set(0, 0, 0);
-    vb.copy(v).sub(wind).applyQuaternion(qi);                               // velocity through the air, in body axes
+    vb.copy(v).sub(wind).applyQuaternion(qi); vb.y -= this.airUp;                               // velocity through the air, in body axes
     const V = vb.length(), qbar = 0.5 * A.rho * V * V;
     this.ias = V * Math.sqrt(A.rho / 1.225);
     const k = Math.min(1, 8 * dt);                                           // hands and levers take time to move
@@ -283,10 +283,11 @@ export class Aircraft {
     const ctlM = s.jet ? 1 : 1 - 0.75 * ss(0.66, 0.84, M);                               // hinged controls lose their bite in compressible flow
     const kM = 1 + 1.6 * ss(0.95, 1.5, M), hb = this.agl / s.b, ge = hb < 1 ? (16 * hb) ** 2 / (1 + (16 * hb) ** 2) : 1; // ground effect trims induced drag
     const dw = s.tail.eps * (alpha - s.aZero) * (1 - this.sep), flap = this.flaps, slip = 2 * this.washQ / rho;
+    const roll = o.z - this.airRoll, lost = this.torn * (1 - this.hp / s.hp) * 0.35;                       // somebody's wake turns the air under the wings (battle.js, wash()); and how much of a wing is shot away, right above zero
     Fb.set(0, 0, 0); Tb.set(0, 0, 0); let sep = 0;
     for (const p of s.surfaces) {
       const rz = p.wing ? p.z + aft : p.z;
-      const lx = vb.x + o.y * rz - o.z * p.y, ly = vb.y + o.z * p.x - o.x * rz; let lz = vb.z + o.x * p.y - o.y * p.x;       // this surface's own velocity through the air
+      const lx = vb.x + o.y * rz - o.z * p.y, ly = vb.y + roll * p.x - o.x * rz; let lz = vb.z + o.x * p.y - o.y * p.x;       // this surface's own velocity through the air
       if (p.wash && lz < 1) lz = -Math.sqrt(lz * lz + slip * p.wash);                                                         // plus the propeller's slipstream
       const ul = -lz; let fx = 0, fy = 0, fz = 0;
       if (p.vert) {
@@ -297,14 +298,14 @@ export class Aircraft {
         const q = 0.5 * rho * (ul * ul + ly * ly); let x = Math.atan2(-ly, ul) - p.zero + p.dih * Math.atan2(lx, Math.abs(ul) + 1) + p.flap * flap - p.ail * this.da * ctlM;
         if (p.tail) x -= dw + p.elev * this.de * (p.elev < 1 ? ctlM : 1);
         const c = liftCurve(x, p.a * fM, p.a0, p.sharp), sn = Math.sin(x), kk = p.wing ? p.k * kM * ge : p.k;
-        const lift = q * p.area * c.cl, D = q * p.area * (kk * c.cl * c.cl * (1 - c.sep) + 1.8 * sn * sn * c.sep), n = Math.hypot(ly, lz) || 1;
+        const whole = p.wing && lost * p.x > 0 ? 1 - Math.abs(lost) : 1, lift = q * p.area * whole * c.cl, D = q * p.area * (kk * c.cl * c.cl * (1 - c.sep) + 1.8 * sn * sn * c.sep), n = Math.hypot(ly, lz) || 1;
         fy = lift * -lz / n - D * ly / n; fz = lift * ly / n - D * lz / n;
         if (p.wing) sep += c.sep * 0.25;
       }
       Fb.x += fx; Fb.y += fy; Fb.z += fz;
       Tb.x += p.y * fz - rz * fy; Tb.y += rz * fx - p.x * fz; Tb.z += p.x * fy - p.y * fx;
     }
-    this.sep = sep;
+    this.sep = sep; this.buffet = ss(0.68, 1, alpha / s.alphaStall) * clamp(this.ias / s.vStall - 0.8, 0, 1);      // the flow over the wing begins to shake before it lets go: what a pilot feels near the limit
     const dmg = 1 - this.hp / s.hp, wave = (s.jet ? 1.35 : 7) * ss(s.jet ? 0.88 : 0.68, s.jet ? 1.08 : 0.9, M) * (1 - 0.22 * ss(1.2, 2.2, M));
     const cd0 = s.cd0 * (1 + wave) + this.cdStores + this.gear * 0.022 + flap * 0.035 + (s.jet && this.wow < 0.25 ? this.input.brake * 0.06 : 0) + dmg * 0.02;
     if (V > 0.5) { const kd = qbar * s.S * cd0 / V; Fb.x -= kd * vb.x; Fb.y -= kd * vb.y; Fb.z -= kd * vb.z; }

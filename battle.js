@@ -79,7 +79,7 @@ export class Battle {
     this.time += dt;
     for (const ac of this.aircraft) {
       if (ac.alive) { this.pilot(ac, dt); this.weapons(ac, dt); if (ac.turrets) this.gunners(ac, dt); }
-      const was = ac.alive; ac.step(dt, this.env);
+      const was = ac.alive; this.wash(ac); ac.step(dt, this.env);
       if (this.solid && !ac.crashed && !ac.remote) this.solid.touch(ac, dt);                                // buildings, trees, masts, ships, vehicles (solid.js)
       if (was && !ac.alive) this.killed(ac, null, ac.crashWhy || 'crashed');
       if (!ac.alive && ac.crashed && !ac.wreckDone) { ac.wreckDone = true; this.events.push({ type: 'explosion', wreck: ac, pos: ac.pos.clone(), size: 26 * Math.sqrt(ac.spec.scale || 1), water: ac.crashed === 'water', ground: ac.crashed !== 'water' && ac.pos.y - Math.max(0, terrainHeight(ac.pos.x, ac.pos.z)) < 9 }); }
@@ -88,6 +88,22 @@ export class Battle {
     this.stepBullets(dt); this.stepMissiles(dt); this.stepGround(dt);
     for (let i = this.flares.length - 1; i >= 0; i--) { const fl = this.flares[i]; fl.life -= dt; fl.age += dt; fl.vel.y -= 6 * dt; fl.vel.multiplyScalar(1 - 1.5 * dt); fl.pos.addScaledVector(fl.vel, dt); if (fl.life <= 0) this.flares.splice(i, 1); }
   }
+
+  /** The wake of whoever flew here: two whirls of air a little less than his span apart, sinking behind him, as strong as the lift he made. Inside them the air goes down, outside it comes up, and one wing in each rolls an aircraft over. */
+  wash(ac) {
+    ac.airUp = ac.airRoll = 0; if (!ac.alive || ac.remote || ac.onGround) return; let L = 0, R = 0; const half = ac.spec.b * 0.35;
+    for (const o of this.aircraft) {
+      if (o === ac || !o.alive || o.onGround || o.waiting || (o.pos.x - ac.pos.x) ** 2 + (o.pos.z - ac.pos.z) ** 2 > 1.4e6) continue; const V = o.vel.length(), b0 = o.spec.b * 0.785; if (V < 40) continue;
+      const back = a.copy(ac.pos).sub(o.pos).dot(o.vel) / -V; if (back < o.spec.b || back > 1200) continue; const t = back / V, S = o.mass * G * clamp(o.g, -3, 9) / (airDensity(o.pos.y) * V * b0) / 6.2832;   // S: circulation over two pi
+      a.addScaledVector(o.vel, t).addScaledVector(b.copy(o.omega).applyQuaternion(o.quat).cross(o.vel), -0.5 * t * t);                                                // from where he was then, his turn counted in
+      const x = a.dot(c.set(1, 0, 0).applyQuaternion(o.quat)), y = a.dot(d.set(0, 1, 0).applyQuaternion(o.quat)) + S / b0 * t; if (x * x + y * y > 9 * b0 * b0) continue;
+      e.set(1, 0, 0).applyQuaternion(ac.quat); f.set(0, 1, 0).applyQuaternion(ac.quat); const ex = e.dot(c), ey = e.dot(d), ux = f.dot(c), uy = f.dot(d), core = (0.05 * b0 + 0.01 * back) ** 2;
+      for (const w of [-half, half]) { let u = 0; for (const k of [-1, 1]) { const px = x + ex * w - k * b0 / 2, py = y + ey * w, r = k * S / (px * px + py * py + core); u += r * (px * uy - py * ux); } if (w < 0) L += u; else R += u; }
+    }
+    const k = ac.realistic ? 0.5 : 0.25; if (L || R) { ac.airUp = clamp((L + R) * k, -12, 12); ac.airRoll = clamp((R - L) / half * k, -1.5, 1.5); }   // half of it for whoever does not fly Realistic
+  }
+  /** A round or a splinter struck `ac` at v (from his middle, world axes): which wing it tears (torn: -1 left to 1 right; sim.js takes the lift away, as far as he is damaged). */
+  tear(ac, v, n) { ac.torn = clamp(ac.torn + clamp(v.dot(way_.set(1, 0, 0).applyQuaternion(ac.quat)) / ac.spec.radius * 2, -1, 1) * n / ac.spec.hp * 1.5, -1, 1); }
 
   // Two aircraft in the same place destroy each other. Pilots of one side who are not the player keep clear of each other by themselves.
   midair(dt) { const A = this.aircraft; for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) { const p = A[i], q = A[j]; if (!p.alive || !q.alive || (p.remote && q.remote) || (p.team === q.team && !p.player && !q.player)) continue;
@@ -252,7 +268,7 @@ export class Battle {
         const tt = clamp(-(rx * vx + ry * vy + rz * vz) / (vx * vx + vy * vy + vz * vz), 0, dt), R = ac.spec.radius * 0.62;
         if ((rx + vx * tt) ** 2 + (ry + vy * tt) ** 2 + (rz + vz * tt) ** 2 < R * R) {
           dead = true; this.events.push({ type: 'spark', pos: a.set(P[o], P[o + 1], P[o + 2]).clone(), on: ac });
-          if (ac.alive) this.hurt(ac, B.dmg[i], this.aircraft[B.owner[i]] || null, 'guns'); break;
+          if (ac.alive) { this.tear(ac, a.set(rx + vx * tt, ry + vy * tt, rz + vz * tt), B.dmg[i]); this.hurt(ac, B.dmg[i], this.aircraft[B.owner[i]] || null, 'guns'); } break;
         }
       }
       if (!dead && P[o + 1] < 3000) {
@@ -282,7 +298,7 @@ export class Battle {
           const turn = Math.min(acc, lim) * dt / Math.max(speed, 100);
           m.vel.addScaledVector(e, dt).setLength(speed * (1 - turn * 0.35)); dir.copy(m.vel).normalize();     // turning costs speed
           const rr = t.spec ? t.spec.radius * 0.5 : 2;
-          if (dist < W.fuse + rr || (dist < 60 && dist > m.lastDist)) { if (t.engines) { at_.copy(m.pos).sub(t.pos).applyQuaternion(qi.copy(t.quat).invert()); this.engine(t, W.dmg, 1e3); } m.struck = t; if (t.spec) this.hurt(t, W.dmg * clamp(1.6 - dist / 25, 0.3, 1), m.owner.spec ? m.owner : null, 'missile'); this.explode(m, 12); continue; }
+          if (dist < W.fuse + rr || (dist < 60 && dist > m.lastDist)) { if (t.engines) { at_.copy(m.pos).sub(t.pos).applyQuaternion(qi.copy(t.quat).invert()); this.engine(t, W.dmg, 1e3); } m.struck = t; if (t.spec) { if (!t.spec.boxes) this.tear(t, a.copy(m.pos).sub(t.pos), W.dmg); this.hurt(t, W.dmg * clamp(1.6 - dist / 25, 0.3, 1), m.owner.spec ? m.owner : null, 'missile'); } this.explode(m, 12); continue; }
           m.lastDist = dist;
         }
       } else if (t) m.target = null;
