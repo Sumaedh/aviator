@@ -18,6 +18,7 @@ export function film(src, size) {
   const done = new Promise(ok => { over = ok; }), finish = whole => { if (off.signal.aborted) return; off.abort(); clearInterval(watch); over({ whole, at: v.currentTime }); v.pause(); words.forEach(w => w.pause()); box.classList.remove('on'); setTimeout(() => { v.removeAttribute('src'); box.remove(); }, 900); };
   const ready = new Promise((ok, no) => { v.addEventListener('canplaythrough', ok, on); v.addEventListener('loadedmetadata', () => setTimeout(ok, 3000), on); v.addEventListener('error', no, on); }); ready.catch(() => {});   // a phone fetches no more than the beginning before it is touched
   for (const e of ['playing', 'pause', 'waiting', 'seeked', 'timeupdate']) v.addEventListener(e, keep, on); v.addEventListener('ended', () => finish(true), on); v.addEventListener('error', () => finish(false), on);
+  const each = () => { if (off.signal.aborted) return; keep(); requestAnimationFrame(each); }; requestAnimationFrame(each);   // and before every picture the page itself draws: the first one after it has stood still then has the right words
   document.addEventListener('visibilitychange', () => { if (went) document.hidden ? v.pause() : v.play().catch(() => finish(false)); }, on);
   const watch = setInterval(() => { same = went && !document.hidden && v.currentTime === last ? same + 1 : 0; last = v.currentTime; if (same >= 8) finish(false); }, 1000);
   document.body.append(box);
