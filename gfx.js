@@ -322,11 +322,12 @@ void main() {
 Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { get: () => true, set() {} });
 /** Auto's judgement, a frame at a time: `judge(dt, gpu, was)` returns the share of the screen's width the world should be drawn at, `was` for no change. `gpu` is the graphics chip's own time in seconds, 0 where the browser cannot say.
  *  Every change of size makes all the pictures anew and costs a frame or two, so it goes down at once to what fits, up only when there is a lot to gain, and more and more slowly the more often going up has not lasted.
- *  Where the chip's time is not known and a picture of a third of the points comes no sooner, something else sets the pace (a phone saving its battery draws 30 a second whatever is asked): the size goes back to where it was and that pace is the one to keep. */
+ *  Where the chip's time is not known and a picture of a third of the points comes no sooner, something else sets the pace (a phone saving its battery draws 30 a second whatever is asked): the size goes back to where it was and that pace is the one to keep.
+ *  Not where frames take so long that they are counted short (0.1 s at most, in `frame()`): there nothing shows whether smaller helps, and smaller it stays. */
 export function pacer(least = 0.3) { let avg = 1 / 60, wait = 0, calm = 0, patience = 4, rose = false, from = 0, slow = 0, pace = 0;
   return (dt, gpu, was) => { avg += (dt - avg) * 0.06; wait += dt; if (wait < (gpu > 0.025 ? 0.7 : 1.5)) return was;                    // a new size gets a moment to settle before it is judged
     if (avg < pace * 0.8) pace = 0; const late = avg > Math.max(1 / 52, pace * 1.2) && (!gpu || gpu > avg * 0.55), spare = avg < 1 / 50 && (!gpu || gpu < 0.0095); calm = spare ? calm + dt : 0; let want = was; if (!late) from = 0; else if (!from) { from = was; slow = avg; }
-    if (late && !gpu && (was < from * 0.58 || was <= least) && avg > slow * 0.9) { want = from; pace = avg; from = 0; }
+    if (late && !gpu && (was < from * 0.58 || was <= least) && avg > slow * 0.9 && avg < 0.06) { want = from; pace = avg; from = 0; }
     else if (late) { want *= gpu ? Math.min(0.94, Math.max(0.55, Math.sqrt(0.0125 / gpu))) : Math.max(0.78, 0.94 / 60 / avg); if (rose && wait < 25) patience = Math.min(60, patience * 2); }   // timed graphics: straight to the size that fits, not a step at a time
     else if (calm > (gpu ? patience : patience * 1.5)) want *= gpu ? Math.min(1.4, Math.sqrt(0.0125 / gpu)) : 1.1;
     want = Math.min(1, Math.max(least, want)); if (Math.abs(want - was) < 0.01) return was; rose = want > was; wait = calm = 0; avg = 1 / 58; return want; }; }
