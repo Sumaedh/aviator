@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { weaponGeo, weaponMat, armed, rack, STORE_SHAPE, RACK, HANG, PER_TUBE } from './weapons.js';
 import { surveyed, borrowed, panelled, marked, livery } from './panels.js';
-import { IN, board, fly, loadCrew, seated, tailor } from './pit.js';
+import { IN, behind, board, fly, loadCrew, seated, tailor } from './pit.js';
 
 // A skin stretched over cross-sections. Each station: z, width, height, y offset, e (2 = ellipse, higher = boxier).
 export function loft(stations, seg = 24, hole) { // hole = [z0, z1]: leave the top open between those stations, for a cockpit
@@ -358,7 +358,7 @@ function applySkin(g) { const P = g.userData, S = SKIN[P.key], K = skins[P.key];
     g.add(gl); gl.position.set(x, y, z0 - 0.05); gl.scale.setScalar(r0 - 0.06); gl.layers.mask = g.layers.mask; });   // the flame and the view up the pipe stand in the model's own nozzles
   P.tips[0].set(-S.tip[0], S.tip[1], S.tip[2]); P.tips[1].set(S.tip[0], S.tip[1], S.tip[2]);
   load(g);
-  board(g, P.key, () => furnished(g)); if (!detail.far) { P.crew = seated(P.key, detail.parked); if (P.crew) { P.crew.layers.mask = g.layers.mask; g.add(P.crew); } }
+  board(g, P.key, () => furnished(g)); if (!detail.far) { P.crew = seated(P.key, detail.parked); if (P.crew) { P.crew.layers.mask = g.layers.mask; g.add(P.crew); if (P.key === 'condor' && !P.own) cleared(g); } }
 }
 // What it carries, where sim.js says it hangs (`hang`): each weapon by itself, everything they hang from in one piece. Only your own throw shadows, the others' are too small to see.
 function load(g) { const P = g.userData, jet = !SKIN[P.key].prop, racks = [], put = (w, into) => { w.castShadow = P.own; w.layers.mask = g.layers.mask; into.add(w); return w; };
@@ -393,11 +393,12 @@ export const dress = suit => { SUIT = suit; PIT?.suit.color.set(suit); tailor(su
 // From the cockpit a propeller fighter goes without its own windscreen frame and hood, whose bars stand outside ours: the triangles wholly between two z and above a height (SKIN[key].hood).
 function opened(geo, [z0, z1, y], M) { const A = geo.attributes.position, I = geo.index.array, keep = []; for (let i = 0; i < I.length; i += 3) { let inside = 0; for (let k = 0; k < 3; k++) { vA.fromBufferAttribute(A, I[i + k]).applyMatrix4(M); inside += vA.z > z0 && vA.z < z1 && vA.y > y; } if (inside < 3) keep.push(I[i], I[i + 1], I[i + 2]); }
   const k = new THREE.BufferGeometry(); for (const n in geo.attributes) k.setAttribute(n, geo.attributes[n]); k.setIndex(keep); k.boundingSphere = geo.boundingSphere; return k; }
-// The heavy jet's own model has a front cockpit, dark blocks in plain greys (its paint is never quite grey): ours stands in its place.
-function emptied(geo, P, M) { const A = geo.attributes.position, C = geo.attributes.color, I = geo.index.array, { y, z } = P.eye, keep = []; for (let i = 0; i < I.length; i += 3) { vA.set(0, 0, 0); for (let k = 0; k < 3; k++) vA.add(vB.fromBufferAttribute(A, I[i + k])); vA.multiplyScalar(1 / 3).applyMatrix4(M); if (Math.abs(C.getX(I[i]) - C.getZ(I[i])) < 0.015 && Math.abs(vA.x) < 0.5 && vA.y > y - 1.3 && vA.y < y + 0.1 && vA.z > z - 1.34 && vA.z < z + 0.5) continue; keep.push(I[i], I[i + 1], I[i + 2]); }
+// The heavy jet's own model has two places in it, dark blocks in plain greys (its paint is never quite grey): ours stand there instead, in front only in your own.
+function emptied(geo, own, M) { const A = geo.attributes.position, C = geo.attributes.color, I = geo.index.array, [y, z] = eyeOf('condor'), keep = []; for (let i = 0; i < I.length; i += 3) { vA.set(0, 0, 0); for (let k = 0; k < 3; k++) vA.add(vB.fromBufferAttribute(A, I[i + k])); vA.multiplyScalar(1 / 3).applyMatrix4(M); if (Math.abs(C.getX(I[i]) - C.getZ(I[i])) < 0.015 && vA.y > y - 1.3 && vA.y < y + 0.1 && (vA.z > z + 0.5 ? vA.z < z + 2.15 && Math.abs(vA.x) < 0.42 : own && Math.abs(vA.x) < 0.5 && vA.z > z - 1.34)) continue; keep.push(I[i], I[i + 1], I[i + 2]); }
   const k = new THREE.BufferGeometry(); for (const n in geo.attributes) k.setAttribute(n, geo.attributes[n]); k.setIndex(keep); k.boundingSphere = geo.boundingSphere; return k; }
-const bare = new Map();
-function furnished(g) { const P = g.userData; if (P.key === 'condor' && !P.bare) { P.bare = true; g.updateWorldMatrix(true, true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(); for (const o of solid(P.skin)) { if (o.material.name !== 'flat') continue; const was = o.geometry; o.geometry = bare.get(was) || bare.set(was, emptied(was, P, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))).get(was); const b = P.body?.find(b => b[0] === o); if (b) b[1] = o.geometry; } }
+const bare = [new Map(), new Map()];
+function cleared(g) { const P = g.userData, done = bare[+!!P.own]; g.updateWorldMatrix(true, true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(); for (const o of solid(P.skin)) { if (o.material.name !== 'flat') continue; const was = o.geometry; o.geometry = done.get(was) || done.set(was, emptied(was, P.own, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))).get(was); const b = P.body?.find(b => b[0] === o); if (b) b[1] = o.geometry; } }
+function furnished(g) { const P = g.userData; if (P.key === 'condor' && !P.back) { P.back = behind(); P.back.castShadow = true; g.add(P.back); cleared(g); }
   enter(g, !!P.inPit); }
 /** Into the cockpit and out of it: the aircraft is drawn in a pass of its own from there (layer 1), without the pilot's head. A model's own nose and wings are what the pilot sees. Left out: its glass (he looks through it across the whole screen, which cost 3 ms at 3440 by 1440) and, in a propeller fighter, its own bare cockpit, which stands where ours does. */
 export function enter(g, on) { const P = g.userData, real = !!(P.skin && P.kit); P.inPit = on; g.traverse(o => { if (!o.userData.late && !o.isLight) o.layers.set(on ? 1 : 0); }); if (P.pilot) P.pilot.visible = !on;
@@ -506,7 +507,7 @@ export function animateAircraft(g, ac, dt, far = false, near = false) { // far: 
   if (p.vanes) for (const o of p.vanes) { const u = o.userData; let a = 0; for (const [k, by] of u.turn) a += by * (ac[k] || 0); o.quaternion.setFromAxisAngle(u.axis, a); o.position.copy(u.home).applyQuaternion(o.quaternion).add(u.at); }   // ailerons, flaps, tailplanes and rudders about their hinges
   if (p.stick) { p.stick.rotation.set(ac.stick.pitch * 0.2, 0, -ac.stick.roll * 0.2); p.lever.position.z = p.lever.userData.z - 0.1 * ac.thr;
     vA.set(1, 0, 0).applyQuaternion(ac.quat); vB.set(0, 1, 0).applyQuaternion(ac.quat); p.adi.rotation = Math.atan2(-vA.y, vB.y); p.adi.offset.y = Math.asin(Math.max(-1, Math.min(1, vA.set(0, 0, -1).applyQuaternion(ac.quat).y))) * 0.57; } // the attitude display follows the real horizon
-  if (p.crew) { const whole = !!p.kit && (p.inPit || near); if (p.kit) p.cabin.visible = whole; p.crew.visible = !whole && !far; }
+  if (p.crew) { const whole = !!p.kit && (p.inPit || near); if (p.kit) p.cabin.visible = whole; if (p.back) p.back.visible = whole; p.crew.visible = !whole && !far; }
   if (p.kit && p.cabin.visible) fly(p.kit, ac);
   if (p.hub) { const rpm = ac.alive ? 6 + ac.thr * 34 : 0; p.blades.rotation.z -= rpm * dt * 6.28; if (p.boss) p.boss.rotation.z = p.blades.rotation.z; p.blades.visible = !ac.alive; p.disc.visible = ac.alive; p.disc.material.opacity = 1 + Math.max(0, 14 - rpm) * 0.15; p.disc.rotation.z += dt * 2.3; p.disc.material.color.copy(AIR.uHaze.value).multiplyScalar(0.6); }
   const blink = performance.now() % 1300; p.lights[0].visible = p.lights[1].visible = ac.alive; p.lights[2].visible = ac.alive && blink < 90;

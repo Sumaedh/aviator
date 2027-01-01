@@ -1,7 +1,7 @@
 // The cockpit: a hand sent somewhere arrives there, or as near as the arm reaches, however the body is turned; dials read true and never backwards; the model files have the parts the code moves.
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { limb, read, MPH, FPM, RPM, NEEDLES } from '../pit.js';
+import { limb, read, MPH, FPM, RPM, NEEDLES, framed } from '../pit.js';
 let ok = true; const check = (what, good) => { if (!good) { ok = false; console.log('FAILED', what); } };
 const root = new THREE.Object3D(), [a, b, c] = [0, 1, 2].map(() => new THREE.Object3D()); root.rotation.set(0.3, 1.1, -0.4); root.add(a); a.add(b); b.add(c); a.position.set(0.2, 0.5, 0); b.position.set(0.05, -0.3, 0.04); b.rotation.x = -0.5; c.position.set(0, -0.27, 0); root.updateMatrixWorld(true);
 const arm = limb(root, a, b, c), from = a.getWorldPosition(new THREE.Vector3()), at = new THREE.Vector3(), sent = o => { arm.to(o); root.updateMatrixWorld(true); return c.getWorldPosition(at).distanceTo(o); };
@@ -19,4 +19,8 @@ for (const [f, vanes] of [['peregrine.glb', ['tail_r', 'tail_l', 'flap_r', 'flap
   has(f, ['hi', 'lo', 'far', 'cone', 'petal_hi', 'petal_lo', ...vanes]); const d = readFileSync(new URL('../assets/' + f, import.meta.url)), J = JSON.parse(d.subarray(20, 20 + d.readUInt32LE(12)));
   for (const n of vanes) { const x = J.nodes.find(o => o.name === n)?.extras; check(`${f}: ${n} has its hinge`, x?.at?.length === 3 && Math.abs(Math.hypot(...(x.axis || [])) - 1) < 1e-3 && Object.keys(x.turn).length > 0 && Object.keys(x.turn).every(k => ['de', 'da', 'dr', 'flaps'].includes(k))); }
   for (const m of J.meshes) if (m.name !== 'cone') for (const p of m.primitives) check(`${f}: ${m.name} without its shade is black`, p.attributes._SHADE !== undefined); }
+for (const key of ['peregrine', 'condor']) {   // the jets' canopy frames and mirrors: under the glass, out of the way ahead, and the mirrors throw the glance from the eye backwards
+  const [frame, glass] = framed(key), p = new THREE.Vector3(), n = new THREE.Vector3(); let wide = 0, high = -9, ahead = 99; for (const g of [frame, glass]) for (let i = 0; i < g.attributes.position.count; i++) { p.fromBufferAttribute(g.attributes.position, i); wide = Math.max(wide, Math.abs(p.x)); high = Math.max(high, p.y); if (p.z < 0) ahead = Math.min(ahead, p.angleTo(new THREE.Vector3(0, 0, -1)) * 180 / Math.PI); }
+  check(`${key}: the frame stays under the glass (${wide.toFixed(3)}, ${high.toFixed(3)})`, wide < 0.5 && high < 0.24); check(`${key}: nothing within 20 degrees of straight ahead (${ahead.toFixed(1)})`, ahead > 20);
+  for (let i = 0; i < glass.attributes.position.count; i++) { p.fromBufferAttribute(glass.attributes.position, i).normalize(); n.fromBufferAttribute(glass.attributes.normal, i); if (p.clone().reflect(n).z < 0.75 || p.dot(n) > 0) { check(`${key}: a mirror looks elsewhere`, false); break; } } }
 console.log(ok ? 'all passed' : 'FAILED');
