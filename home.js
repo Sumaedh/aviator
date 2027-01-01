@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { person, dim } from './people.js';
+import { person, dim, self } from './people.js';
 import { CAMS } from './acts.js';
 import { SITE } from './skerry.js';
 
@@ -94,7 +94,7 @@ async function build(renderer, set, base) { const SET = SETS[set], PEAK = SET.pe
       const was = scene.background; scene.background = sky; cast.visible = false; const lights = wicks.filter(f => f.visible); for (const f of [...fires, ...shore, ...lights]) f.visible = false; const old = env; scene.environment = null; env = pm.fromScene(scene, 0, 0.1, 30, { size: 128, position: v.set(...SET.mid) }); scene.environment = env.texture; old?.dispose(); scene.background = was; cast.visible = true; for (const f of lights) f.visible = true; for (const f of fires) f.visible = !!L.fire; for (const o of shore) o.visible = !!L.shore; scene.environmentIntensity = 1; },
     /** what lies about: [kind, x, y, z, turn in degrees, scale] */
     lay(list) { props.clear(); for (const [n, x, y, z, turn = 0, s = 1, tilt = 0] of list) { const o = thing(n); o.position.set(x, y, z); o.rotation.set(0, turn * Math.PI / 180, tilt * Math.PI / 180, 'YXZ'); o.scale.setScalar(s); props.add(o); } },
-    async invite(names) { await Promise.all(names.map(async n => who[n] ||= await person(n, { base }))); cast.clear(); bones.length = 0; for (const n of names) { cast.add(who[n].root); for (const [b, r] of names.length > 5 ? [['Spine1', 0.2], ['Pelvis', 0.2]] : [['Head', 0.12], ['Spine1', 0.19], ['Pelvis', 0.19], ['L_Calf', 0.1], ['R_Calf', 0.1], ['L_Foot', 0.08], ['R_Foot', 0.08]]) if (bones.length < BODIES) { const o = who[n].bone('Bip01_' + b); if (o) bones.push([o, r]); } } },
+    async invite(names) { if (who.pilot && who.pilot.head !== self.head) who.pilot = null; await Promise.all(names.map(async n => who[n] ||= await person(n, { base }))); who.pilot?.dye(self.hair); cast.clear(); bones.length = 0; for (const n of names) { cast.add(who[n].root); for (const [b, r] of names.length > 5 ? [['Spine1', 0.2], ['Pelvis', 0.2]] : [['Head', 0.12], ['Spine1', 0.19], ['Pelvis', 0.19], ['L_Calf', 0.1], ['R_Calf', 0.1], ['L_Foot', 0.08], ['R_Foot', 0.08]]) if (bones.length < BODIES) { const o = who[n].bone('Bip01_' + b); if (o) bones.push([o, r]); } } },
     /** stand the world's camera where the room's is */
     lead(world, at) { world.position.copy(camera.position).applyMatrix4(site).add(v.set(SET.site.x, at, SET.site.z)); world.quaternion.setFromRotationMatrix(site).multiply(camera.quaternion); world.fov = camera.fov; },
     sees() { look(); let r = null; const holed = SET.door ? ajar || swing ? [[SET.door[0], 0, SET.door[1], SET.door[0], 2, SET.door[2]]] : [] : holes;
