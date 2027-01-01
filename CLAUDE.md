@@ -41,6 +41,7 @@ node tests/isles.mjs               # the bridge and its islands, with the relief
 node tests/shore.mjs               # the coast: rocks stand on the ground, boats have water under them and miss one another, gates stand clear of the surf, the runway and the boats ("all passed")
 node tests/halcyon.mjs             # the temple hill: floors, steps and walls of the model where halcyon.js says, land under them, nothing in anything else's way, no gate's cable over the stairs, an autopilot flies the race in all four aircraft ("all passed")
 node tests/home.mjs                # the story's scenes: nobody stands in or walks through furniture, or stands in another person ("all passed")
+node tests/lines.mjs               # no comment stands in the middle of a line and swallows the statements after it ("all passed")
 node tests/trace.mjs swift land    # one flight second by second (hi|turn|cat|to|land|spin|stall); tests/duel.mjs does the same for a duel. tests/relief.mjs is no test: import it first and node has the real relief too
 ```
 
