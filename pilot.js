@@ -11,7 +11,7 @@ export const HELMETS = { white: ['White', '#e8e6df'], black: ['Black', '#17191c'
 export const ARTS = { plain: 'Plain', stripe: 'Stripe', twin: 'Twin stripes', split: 'Two-tone', checker: 'Chequers', rays: 'Chevrons' };
 export const VISORS = { smoke: ['Smoke', '#0b0c0e'], gold: ['Gold mirror', '#d9a441'], blue: ['Blue mirror', '#2f6fd0'], silver: ['Silver mirror', '#cfd3d6'], rose: ['Rose mirror', '#c4506a'] };
 export const SUITS = { olive: ['Olive', '#4a5440'], sand: ['Sand', '#a48f68'], navy: ['Navy', '#1f2c44'], black: ['Black', '#1b1d20'], orange: ['Orange', '#c8571b'], grey: ['Grey', '#9aa0a4'] };
-export const HAIRS = { own: 'Natural', black: ['Black', '#12100f'], dark: ['Dark brown', '#2c1b10'], brown: ['Brown', '#54341c'], blond: ['Blond', '#a98752'], red: ['Red', '#5c2c14'], grey: ['Grey', '#85827e'] };
+export const HAIRS = { own: 'Natural', black: ['Black', '#12100f'], dark: ['Dark brown', '#22150d'], brown: ['Brown', '#432b1a'], blond: ['Blond', '#86704f'], red: ['Red', '#5c2c14'], grey: ['Grey', '#6b6a68'] };
 export const HEADS = { 1: 'pilot', 2: 'pilot1', 3: 'pilot2', 4: 'pilot3', 5: 'pilot4', 6: 'pilot5' };   // the face under the helmet: a file in assets/people each
 export const LOOK = { helmet: 'white', trim: 'red', art: 'stripe', visor: 'gold', suit: 'olive', face: '1', hair: 'own' };
 export const look = o => { const p = { ...LOOK, ...(o && typeof o === 'object' ? o : {}) }; for (const [k, T] of [['helmet', HELMETS], ['trim', HELMETS], ['art', ARTS], ['visor', VISORS], ['suit', SUITS], ['face', HEADS], ['hair', HAIRS]]) if (!T[p[k]]) p[k] = LOOK[k]; return p; };   // a saved look with anything unknown put back to the default
