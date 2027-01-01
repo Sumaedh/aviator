@@ -8,7 +8,7 @@ Object.assign(globalThis, { window: globalThis, __player: () => p, __battle: nul
 const V = THREE.Vector3, w = new V(), D = new V(), kb = { p: 0, r: 0 }, down = (...k) => k.some(x => keys.has(x) || tapped.has(x)) ? 1 : 0;
 const guard = p => { if (p.onGround || p.agl > 60) return; const bank = -w.set(1, 0, 0).applyQuaternion(p.quat).y, cap = clamp((p.agl - 3) / 45, 0.06, 1.2); if (bank > cap) p.input.roll = Math.min(p.input.roll, (cap - bank) * 4); else if (bank < -cap) p.input.roll = Math.max(p.input.roll, (-cap - bank) * 4); };
 function control(dt) {   // main.js control(), the two ways a desktop player has
-  if (p.gearDown && p.airTime > 15 && p.airTime < 16 && p.agl > 60 && p.vel.y > 0 && p.input.throttle > 0.7) p.gearDown = false;   // forgot() in main.js
+  if (B.forgot(p)) p.gearDown = false;
   const kp = down('ArrowDown') - down('ArrowUp'), kr = down('KeyD') - down('KeyA'); kb.p += (kp - kb.p) * Math.min(1, dt * (kp ? 4.5 : 10)); kb.r += (kr - kb.r) * Math.min(1, dt * (kr ? 6 : 12)); const P = Math.abs(kb.p) > 0.02 ? kb.p : 0, r = Math.abs(kb.r) > 0.02 ? kb.r : 0;
   B.front(p, dt); if (by === 'mouse') B.follow(p, aim, dt);
   if (by === 'mouse') D.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); else { const y = Math.atan2(p.vel.x, -p.vel.z) + clamp(r, -1, 1) * 0.9, e = clamp(clamp(P, -1, 1) * 0.95, -1.2, 0.93); D.set(Math.sin(y) * Math.cos(e), Math.sin(e), -Math.cos(y) * Math.cos(e)); }

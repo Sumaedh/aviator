@@ -180,6 +180,8 @@ export class Battle {
   under(q, kind, team, secs) { let best = null, near = NEAR[kind]; for (const g of this.ground) { if (!g.alive || g.team === team || g.quiet || g.parent) continue; const to = g.kind === 'truck' && g.path?.[g.leg || 0]; c.set(0, 0, 0); if (to) { c.set(to[0] - g.pos.x, 0, to[1] - g.pos.z); const l = c.length(); c.multiplyScalar(Math.min(1, 11 * secs / Math.max(1, l))); } const r = Math.hypot(g.pos.x + c.x - q.x, g.pos.z + c.z - q.z); if (r < near) { near = r; best = g; d.copy(c); } } return best; }
   /** Where to point the guns to hit the chosen aircraft, its turn counted in: half a second of 2 g is a wingspan. `out`: a direction from `ac`. */
   solve(ac, out) { const t = ac.target, r = t.pos.distanceTo(ac.pos), s = r / ac.spec.gun.speed; leadDirection(ac.pos, ac.vel, t.pos, t.vel, ac.spec.gun.speed, out); if (!t.omega || !t.alive) return out; way_.copy(t.omega).applyQuaternion(t.quat).cross(t.vel).clampLength(0, 60); return out.multiplyScalar(r).addScaledVector(way_, 0.5 * s * s).normalize(); }
+  /** Assisted: wheels left down after takeoff come up by themselves, a quarter of a minute into a climb or at any speed nobody lands at: with them down there is no help, neither with aiming nor near the ground. */
+  forgot(p, landing) { return p.assist && p.gearDown && !landing && p.airTime > 15 && p.agl > 60 && (p.ias > p.spec.vStall * 2.2 || (p.airTime < 16 && p.vel.y > 0 && p.input.throttle > 0.7)); }
   // Where the player's rounds go. Assisted: if the nose is within `aimHelp` radians of the firing solution on the chosen target, the guns are
   // laid on the solution (as a gunsight that moves the barrels would). Otherwise, and for everyone else, straight down the nose.
   gunLine(ac, out) {
