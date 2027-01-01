@@ -200,8 +200,8 @@ const FINE = `uniform float uFine;
 #define texture2D(s, p) texture(s, p, log2(uFine))
 #define textureGrad(s, p, x, y) textureGrad(s, p, (x) * uFine, (y) * uFine)
 `;
-/** Call on every material: hands it the shared air uniforms, then runs any extra shader edits. */
 export const pools = m => { m.defines.FLOOR = ''; return m; };   // for ground that mirrors what stands on it when it is wet
+/** Call on every material: hands it the shared air uniforms, then runs any extra shader edits. */
 export function air(material, extra, key) {
   material.onBeforeCompile = sh => { Object.assign(sh.uniforms, AIR); extra?.(sh); sh.fragmentShader = FINE + sh.fragmentShader; };
   if (extra) material.customProgramCacheKey = () => key;
@@ -302,6 +302,7 @@ Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { get: () => 
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); renderer.debug.checkShaderErrors = /[?&]test/.test(location.search);   // asking after errors waits for the driver, once for every program
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  { const g = renderer.getContext().getExtension('WEBGL_provoking_vertex'); g?.provokingVertexWEBGL(g.FIRST_VERTEX_CONVENTION_WEBGL); }   // a flat varying takes its value from a triangle's first corner, as Direct3D does it. WebGL's rule is the last one, and for that the browser puts a geometry shader in front of every such material: a second of waiting each at the first draw, and slower ever after
   // Shaders are translated by the graphics driver, a third of a second each on Intel graphics under Windows. three.js waits for each one where it is first used: on a first visit the page stood still for half a minute.
   // Handed over together the driver does them side by side in the background. So while `stage.eager` is on, whatever needs a program that is not done yet is left out of the picture until it is.
   const WAIT = {}, programs = renderer.info.programs, direct = renderer.renderBufferDirect; let open = false;
@@ -445,6 +446,5 @@ export function createStage(canvas) {
     quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); wait = 0; avg = 1 / 58; gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
   const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
-  setTime('golden');
   return stage;
 }
