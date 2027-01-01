@@ -79,7 +79,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
       ${FRAYED}
       ${ISLES_GLSL}
       ${SWARD_GLSL}
-      vec3 mown(vec3 land, vec3 photo, float moist) { return mix(mix(sward(moist), vec3(0.2, 0.15, 0.05), 0.4 * uClimate.z) * photo, land, clamp(uClimate.x + uClimate.y + 0.5 * uTropic, 0.0, 0.9)); }   // kept grass: gardens, which are watered, and the airfield
+      vec3 mown(vec3 land, vec3 photo, float moist) { return mix(mix(sward(moist), vec3(0.2, 0.15, 0.05), 0.4 * uClimate.z) * mix(vec3(dot(photo, vec3(0.333))), photo, 0.5), land, clamp(uClimate.x + uClimate.y + 0.5 * uTropic, 0.0, 0.9)); }   // kept grass: gardens, which are watered, and the airfield
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vWp.x - uHole.x) < uHole.z && abs(vWp.z - uHole.y) < uHole.z) discard;         // a finer grid draws this part
@@ -124,7 +124,8 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0); vec3 crop_ = crop(fr);
           vec2 fm = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z), fdx = vec2(0.8 * dpx.x - 0.6 * dpx.z, 0.6 * dpx.x + 0.8 * dpx.z), fdy = vec2(0.8 * dpy.x - 0.6 * dpy.z, 0.6 * dpy.x + 0.8 * dpy.z);
           bool along = fr > 0.5; vec3 rowsT = textureGrad(uGround, vec3((along ? fm : fm.yx) / 90.0, 7.0), (along ? fdx : fdx.yx) / 90.0, (along ? fdy : fdy.yx) / 90.0).rgb * 4.0;     // crop rows, lying along each field
-          hedge_ = 1.0 - smoothstep(2.0, 4.5, edge - (nFine - 0.5) * 5.0); crop_ *= (fr < 0.3 ? rowsT * mix(vec3(1.0), turf, kC) : fr < 0.55 || fr >= 0.75 ? turf : vec3(dot(rowsT, vec3(0.333))) * mix(vec3(1.0), turf, kC)) * (0.9 + 0.2 * nFine);                              // crop, stubble or pasture, and bare furrows
+          rowsT = mix(vec3(dot(rowsT, vec3(0.333))), rowsT, 0.6 - 0.35 * (uClimate.z + uClimate.w)); vec3 sod_ = mix(vec3(dot(turf, vec3(0.333))), turf, 0.4) * (fr < 0.55 || fr >= 0.75 ? 1.0 - 0.3 * kC : 1.0);   // the photographs give light and dark and little of their own green and red, which on a field in season came out acid and salmon; near by what stands shades its ground
+          hedge_ = 1.0 - smoothstep(2.0, 4.5, edge - (nFine - 0.5) * 5.0); crop_ *= (fr < 0.3 ? rowsT * mix(vec3(1.0), sod_, kC) : fr < 0.55 || fr >= 0.75 ? sod_ : vec3(dot(rowsT, vec3(0.333))) * mix(vec3(1.0), sod_, kC)) * (0.9 + 0.2 * nFine);                              // crop, stubble or pasture, and bare furrows
           col = mix(col, mix(vec3(0.028, 0.055, 0.024) * mix(vec3(1.0), turf * 1.6, kC), crop_, 1.0 - hedge_), farm); hedge_ *= farm; }
         if (bluff > 0.01 && h < 18.0) sand = mix(sand, rock * textureGrad(uGround, vec3(vWp.xz / 37.0, 2.0), dpx.xz / 37.0, dpy.xz / 37.0).rgb * 4.0, bluff);
         col = mix(sand, col, smoothstep(1.5, 8.0 + 9.0 * uTropic, h + nFine * 3.0));
