@@ -11,7 +11,7 @@ def new(w=1280, h=536, fps=24, spp=32):
     s.view_settings.view_transform = 'Raw'; v = s.view_layers[0]; v.use_pass_position = False
     s.render.image_settings.media_type = 'MULTI_LAYER_IMAGE'; s.render.image_settings.file_format = 'OPEN_EXR_MULTILAYER'; s.render.image_settings.color_depth = '16'; s.render.image_settings.exr_codec = 'DWAA'
     return s
-SUNU = dict(kloppenheim_06_puresky=.607, klop8=.607, belfast_sunset_puresky=.605, stierberg_sunrise=.6, small_hangar_01=.492)
+SUNU = dict(klop16=.607, kloppenheim_06_puresky=.607, klop8=.607, belfast_sunset_puresky=.605, stierberg_sunrise=.6, small_hangar_01=.492)
 def sky(name, turn=0, strength=1, sun=None):   # turn: compass bearing (degrees) the picture's sun is turned to
     w = bpy.data.worlds.new('sky'); bpy.context.scene.world = w; w.use_nodes = True; t = w.node_tree; bg = t.nodes['Background']; e = t.nodes.new('ShaderNodeTexEnvironment'); e.image = bpy.data.images.load(f'{HERE}/hdr/{name}.hdr'); e.interpolation = 'Cubic'
     m = t.nodes.new('ShaderNodeMapping'); c = t.nodes.new('ShaderNodeTexCoord'); m.inputs['Rotation'].default_value[2] = math.radians(270 - 360 * SUNU[name] + turn); t.links.new(c.outputs['Generated'], m.inputs[0]); t.links.new(m.outputs[0], e.inputs[0]); t.links.new(e.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = strength
