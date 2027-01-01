@@ -27,7 +27,7 @@ function over(key) { // climb at 35 degrees, then centre and ask for a full turn
   const s = SPECS[key], a = new Aircraft(s, 0).place(0, 2000, 0, 0, s.vStall * 3); a.input.throttle = 1; let g = 9, h0 = 0;
   for (let i = 0; i < 8 * 60 && a.alive; i++) { const t = i * DT; fly(a, t > 4 ? 1 : 0, t > 4 ? 0 : 0.6, DT); a.step(DT, sea); if (i === 240) h0 = a.heading; if (t > 4) g = Math.min(g, a.g); }
   const turned = ((a.heading - h0 + 9.4248) % 6.2832 - 3.1416) * D; console.log(`${key.padEnd(10)} from a 35° climb, stick over: lowest g ${g.toFixed(2)}, turned ${turned.toFixed(0)}° in 4 s, path now ${path(a).toFixed(0)}°`);
-  if (!a.alive || g < 0 || turned < 25) bad.push(`${key} turn out of a climb`);
+  if (!a.alive || g < 0 || turned < 50) bad.push(`${key} turn out of a climb`);
 }
 for (const key of only ? [only] : ['peregrine', 'condor', 'swift', 'marlin']) { for (const k of [1.5, 2.6, 4]) held(key, k); stick(key); over(key); }
 if (bad.length) { console.log('FAILED:', bad.join(', ')); process.exit(1); } console.log('all passed');
