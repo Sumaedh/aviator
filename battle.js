@@ -179,7 +179,7 @@ export class Battle {
       const c = Math.cos(path), on = clamp(t - wait, 0, 0.5); path = Math.min(1.1, path + (fall * c * (0.5 - on) + (n - c) * G * on) / V); y += Math.sin(path) * V * 0.5; const k = Math.cos(path) * V / flat * 0.5; x += v.x * k; z += v.z * k;
       if (y < surface(x, z, y).h + room) { ac.saving = 1; return true; } if (path > 0.5 && y > ac.pos.y + 200 && !ac.saving) break;
     }
-    return ac.saving > 0 && (ac.saving -= 1 / 60) > 0;   // the way is clear: another second, or somebody still pushing brings it straight back
+    return (ac.saving = Math.max(0, (ac.saving || 0) - 1 / 60)) > 0;   // the way is clear: another second, or somebody still pushing brings it straight back. Never below zero: a leftover of -0.01 counted as still saving, and took the nose whenever it pointed down, at any height (release 52)
   }
   /** Where the nose goes while late() holds: up and ahead, and steeper than the path it is already on when a hillside is in the way. shortcut: it never turns, so a propeller fighter low and slow against a cliff still hits it; look to both sides if that turns out to happen to people. */
   haul(ac, out) { const v = ac.vel, h = Math.atan2(v.x, -v.z), e = clamp(Math.asin(v.y / Math.max(1, v.length())) + 0.35, 0.45, 1.2); return out.set(Math.sin(h) * Math.cos(e), Math.sin(e), -Math.cos(h) * Math.cos(e)); }
