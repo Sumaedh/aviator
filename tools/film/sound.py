@@ -1,4 +1,5 @@
 # The opening film's sound: wind, sea, boots, bombers, jets and its music, cut to the picture, drawn back under the five spoken lines.
+# The film's file is 1.45 times as loud as the mix: the game plays a recorded voice half as loud again as it is (the lift of `lead` in audio.js), and the two have to stand as they were measured here.
 # python3 sound.py <folder of piano .ogg> <folder of cello .mp3> <out.wav> [hear]    'hear' lays the spoken lines over it, to listen to and to measure
 import sys, os, json, subprocess, numpy as np
 GAME = os.path.abspath(__file__).rsplit('/tools/', 1)[0]; sys.path.insert(0, GAME + '/tools'); import score as M
@@ -80,7 +81,7 @@ if __name__ == '__main__':
     mu = music(); mu *= .13 / np.percentile(np.sqrt(np.maximum(0, M.mean((mu ** 2).mean(1), SR))), 92); duck = np.ones(n); du2 = np.ones(n)
     for a, l in SAYS: e = ease(T, a - .25, a + .1) * (1 - ease(T, a + l - .1, a + l + .7)); duck *= 1 - .62 * e; du2 *= 1 - .66 * e
     np.save('snd/fx.npy', out.astype('f4')); np.save('snd/mu.npy', mu.astype('f4')); x = out * st(du2) + mu * st(duck); sp = 1 - (duck - .38) / .62; x = x - band(x, 650, 3400) * st(sp) * .5; x = x - M.low(x, 24); end = 1 - ease(T, LEN - 1.6, LEN - .05); x *= st(end); p = np.abs(x).max(); x *= .8; x = np.tanh(x / .95) * .95; print('peak before %.2f' % p)
-    w = lambda f, y: subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-', f], input=y.astype('<f4').tobytes(), check=True); w(sys.argv[3], x)
+    w = lambda f, y: subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-', f], input=y.astype('<f4').tobytes(), check=True); w(sys.argv[3], x * 1.45)
     v = np.zeros_like(x); book = json.load(open(GAME + '/assets/home/hale.json')); tape = M.load(GAME + '/assets/home/hale.mp3'); L = {l[0]: l[2] for l in json.load(open(GAME + '/tools/lines.json'))}
     for i, (a, _) in enumerate(SAYS): s, l = book[L[f'i_0{i}']]; M.put(v, tape[int(s * SR):int((s + l) * SR)], a + .07, 1)
     b = lambda y: np.sqrt((band(y, 500, 3000) ** 2).mean(1)); q = int(.05 * SR); B1, B2 = b(v), b(x)

@@ -230,7 +230,7 @@ function roll() { const v = intro.film; if (!v) return; let heard = false;   // 
   v.play().then(() => { if (!heard) v.pause(); }, () => {}); Promise.race([audio.bring('hale'), new Promise(ok => setTimeout(ok, 5000))]).catch(() => {}).then(() => { heard = true; v.play().catch(noFilm); }); }
 function noFilm() { const v = intro?.film; if (!v) return; intro.film = null; v.remove(); document.body.classList.add('walk'); audio.tune('north'); }
 function introStep(dt) { const I = intro, v = I.film; if (I.wait) return;
-  if (v) { v.volume = save.volume / 12; v.muted = !!save.mute; const t = v.currentTime; v.classList.toggle('on', t > 0); I.hung = t === I.at ? I.hung + dt : 0; I.at = t; if (v.ended) return introEnd(); if (I.hung > 8) return noFilm();
+  if (v) { v.volume = Math.min(1, save.volume / 6); v.muted = !!save.mute; const t = v.currentTime; v.classList.toggle('on', t > 0); I.hung = t === I.at ? I.hung + dt : 0; I.at = t; if (v.ended) return introEnd(); if (I.hung > 8) return noFilm();
     if (t >= SAID[I.i + 1]) I.end = t + subtitle(...INTRO[++I.i]) + 0.4; else if (t > I.end) $('cap').hidden = true; return; }
   if ((I.t += dt) < 5.2 || (audio.talking() && I.t < 14)) return; I.t = 0; if (++I.i >= INTRO.length) return introEnd();
   subtitle(...INTRO[I.i]); }
