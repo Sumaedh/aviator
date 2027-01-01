@@ -63,7 +63,7 @@ export function borrowed(x, y, z) { const u = Math.abs(x);
 // where each marking lies: z and y of its middle, how long and how high (metres), and its place in the picture (left, top, width, height in pixels). Side number on the nose and the fin, the unit's badge, the ring and bar, DANGER at the intake, RESCUE under the cockpit; then the ring and bar on the wings (x and z)
 const NO = 'vec4(vNo * 128.0, 24.0, 128.0, 88.0)', BADGE = 'vec4(764.0, 128.0, 136.0, 128.0)', RING = 'vec4(16.0, 136.0, 224.0, 112.0)', DANGER = 'vec4(272.0, 132.0, 108.0, 100.0)', RESCUE = 'vec4(398.0, 144.0, 108.0, 64.0)';
 const HEAVY = { side: [[-6.7, -0.98, 0.9, 0.6, NO], [6.25, 1.55, 0.72, 0.36, NO], [5.9, 0.75, 1.15, 1.0, BADGE], [1.55, -1.32, 1.9, 0.86, RING], [-1.35, -1.0, 0.5, 0.55, DANGER], [-4.7, -0.5, 0.62, 0.32, RESCUE]], wing: [5.55, 3.05, 2.3, 1.1] };
-const LIGHT = { wraps: 1.25, side: [[-4.48, -1.06, 0.56, 0.38, NO], [6.38, 1.72, 0.62, 0.34, NO], [5.72, 0.88, 0.95, 0.84, BADGE], [-1.35, -1.47, 1.3, 0.59, RING], [-2.5, -1.45, 0.4, 0.44, DANGER], [-3.7, -0.84, 0.5, 0.26, RESCUE]], wing: [3.15, 2.15, 1.7, 0.8] };
+const LIGHT = { wraps: 1.25, side: [[-4.48, -0.93, 0.56, 0.38, NO], [6.38, 1.72, 0.62, 0.34, NO], [5.72, 0.88, 0.95, 0.84, BADGE], [-1.35, -1.47, 1.3, 0.59, RING], [-2.5, -1.45, 0.4, 0.44, DANGER], [-3.7, -0.84, 0.5, 0.26, RESCUE]], wing: [3.15, 2.15, 1.7, 0.8] };
 const f2 = v => v.toFixed(3);
 // `wraps`: within so many metres of the middle a marking goes on round a curve that no longer faces sideways (the light jet's sides are low), but not onto the inside of the intake
 const inked = (P, N, { side, wing: [wx, wz, ww, wh], wraps = 0 }) => `
