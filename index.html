@@ -45,7 +45,7 @@ body.flying:not(.bars):not(.walk)::after { display: none; }   /* a blended layer
     "./film.js": "./film.js?v=1798778423", "./score.js": "./score.js?v=1798778423", "./aces.js": "./aces.js?v=1798778423", "./endless.js": "./endless.js?v=1798778423", "./shore.js": "./shore.js?v=1798778423", "./boats.js": "./boats.js?v=1798778423", "./gates.js": "./gates.js?v=1798778423", "./targets.js": "./targets.js?v=1798778423", "./solid.js": "./solid.js?v=1798778423", "./world.js": "./world.js?v=1798778423", "./models.js": "./models.js?v=1798778423", "./panels.js": "./panels.js?v=1798778423", "./pit.js": "./pit.js?v=1798778423", "./mfd.js": "./mfd.js?v=1798778423", "./guns.js": "./guns.js?v=1798778423", "./tracks.js": "./tracks.js?v=1798778423", "./fx.js": "./fx.js?v=1798778423", "./weapons.js": "./weapons.js?v=1798778423", "./account.js": "./account.js?v=1798778423", "./pilot.js": "./pilot.js?v=1798778423", "./hud.js": "./hud.js?v=1798778423", "./audio.js": "./audio.js?v=1798778423", "./net.js": "./net.js?v=1798778423", "./people.js": "./people.js?v=1798778423", "./home.js": "./home.js?v=1798778423", "./acts.js": "./acts.js?v=1798778423", "./skerry.js": "./skerry.js?v=1798778423" } }
 </script>
 <script>   // every module is asked for at once: otherwise the browser learns of the next ones only when it has read the last
-(function (I) { for (const k in I) if (/\.js(\?|$)/.test(I[k]) && k !== './home.js') add(I[k]); add(I.three.replace('module', 'core')); function add(u) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = u; document.head.append(l); } })(JSON.parse(document.querySelector('script[type=importmap]').textContent).imports);
+(function (I) { for (const k in I) if (/\.js(\?|$)/.test(I[k]) && k !== './home.js') add(I[k]); add(I.three.replace('three.module', 'three.core')); function add(u) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = u; document.head.append(l); } })(JSON.parse(document.querySelector('script[type=importmap]').textContent).imports);
 </script>
 </head>
 <body>
@@ -225,7 +225,7 @@ body.flying { touch-action: none; user-select: none; -webkit-user-select: none; 
 <script>
 // A page that fails to start says so instead of staying black: a file that did not arrive, a browser without WebGL 2, an error before the menu is up.
 (function () { function oops(t) { var o = document.getElementById('oops'); if (!o.hidden) return; o.firstChild.textContent = t; o.hidden = false; } window.__oops = oops;
-  addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') oops('The game could not load one of its files. Check your connection, then reload.'); else if (!window.__up) oops('The game could not start in this browser. It needs WebGL 2: try an up-to-date Chrome, Edge, Firefox or Safari.'); }, true);
+  addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') oops('The game could not load one of its files. Check your connection, then reload.'); else if (!window.__up && e.target === window) oops('The game could not start in this browser. It needs WebGL 2: try an up-to-date Chrome, Edge, Firefox or Safari.'); }, true);
   addEventListener('unhandledrejection', function () { if (!window.__up) oops('The game could not start. Check your connection, then reload.'); }); })();
 </script>
 <script type="module">
