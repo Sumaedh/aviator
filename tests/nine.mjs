@@ -11,6 +11,7 @@ try {
   const ctx = await b.newContext({ viewport: { width: 320, height: 200 } }), p = await ctx.newPage(), logs = []; p.setDefaultTimeout(120000); p.on('pageerror', e => logs.push(e.message));
   await ctx.route('https://cdn.jsdelivr.net/npm/three@0.181.0/**', r => r.fulfill({ path: path.join(three, r.request().url().split('three@0.181.0/')[1].split('?')[0]), contentType: 'text/javascript' }));
   await p.goto(`http://127.0.0.1:${srv.address().port}/?test=1&quality=-1`, { waitUntil: 'domcontentloaded' }); await p.waitForFunction("window.__ready && document.getElementById('loading').classList.contains('done')");
+  await p.evaluate(async () => { const { RELIEF } = await import('./terrain.js'); while (!RELIEF.data) await new Promise(ok => setTimeout(ok, 50)); });   // under ?test=1 the loading screen does not wait for the land: sites set up before it came stood at the wrong height and saw everybody
   await p.evaluate(a => { __fly({ tab: 'story', chapter: 8, aircraft: a }); __tick(1 / 30); }, craft);
   await p.waitForFunction("document.elementFromPoint(160, 100)?.id === 'view'"); await p.mouse.click(160, 100); await p.waitForFunction('document.pointerLockElement');
   await p.evaluate(async seed => {
