@@ -286,5 +286,15 @@
 ["r_b2", "magpie", "Enough. I have nothing left. Do what you came to do.", "spent, breathing hard, calm and proud", "radio"],
 ["r_b3", "rook", "He’s finished. He can’t fight. Your call, and I’ll back it either way.", "low, serious, steady", "radio"],
 ["r_b4", "magpie", "So there is somebody to go home to. Then go. I will do the same.", "quiet, astonished, grateful, almost a laugh", "radio"],
-["r_b5", "magpie", "Kestrel. This is the other side. The guns are down. Go home.", "soft, tired, warm", "radio"]
+["r_b5", "magpie", "Kestrel. This is the other side. The guns are down. Go home.", "soft, tired, warm", "radio"],
+["r_k1", "rook", "That one’s yours. I saw it go in.", "pleased, dry, warm, a little out of breath", "radio"],
+["r_k2", "rook", "Tidy. You’ll put me out of a job.", "amused, warm, half a laugh", "radio"],
+["r_k3", "rook", "Remind me never to fly against you.", "impressed, dry, grinning", "radio"],
+["r_k4", "rook", "He was on me. I owe you a pint for that.", "shaken, relieved, breathing hard, grateful", "radio"],
+["r_k5", "rook", "Got him. Don’t look so surprised.", "quick, cheerful, pleased with himself", "radio"],
+["r_k6", "rook", "You’re hit! Break off, I’ve got him!", "shouting, urgent, alarmed", "radio"],
+["r_k7", "ines", "You’re badly hit. Don’t be brave about it.", "frightened for him, firm, holding her voice steady", "radio"],
+["r_k8", "rook", "Missile! On you! Break, break!", "shouting, fast, alarmed", "radio"],
+["r_k9", "rook", "Guns dry? Then stay on my wing.", "brisk, steady, taking charge", "radio"],
+["r_k10", "rook", "Good hit. That one won’t trouble us.", "satisfied, level, a nod in the voice", "radio"]
 ]

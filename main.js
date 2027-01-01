@@ -19,7 +19,7 @@ import { Battle } from './battle.js';
 import { SPECS, Aircraft, steer, aimAt, flyBank, clamp, KT, FT } from './sim.js';
 import { ACTS, LOOK } from './acts.js';
 import { SITE as SKERRY } from './skerry.js';
-import { EVENTS, SANDBOX, STORY, NAMES, startMission, updateMission, medalFor, spawnPoint } from './missions.js';
+import { EVENTS, SANDBOX, STORY, NAMES, BARKS, BARK_IN, startMission, updateMission, medalFor, spawnPoint } from './missions.js';
 import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
 import { STANDS } from './field.js';
 import { SPOTS } from './carrier.js';
@@ -136,13 +136,13 @@ function fly(o = {}) {
   const hour = ui.tab === 'free' ? ui.time : def.time; if (!net) SKY.late = 0; stage.setTime(hour, land(), sky()); world.climate(land()); Object.assign(battle.air, AIRS[hour] || AIRS.day); const S = !net && (o.show || (!first && def.story && !TEST_SKIP && def.id === SHOW.before && !((save.acts || 0) >> SHOW.bit & 1))) ? showCast(battle) : null; /* the two who fly the morning's show wait out of sight with everybody else */ populate();
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
-  duel = null; capOff(); lines = def.story ? def.story.radio.filter(r => (!mission.from || isNaN(r[0])) && (!r[4] || r[4](save.tale || {}))).map(r => [...r]) : []; lineT = 0; photo = null; cine = null; const due = first || !def.story || TEST_SKIP ? [] : ACTS.filter((a, i) => a.before === def.id && (!((save.acts || 0) >> i & 1) || a.beats.some(b => b[2]?.pick && save.tale?.[b[2].pick] == null))).sort((a, b) => !!b.set - !!a.set);   // the evening at the pub first, then home
+  duel = null; capOff(); lines = def.story ? def.story.radio.filter(r => (!mission.from || isNaN(r[0])) && (!r[4] || r[4](save.tale || {}))).map(r => [...r]) : []; barks = BARK_IN[def.id] ? BARKS.map((b, i, a) => a[(i + +def.id.slice(1) + (save.stats?.sorties || 0)) % a.length]) : []; lineT = 0; photo = null; cine = null; const due = first || !def.story || TEST_SKIP ? [] : ACTS.filter((a, i) => a.before === def.id && (!((save.acts || 0) >> i & 1) || a.beats.some(b => b[2]?.pick && save.tale?.[b[2].pick] == null))).sort((a, b) => !!b.set - !!a.set);   // the evening at the pub first, then home
   if (due.length || S) { if (stage.eager) stage.warm(); const on = () => { if (due.length) { const A = due.shift(); return atHome(A, on, !!((save.acts || 0) >> ACTS.indexOf(A) & 1)); }   /* seen before, and back for a question nobody has answered: it can be hurried */ if (S && !S.seen) return atShow(S, on); stage.setTime(hour, land(), sky()); world.climate(land()); if (def.story && !TEST_SKIP) opening(def); else irisOpen(); }; on(); }   // while he is at home the flight gets ready
   else curtain('Getting your aircraft ready', () => { irisOpen(); if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); }, { ready: () => !busy() });
   if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
 }
 // Story: a chapter opens on a slow turn round the aircraft with the world held still, the tale read over it between two black bars. Any key, click or tap begins.
-let cine = null, lines = [], lineT = 0, photo = null; const TEST_SKIP = TEST && !params.has('cine');
+let cine = null, lines = [], lineT = 0, photo = null, barks = []; const TEST_SKIP = TEST && !params.has('cine');
 function opening(def) { cine = { t: 0 }; toStand(); $('hud').hidden = true; $('top').hidden = true; showPad(); const S = def.story, n = STORY.indexOf(def) + 1;
   $('cineText').innerHTML = `<span class="label">Chapter ${n}. ${esc(S.place)}</span><h2>${esc(def.title)}</h2>${S.intro.map((p, i) => `<p style="animation-delay:${0.5 + i * 1.1}s">${esc(tell(p))}</p>`).join('')}${def.id === 'n9' ? `<ol class="board" style="animation-delay:${0.5 + S.intro.length * 1.1}s">${['Sabre', 'Rook', ...NAMES.slice(2, 9), save.name || 'You'].map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}<button class="go" id="cineGo" style="animation-delay:${0.6 + S.intro.length * 1.1}s">Begin</button><small>or press any key</small>`;
   $('cine').hidden = false; $('cine').onclick = begin; $('cineGo').focus({ preventScroll: true }); }
@@ -199,6 +199,10 @@ function subtitle(who, text, rest = '', wireless) { const said = audio.say(text,
 function caption(who, text, secs) { $('cap').classList.add('radio'); capT = Math.max(secs, subtitle(who, text) + 1); }
 const capOff = () => { audio.hush(); capT = 0; $('cap').hidden = true; $('cap').classList.remove('radio'); };
 const cue = (key, now) => { for (const l of lines) if (l[0] === key) { l[0] = 0; if (now) lineT = 0; } };   // `now`: whoever is talking is cut short
+// What the radio says about how you fly (BARKS in missions.js): at once or not at all, each once a flight, with a rest between two, and never while somebody talks or the chapter's own line is nearly due.
+function bark(key) { const on = mission && BARK_IN[mission.def.id]; if (mode !== 'fly' || !on || !on.split(' ').includes(key) || capT > 0 || cine || mission.status !== 'running' || mission.time < (mission.hush || 8) || lines.some(l => l[0] <= mission.time + 6) || battle.events.some(e => e.type === 'objective')) return;   // (the chapter's own words follow an objective at once)
+  const by = n => battle.aircraft.some(a => a.name === n && a.team === 0 && a.alive && a.hp > a.spec.hp * 0.5 && a.pos.distanceTo(player.pos) < 6000), i = barks.findIndex(b => b[0] === key && (b[1] === 'Lighthouse' || by(b[1]))); if (i < 0) return;
+  const [, who, text] = barks.splice(i, 1)[0]; caption(tell(who + ' to {you}'), text, 3.5 + text.length * 0.055); lineT = capT - 0.5; mission.hush = mission.time + 14; return true; }
 function script(dt) { // the chapter's radio: whatever is due, one line at a time ('o0' and the like become due when that objective is done)
   if ((lineT -= dt) > 0) return; const i = lines.findIndex(l => l[0] <= mission.time); if (i < 0) return; const [, who, text, hurt] = lines.splice(i, 1)[0], w = battle.aircraft.find(a => a !== player && a.name === who.split(' ')[0]); if (w && !w.alive && (mission.def.story || !w.ace)) return; if (w && hurt) w.hp = Math.min(w.hp, w.spec.hp * 0.3);   // the dead say nothing
   caption(tell(/ to /.test(who) ? who : who + ' to {you}'), text, text.length < 8 ? 1.2 : 3.5 + text.length * 0.055); lineT = capT - 0.5; }
@@ -421,7 +425,7 @@ function events() { const loud = mode === 'fly';   // a flight is heard while it
     else if (e.type === 'mark') { if (mode === 'fly') { audio.mark(); hud.hit(); } }
     else if (e.type === 'puff') fx.puff(e.pos, e.water);
     else if (e.type === 'engine') { fx.engine(e.ac, e.i); if (loud) audio.explosion(e.ac.pos.distanceTo(camera.position) * 2); }
-    else if (e.type === 'hit') { lens.uFlash.value = 0.5; shake = Math.max(shake, 0.7); if (loud) { audio.hit(); rumble(90, 0.6); } }
+    else if (e.type === 'hit') { bark(player.hp < player.spec.hp * 0.45 ? 'hurt' : 'hit'); lens.uFlash.value = 0.5; shake = Math.max(shake, 0.7); if (loud) { audio.hit(); rumble(90, 0.6); } }
     else if (e.type === 'launch') { if (loud && d < 3000) audio.launch(); if (net && e.ac === player && e.kind === 'aam' && player.target?.remote) net.send({ t: 'msl', to: player.target.netId });
       if (mode === 'fly' && e.kind === 'aam' && e.ac && e.ac !== player && e.ac.team === player.team) radio(e.ac.name, 'Fox two!'); }
     else if (e.type === 'flare') { if (loud) audio.flare(); }
@@ -432,14 +436,14 @@ function events() { const loud = mode === 'fly';   // a flight is heard while it
     else if (e.type === 'wave') audio.good();
     else if (e.type === 'missed') { hud.say('✗ ' + e.text, '#ff9a4a', 5); audio.bad(); }
     else if (e.type === 'nolock') { if (clock - noLock > 2.5) { noLock = clock; hud.say(e.veil ? 'No lock through cloud: wait until he comes out' : e.past ? 'Too close, head-on: use the guns or come round behind him' : 'No lock yet: keep him near the middle until it says SHOOT', '#ffd24a', 2.5); } }
-    else if (e.type === 'empty') hud.say(`Guns empty: reloading, ${e.secs} s`, '#ff9a4a', 4);
+    else if (e.type === 'empty') bark('empty'), hud.say(`Guns empty: reloading, ${e.secs} s`, '#ff9a4a', 4);
     else if (e.type === 'loaded') hud.say('Guns ready', '#7dff9c', 3);
-    else if (e.type === 'warn') hud.say('MISSILE LAUNCH', '#ff5a4a', 3);
+    else if (e.type === 'warn') bark('warn'), hud.say('MISSILE LAUNCH', '#ff5a4a', 3);
     else if (e.type === 'cue') { if (e.drop) lines = lines.filter(l => isNaN(l[0]) || l[0] <= mission.time); cue(e.key, true); (mission.heard ||= {})[e.key] = 1; }
     else if (e.type === 'shaken') { if (mode === 'fly' && (e.ac === player || e.by === player)) hud.say(e.ac === player ? 'The missile lost you in the cloud' : 'Your missile lost its target in the cloud', e.ac === player ? '#7dff9c' : '#ffd24a', 4); }
     else if (e.type === 'gate') audio.gate(e.last);
     else if (e.type === 'objective') { hud.say('✓ ' + e.text, '#7dff9c', 5); audio.good(); cue('o' + mission.objectives.findIndex(o => o.text === e.text)); }
-    else if (e.type === 'kill' && mode === 'fly') { const v = e.victim, who = e.by ? (e.by.player ? 'You' : e.by.name) : null;
+    else if (e.type === 'kill' && mode === 'fly') { const v = e.victim, who = e.by ? (e.by.player ? 'You' : e.by.name) : null, told = v.team === 1 && (e.by === player || e.by?.name === 'Rook') && bark(e.by !== player ? 'his' : v.target && v.target !== player && v.target.team === 0 && v.target.alive ? 'saved' : 'kill');
       if (v.ace && !mission.def.story && ACES[v.name]) { for (let i = lines.length; i--;) if (lines[i][1] === v.name) lines.splice(i, 1); lines.push([0, v.name, ACES[v.name].out]); lineT = 0; if (e.by === player || feat) (mission.aces ||= []).push(v.name); }
       if (v.player && e.by?.ace && !mission.def.story) lines.push([0, e.by.name, ACES[e.by.name].won]);
       if (v.player) { hud.say(e.by ? `Shot down by ${e.by.name || 'a battery on the ground'}` : `You crashed${v.crashWhy ? ': ' + v.crashWhy : ''}`, '#ff5a4a', 6); if (net) { deaths++; net.send({ t: 'dead', by: e.by?.netId || null, how: e.how }); } }
@@ -449,8 +453,8 @@ function events() { const loud = mode === 'fly';   // a flight is heard while it
       else hud.say(`${v.name || v.spec.name} crashed`, '#ccc');
       if (e.by === player && !v.player && net) hud.hit(true);
       if (feat) { const last = !battle.aircraft.some(o => o.alive && o.team !== player.team && (v.tag === 'drone' || o.tag !== 'drone')), show = save.killcam !== 'off' && (last || v.ace); if (show || !(slowmo > 0 && killCam)) { killCam = show ? v : null; slowmo = show ? 1.3 : save.killcam === 'off' ? 0 : 0.09; slow = show ? 0.3 : 0.12; }   // the world catches its breath at every kill; the camera turns to look only at an ace, or the last of them
-        hud.hit(true); audio.kill(show); rumble(show ? 420 : 220, 1); shake = Math.max(shake, 0.6); camera.fov -= 5 * (save.shake ?? 1); const w = battle.aircraft.find(o => o.alive && o.team === player.team && o !== player); if (w && Math.random() < 0.6) { radioT = 0; radio(w.name, ['Good kill, lead!', 'Splash one!', 'Nice shooting!'][Math.floor(Math.random() * 3)]); } } }
-    else if (e.type === 'groundkill') { if (mode === 'fly' && e.by === player) { hud.hit(true); audio.kill(); rumble(160, 0.8); } }
+        hud.hit(true); audio.kill(show); rumble(show ? 420 : 220, 1); shake = Math.max(shake, 0.6); camera.fov -= 5 * (save.shake ?? 1); const w = battle.aircraft.find(o => o.alive && o.team === player.team && o !== player); if (w && !told && Math.random() < 0.6) { radioT = 0; radio(w.name, ['Good kill, lead!', 'Splash one!', 'Nice shooting!'][Math.floor(Math.random() * 3)]); } } }
+    else if (e.type === 'groundkill') { if (mode === 'fly' && e.by === player) { if (e.g.kind === 'aaa' || e.g.kind === 'sam') bark('ground'); hud.hit(true); audio.kill(); rumble(160, 0.8); } }
   }
   battle.events.length = 0;
 }

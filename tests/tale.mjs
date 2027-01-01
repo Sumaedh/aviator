@@ -2,7 +2,7 @@
 // every word that can be said has its recording; chapter 10: the Magpie cannot be brought down while he fights, gives up, is finished only by the player and only after he has been heard, and is let go by turning away: node tests/tale.mjs
 import { readFileSync } from 'fs';
 import { Battle } from '../battle.js';
-import { STORY, startMission, updateMission } from '../missions.js';
+import { STORY, BARKS, BARK_IN, startMission, updateMission } from '../missions.js';
 import { ACTS } from '../acts.js';
 let bad = 0; const say = (ok, what) => { if (!ok) { bad++; console.log('FAILED', what); } };
 const book = n => JSON.parse(readFileSync(new URL(`../assets/home/${n}.json`, import.meta.url))), spoken = { ...book('voice'), ...book('pub') }, radio = book('radio');
@@ -18,6 +18,9 @@ for (const A of ACTS) {
     for (const [who, words] of P) if (who && words && !spoken[words]) unsaid.add(`${A.id} ${who}: ${words}`); }
   say(played(A, { h1: 0, h2: 0, h4: 0, p1: 0 }).map(b => b[1]).join() === played(A, {}).map(b => b[1]).join(), `${A.id}: answer 0 and no answer are the same story`); }
 for (const def of STORY) for (const r of def.story.radio) { say(!r[4] || typeof r[4] === 'function', `${def.id}: a radio line's fifth entry says when`); if (!radio[r[2]]) unsaid.add(`${def.id} ${r[1]}: ${r[2]}`); }
+{ const KINDS = ['kill', 'saved', 'his', 'hit', 'hurt', 'warn', 'empty', 'ground'], own = new Set(STORY.flatMap(d => d.story.radio.map(r => r[2])));   // what the radio says about how you fly
+  for (const [kind, who, words] of BARKS) { say(KINDS.includes(kind) && ['Rook', 'Lighthouse'].includes(who), `a call about your flying: ${kind}, ${who}`); say(!own.has(words), `"${words}" is a chapter's own line as well`); if (!radio[words]) unsaid.add(`call, ${who}: ${words}`); }
+  for (const [id, on] of Object.entries(BARK_IN)) say(STORY.some(d => d.id === id) && on.split(' ').every(k => BARKS.some(b => b[0] === k)), `${id}: calls for a chapter that is there, of kinds that are there`); }
 for (const u of unsaid) say(false, 'not recorded: ' + u);
 // 2. chapter 10
 const n10 = STORY.find(d => d.id === 'n10'), BIG = 1e9;
