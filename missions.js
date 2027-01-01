@@ -264,6 +264,7 @@ export function startMission(def, battle, playerKey, options = {}) {
     failIf(fn, why) { s.fails.push({ fn, why }); }
   };
   def.setup(api, options); if (!wing && !options.spawn && !SOLO.includes(def.id)) { api.wingmen(1); if (def.id === 'n4') { const w = battle.aircraft.at(-1); w.pos.z += 14000; w.pos.y += 300; } }   // nobody flies alone: a level that names no wingmen still gets one (in chapter 4 he is a minute behind)
+  if (player.weapon === 'aam' && s.objectives[0]?.type === 'destroyGround' && !battle.aircraft.some(a => a.team !== player.team)) player.weapon = 'rocket';   // nothing in the air to fire a missile at
   if (def.story) for (const a of battle.aircraft) if (a.team === 0 && a !== player) a.spared = true;   // he still has lines to say: shot about, never shot down
   const who = NAMED[def.id], one = who && battle.aircraft.find(a => a.tag === who[0]); if (one) christen(one, who[1] || any(Object.keys(ACES)));
   if (def.id === 'instant' && options.skill === 'ace') christen(battle.aircraft.find(a => a.team === 1), any(Object.keys(ACES)));
