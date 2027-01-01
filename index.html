@@ -199,7 +199,7 @@ body.flying { touch-action: none; user-select: none; -webkit-user-select: none; 
 
 <style>
 #panel { display: grid; place-items: center; background: rgba(4, 9, 8, .5); z-index: 3; } body.walk #panel { z-index: 32; }   /* over the black bars of a scene */
-#hold { display: none; position: fixed; right: max(12px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); z-index: 29; pointer-events: auto; opacity: .75; } #hold:is(:hover, :focus-visible) { opacity: 1; } body.walk #hold { display: block; }
+#hold { display: none; position: fixed; right: max(12px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); z-index: 29; pointer-events: auto; opacity: .75; } #hold:is(:hover, :focus-visible) { opacity: 1; } body.walk #hold { display: block; } body.walk #padTop { display: none; }
 #fps { position: fixed; left: 10px; top: 8px; z-index: 40; font: 400 11px/1 var(--mono); color: var(--dim); background: rgba(7, 18, 15, .8); padding: 4px 7px; border-radius: 3px; pointer-events: none; }
 #sheet { display: grid; place-items: center; z-index: 60; background: rgba(4, 9, 8, .7); padding: 18px; } #sheetCard { width: min(600px, 100%); max-height: min(88vh, 800px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; padding: 20px 22px; }
 #sheetBody { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 6px; scrollbar-width: thin; } #sheet .row { margin-top: 0; }

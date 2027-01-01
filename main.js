@@ -81,7 +81,7 @@ const sky = () => (fixed() || ui.tab === 'online' ? level().weather : save.weath
 let touchOn = false; const thumb = { x: 0, y: 0, thr: null }, cur = { x: 0, y: 0 }, JERSEY = { school: '#e9eef2', dogfight: '#e5483b', strike: '#a678e2', intercept: '#4a9be8', race: '#3fc27f' };
 const scheme = () => save.controls === 'auto' ? (touchOn ? 'touch' : 'mouse') : save.controls, onScreen = () => scheme() === 'touch' || scheme() === 'pointer';
 let padLift = 0;
-function showPad() { const s = scheme(), flying = mode === 'fly'; document.body.classList.toggle('flying', flying); $('pad').hidden = !(flying && (save.buttons === 'on' || (save.buttons === 'auto' && onScreen()))); $('zone').hidden = $('stick').hidden = s !== 'touch'; $('ring').hidden = !(flying && s === 'pointer');
+function showPad() { const s = scheme(), flying = mode === 'fly'; document.body.classList.toggle('flying', flying); $('pad').hidden = !(flying && !act && (save.buttons === 'on' || (save.buttons === 'auto' && onScreen()))); $('zone').hidden = $('stick').hidden = s !== 'touch'; $('ring').hidden = !(flying && !act && s === 'pointer');
   padLift = $('pad').hidden ? 0 : clamp((innerHeight - Math.min($('btns').getBoundingClientRect().top, $('thr').getBoundingClientRect().top)) / innerHeight, 0, 0.6); }
 addEventListener('resize', () => showPad());
 
@@ -207,7 +207,7 @@ function atHome(A, done, free) { const me = act = { A, done, free, on: false, re
 function homeStep(dt) { act.t += dt; if (!act.on) { if (act.ready && act.t > 2.8) { act.on = stage.whole = true; home.begin(); } return; }   // the first picture shows everything in the house once, still behind the title
   $('dip').classList.add('gone');   home.camera.aspect = camera.aspect; home.lean.copy(lean); audio.hearth(dt, act.A.light.fire); const go = act.free ? (onScreen() ? 'Tap to go on' : 'Space goes on, Esc leaves') : ''; if ($('capGo').textContent !== go) $('capGo').textContent = go; home.step(dt); }
 function homeNext() { if (act?.on) home.next(true); }
-function homeOff() { act = cine = null; home?.leave(); stage.room = null; audio.atHome(false); capOff(); document.body.classList.remove('walk'); $('dip').hidden = true; }
+function homeOff() { act = cine = null; home?.leave(); stage.room = null; audio.atHome(false); capOff(); document.body.classList.remove('walk'); $('dip').hidden = true; showPad(); }
 function homeEnd() { const { A, done } = act, i = ACTS.indexOf(A); homeOff(); if (i >= 0) { save.acts = (save.acts || 0) | 1 << i; keep(); } done(); }
 const visit = (A, free) => { capOff(); duel = null; mode = 'home'; $('menu').hidden = $('panel').hidden = true; atHome(A, toMenu, free); };
 function lookRound() { const n = save.owner ? STORY.length : save.story || 0, B = ACTS[n >= 11 ? 11 : n >= 7 && n < 10 ? 8 : 1]; return { title: 'Skerry Point', place: 'Home', sky: B.sky, light: B.light, lay: B.lay, wait: true, cast: { nell: [-0.86, -1.42, 90, 'sit'] }, beats: LOOK.map(([cam, says]) => ['pilot', says.filter(s => s[0] <= n).pop()[1], { cam, off: true }]) }; }
