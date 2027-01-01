@@ -1,5 +1,6 @@
 // The opening film. It can play while the game is still loading, when the page stands still for seconds at a time. So picture, sound and voice are the file's own, and the words lie over it
 // as animations of `opacity`, which the browser runs outside the page's thread as it does the video. Nothing in here needs the rest of the game, and nothing has to be called while it runs.
+export const REEL = '';   // the film's file, 'assets/film/opening.mp4' once the finished one is there. Without one the lines are said over the duel behind the menu
 const LONG = 47, RAMP = 0.2;
 // when each piece of a line begins and ends, in seconds, and its words: together they are INTRO in main.js, spoken where SAYS in tools/film/sound.py puts them
 export const CUES = [[0.8, 2.25, 'The north coast.'], [2.3, 9, 'Forty miles of rock, cold water and weather, and one airfield holding all of it.'],

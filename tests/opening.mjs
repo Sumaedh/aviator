@@ -1,46 +1,47 @@
-// The opening film as a new player meets it: nothing of it is asked for before the game has loaded, it waits for a click, each line comes at its place in the film and goes again, it cannot be left
-// the first time, and it ends in the menu. Without the file, and with one that stops half way, the lines are said over the duel behind the menu.
+// The opening film as a new player meets it: the loading screen asks for a click long before the game is there, the film plays while it loads, each line comes at its place in the film and goes again,
+// it cannot be left the first time, and it ends in the menu. Without the file, and with one that stops half way, the lines are said over the duel behind the menu.
+// Until REEL in film.js names a file, one is needed here: FILM=<an mp4 of 47 s>.
 // Needs Playwright and three.js: usage, from a folder with both in node_modules:  node <repository>/tests/opening.mjs [1|2|3]   (one part; about two minutes each)
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
 const need = createRequire(process.cwd() + '/'), { chromium } = need('playwright'), three = path.join(path.dirname(need.resolve('three')), '..'), root = process.env.ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), bad = [], part = process.argv[2];
 const [W, H] = (process.env.SIZE || '640x268').split('x').map(Number), { CUES } = await import(path.join(root, 'film.js')), INTRO = eval(/const INTRO = (\[\[[\s\S]*?\]\]);/.exec(fs.readFileSync(path.join(root, 'main.js'), 'utf8'))[1]);
 const check = (name, ok, detail = '') => { console.log((ok ? '  ok   ' : '  FAIL ') + name, detail); if (!ok) bad.push(name); };
 const T = { '.js': 'text/javascript', '.html': 'text/html', '.webp': 'image/webp', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' };
-let film = 'whole', asked = [];
-const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]), f = path.join(root, u === '/' ? 'index.html' : u); if (u.endsWith('.mp4')) asked.push(Date.now());
-  fs.readFile(f, (e, d) => { const head = { 'content-type': T[path.extname(f)] || 'application/octet-stream' }; if (e || (film === 'none' && u.endsWith('.mp4'))) { r.writeHead(404); return r.end(); }
+let film = 'whole'; const REEL = 'assets/film/opening.mp4';
+const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]), f = u.endsWith(REEL) && process.env.FILM || path.join(root, u === '/' ? 'index.html' : u);
+  fs.readFile(f, (e, d) => { if (u.endsWith('/film.js')) d = Buffer.from(String(d).replace("REEL = ''", `REEL = '${REEL}'`)); const head = { 'content-type': T[path.extname(f)] || 'application/octet-stream' }; if (e || (film === 'none' && u.endsWith('.mp4'))) { r.writeHead(404); return r.end(); }
     const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), a = m ? +m[1] : 0, z = m?.[2] ? +m[2] : d.length - 1; r.writeHead(m ? 206 : 200, { ...head, 'accept-ranges': 'bytes', 'content-length': z - a + 1, ...(m && { 'content-range': `bytes ${a}-${z}/${d.length}` }) });
     if (film === 'half' && u.endsWith('.mp4')) return r.write(d.subarray(a, Math.max(a, d.length * 0.4)));   // the rest never comes
     r.end(d.subarray(a, z + 1)); }); });
 await new Promise(ok => srv.listen(0, ok));
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-async function visit(save, look) {
+async function visit(look) {
   const ctx = await b.newContext({ viewport: { width: W, height: H }, hasTouch: W < H, isMobile: W < H }), logs = [], p = await ctx.newPage(); p.setDefaultTimeout(120000); p.on('pageerror', e => logs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/404|ERR_/.test(m.text())) logs.push(m.text().slice(0, 300)); });
-  await ctx.route('https://cdn.jsdelivr.net/npm/three@0.181.0/**', r => r.fulfill({ path: path.join(three, r.request().url().split('three@0.181.0/')[1].split('?')[0]), contentType: 'text/javascript' }));
-  await ctx.addInitScript(s => { if (s) localStorage.setItem('aviator.save.v2', s); const f = window.requestAnimationFrame; window.requestAnimationFrame = g => document.querySelector('#film video')?.currentTime > 0 ? f(g) : setTimeout(() => g(performance.now()), 300); }, save && JSON.stringify(save));
-  asked = []; await p.goto(`http://127.0.0.1:${srv.address().port}/?offline`, { waitUntil: 'domcontentloaded' }); await p.waitForFunction("window.__up && document.getElementById('loading').classList.contains('done')"); const there = Date.now();
-  check('nothing of the film is asked for before the game has loaded', asked.every(t => t > there - 1500), asked.length + ' requests, first ' + (asked.length ? asked[0] - there : '-') + ' ms after');
+  await ctx.route('https://cdn.jsdelivr.net/npm/three@0.181.0/**', r => r.fulfill({ path: path.join(three, r.request().url().split('three@0.181.0/')[1].split('?')[0]), contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }));
+  await ctx.addInitScript(() => { const f = window.requestAnimationFrame; window.requestAnimationFrame = g => document.querySelector('#film video')?.currentTime > 0 ? f(g) : setTimeout(() => g(performance.now()), 300); });
+  await p.goto(`http://127.0.0.1:${srv.address().port}/?offline`, { waitUntil: 'commit' });
   await look(p); check('no errors', !logs.length, logs.slice(0, 4).join('\n')); await ctx.close();
 }
+const asks = async p => { await p.waitForFunction("document.getElementById('loadGo')?.hidden === false"); check('the loading screen asks for a click before the game is there', await p.evaluate("!window.__up")); }, loaded = p => p.waitForFunction("window.__up && document.getElementById('loading').classList.contains('done')");
 // what is on the screen, five times a second, until the opening is over
-const watch = async (p, most, every) => { const seen = [], from = Date.now(); let last = null; while (Date.now() - from < most * 1000) { const s = await p.evaluate("(v => ({ on: document.body.classList.contains('intro'), t: v ? v.currentTime : -1, lit: !!document.querySelector('#film.on'), bars: document.body.classList.contains('walk'), said: [...document.querySelectorAll('#film.on p')].filter(p => getComputedStyle(p).opacity > 0.5).map(p => p.textContent).join(' + ') || (document.getElementById('cap').hidden ? '' : document.getElementById('capText').textContent) }))(document.querySelector('#film video'))"); s.w = (Date.now() - from) / 1000; seen.push(s); if (every) await every(s, last); last = s; if (!s.on) break; await p.waitForTimeout(150); } return seen; };
+const watch = async (p, most, every) => { const seen = [], from = Date.now(); let last = null; while (Date.now() - from < most * 1000) { const s = await p.evaluate("(v => ({ on: !window.__up || !document.getElementById('loading').classList.contains('done') || document.body.classList.contains('intro'), up: !!window.__up, t: v ? v.currentTime : -1, lit: !!document.querySelector('#film.on'), bars: document.body.classList.contains('walk'), said: [...document.querySelectorAll('#film.on p')].filter(p => getComputedStyle(p).opacity > 0.5).map(p => p.textContent).join(' + ') || (document.getElementById('cap').hidden ? '' : document.getElementById('capText').textContent) }))(document.querySelector('#film video'))"); s.w = (Date.now() - from) / 1000; seen.push(s); if (every) await every(s, last); last = s; if (!s.on) break; await p.waitForTimeout(150); } return seen; };
 const lines = seen => seen.filter((s, i) => s.said && s.said !== seen[i - 1]?.said);
 check('the words in the film are the lines of the opening', CUES.map(l => l[2]).join(' ') === INTRO.map(l => l[1]).join(' '));
 try {
-  if (!part || part === '1') { film = 'whole'; await visit(null, async p => {
-    await p.waitForTimeout(1500); const w = await p.evaluate("[document.getElementById('capText').textContent, document.querySelector('#film video')?.currentTime]"); check('it waits for a click', /begin/.test(w[0]) && w[1] === 0, w.join(' | '));
+  if (!part || part === '1') { film = 'whole'; await visit(async p => {
+    await asks(p); await p.waitForTimeout(700); check('it waits for the click', await p.evaluate("document.querySelector('#film video').currentTime") === 0);
     await p.mouse.click(W / 2, H / 2); let shot = 0; const shots = [4, 13, 22, 30, 40, 44.5];
-    const seen = await watch(p, 75, async s => { if (process.env.SHOT && s.t > shots[shot]) await p.screenshot({ path: `${process.env.SHOT}_${shots[shot++]}.png` }); if (s.t > 6 && s.t < 6.4) await p.keyboard.press('Escape'); });
+    const seen = await watch(p, 110, async s => { if (process.env.SHOT && s.t > shots[shot]) await p.screenshot({ path: `${process.env.SHOT}_${shots[shot++]}.png` }); if (s.t > 6 && s.t < 6.4) await p.keyboard.press('Escape'); });
     if (process.env.LIST) console.log(seen.filter((s, i) => s.said !== seen[i - 1]?.said).map(s => s.t.toFixed(1) + ' ' + s.said.slice(0, 24)).join('\n'));
-    const L = lines(seen); check('every piece of a line comes alone, at its place in the film', L.length === CUES.length && L.every((s, i) => s.said === CUES[i][2] && Math.abs(s.t - CUES[i][0]) < 0.6), L.map(s => s.t.toFixed(1)).join(' '));
-    check('nothing is written between the lines', seen.some(s => s.t > 9.1 && s.t < 9.9 && !s.said) && seen.some(s => s.t > 42.6 && s.t < 46 && !s.said)); check('Escape does not end it the first time', seen.some(s => s.t > 40)); check('the picture is shown', seen.filter(s => s.lit).length > seen.length * 0.8);
-    const end = seen.at(-1); check('it ends in the menu', !end.on && end.w < 60, end.w.toFixed(1) + ' s'); await p.waitForTimeout(1500); check('and leaves nothing behind', await p.evaluate("!document.getElementById('film') && !document.getElementById('menu').hidden && document.getElementById('cap').hidden && JSON.parse(localStorage.getItem('aviator.save.v2')).opened === true"));
+    check('it plays before the game is there', seen.some(s => s.t > 0.5 && !s.up)); const L = lines(seen); check('every piece of a line comes alone, at its place in the film', L.length === CUES.length && L.every((s, i) => s.said === CUES[i][2] && Math.abs(s.t - CUES[i][0]) < 0.6), L.map(s => s.t.toFixed(1)).join(' '));
+    check('nothing is written between the lines', seen.some(s => s.t > 9.1 && s.t < 9.9 && !s.said) && seen.some(s => s.t > 42.6 && s.t < 46 && !s.said)); check('Escape does not end it the first time', seen.some(s => s.t > 40)); check('the picture is shown', seen.filter(s => s.lit && s.t > 0).length > seen.filter(s => s.t > 0).length * 0.9);
+    const end = seen.at(-1); check('it ends in the menu', !end.on, end.w.toFixed(1) + ' s'); await p.waitForTimeout(1500); check('and leaves nothing behind', await p.evaluate("!document.getElementById('film') && !document.getElementById('menu').hidden && document.getElementById('cap').hidden && JSON.parse(localStorage.getItem('aviator.save.v2')).opened === true"));
   }); }
-  if (!part || part === '2') { film = 'none'; await visit(null, async p => {
-    await p.waitForTimeout(1000); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 110), L = lines(seen); check('without the file all five lines are said over the duel', L.length === 5 && seen.at(-2).bars && !seen.at(-1).on, L.map(s => s.w.toFixed(1)).join(' '));
+  if (!part || part === '2') { film = 'none'; await visit(async p => {
+    await loaded(p); await p.waitForTimeout(1000); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 110), L = lines(seen); check('without the file all five lines are said over the duel', L.length === 5 && seen.at(-2).bars && !seen.at(-1).on, L.map(s => s.w.toFixed(1)).join(' '));
   }); }
-  if (!part || part === '3') { film = 'half'; await visit(null, async p => {
-    await p.waitForTimeout(1000); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 130), L = lines(seen), stop = seen.findLast(s => s.t >= 0); check('a film that stops gives way to the duel, and no line is lost or said twice', L.length === 5 && stop.t > 5 && stop.t < 40 && !seen.at(-1).on, `stopped at ${stop.t.toFixed(1)}, lines at ${L.map(s => s.w.toFixed(1)).join(' ')}`);
+  if (!part || part === '3') { film = 'half'; await visit(async p => {
+    await asks(p); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 130), L = lines(seen), stop = seen.findLast(s => s.t >= 0); check('a film that stops gives way to the duel, and no line is lost or said twice', L.length === 5 && stop.t > 5 && stop.t < 40 && !seen.at(-1).on, `stopped at ${stop.t.toFixed(1)}, lines at ${L.map(s => s.w.toFixed(1)).join(' ')}`);
   }); }
 } finally { await b.close(); srv.close(); }
 console.log(bad.length ? bad.length + ' failed' : 'all passed'); process.exit(bad.length ? 1 : 0);

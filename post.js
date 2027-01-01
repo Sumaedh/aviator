@@ -63,7 +63,7 @@ void main() {
   float t1 = min(min(max(ta, tb), far), 60000.0);
   bool sky = abs(rd.y) > 1e-5 && t1 > t0; oDist.gb = vec2(t0, far > 1e8 ? 0.0 : far < 400.0 ? 2.0 : 1.0);   // kept in range: a distance too great for a half float is stored as not-a-number on some graphics, and LAY then drew far cloud as a pale line over whatever stood near
   float span = max(min(t1 - t0, 26000.0), 0.0), T = 1.0, tm = 0.0, N = float(uSteps), j = fract(ign(gl_FragCoord.xy * 2.0 + vec2(uOff)) + uFrame * 0.61803), mu = dot(rd, uSunDir); vec3 acc = vec3(0.0);
-  float hg = 0.35 * 0.64 / pow(1.36 - 1.2 * mu, 1.5) + 0.65 * 0.96 / pow(1.04 + 0.4 * mu, 1.5), t = t0 + span * j * j / (N * N), in_ = 0.0, seen = t0;   // light goes mostly forward through a cloud: bright rims toward the sun
+  float dark = mix(0.35, 1.0, smoothstep(0.02, -0.04, rd.y)), hg = 0.35 * 0.64 / pow(1.36 - 1.2 * mu, 1.5) + 0.65 * 0.96 / pow(1.04 + 0.4 * mu, 1.5), t = t0 + span * j * j / (N * N), in_ = 0.0, seen = t0;   // light goes mostly forward through a cloud: bright rims toward the sun
   if (sky) for (int i = 0; i < 64; i++) {   // long strides through clear air, longer the further off; where one meets cloud it is taken back and walked in short steps, so the cloud's face is found where it is and not somewhere in the last kilometre
     if (i >= uSteps * 5 / 2 || T < 0.02 || t > t0 + span) break;
     vec3 p = cameraPosition + rd * t; float s = span / (N * N) + 2.0 / N * sqrt(span * (t - t0));
@@ -73,7 +73,7 @@ void main() {
       float h = (p.y - CLOUD_LO) / (CLOUD_HI - CLOUD_LO), od = cloudAt(p + uSunDir * 110.0, 0.0) * 1.3 + cloudAt(p + uSunDir * 420.0, 0.0) * 3.4, low = 1.0 - 0.7 * smoothstep(0.05, 0.4, h);
       vec2 lq = p.xz + uDrift + uTime * vec2(11.0, 5.0); float lid = textureLod(uVol, vec3(lq * 0.00013, 0.62), 0.0).r * 0.55 + textureLod(uVol, vec3(lq * 0.0007, p.y * 0.0005 + 0.17), 0.0).r * 0.45 + (textureLod(uVol, vec3(lq * 0.0034, p.y * 0.003 + 0.44), 0.0).r - 0.45) * 0.4;   // how much cloud lies overhead: the underside of a big cloud is light and dark in patches, not one grey
       float light = exp(-od * 1.5) * 0.75 + exp(-od * 0.38) * 0.32, powder = 1.0 - 0.55 * exp(-d * 5.0) * (1.0 - max(mu, 0.0));   // once straight through, once after bouncing about inside
-      vec3 c = uSunCol * light * powder * (0.35 + 0.65 * hg) * 1.25 + mix(uHaze * 0.5, uZenith * 0.95 + uHaze * 0.3, h) * (0.55 + 0.45 * h) * (0.6 + 0.6 * exp(-od * 0.6)) * mix(1.0, mix(1.75, 0.35, smoothstep(0.22, 0.66, lid)), low);
+      vec3 c = uSunCol * light * powder * (0.35 + 0.65 * hg) * 1.25 + mix(uHaze * 0.5, uZenith * 0.95 + uHaze * 0.3, h) * (0.55 + 0.45 * h) * (0.6 + 0.6 * exp(-od * 0.6)) * mix(1.0, mix(1.75, dark, smoothstep(0.22, 0.66, lid)), low);
       float a = 1.0 - exp(-d * dt * 0.0085); acc += T * a * c; tm += T * a * (t - dt); T *= 1.0 - a;
     } else in_ -= 1.0;
   }
@@ -94,12 +94,13 @@ void main() {
 const GATHER = `varying vec2 vUv; uniform sampler2D tNow, tDist, tOld; uniform mat4 uBack; uniform float uKeep; uniform ivec2 uOff;\n${DEPTH}
 void main() {
   ivec2 P = ivec2(gl_FragCoord.xy), top = textureSize(tNow, 0) - 1, p = min(P >> 1, top); vec2 at = spot(P); float z = zAt(ivec2(at)), kind = z > 1e8 ? 0.0 : z >= 400.0 ? 1.0 : texelFetch(tDist, p, 0).g >= z ? 0.0 : 2.0, W = 0.0, t = texelFetch(tDist, p, 0).r; vec4 lo = vec4(1e9), hi = vec4(-1e9), sum = vec4(0.0);
-  float many = 0.0;   // along a ridge only a few of the nine belong to the sky, and one frame in which those few missed the cloud showed as a dark dash: there the next ring is asked too
-  for (int i = 0; i < 25; i++) { if (i == 9 && many > 3.5) break; ivec2 g = i < 9 ? ivec2(i % 3, i / 3) - 1 : i < 14 ? ivec2(i - 11, -2) : i < 19 ? ivec2(i - 16, 2) : i < 22 ? ivec2(-2, i - 20) : ivec2(2, i - 23), o = clamp(p + g, ivec2(0), top); vec4 d = texelFetch(tDist, o, 0), n = texelFetch(tNow, o, 0); if (abs(d.b - kind) > 0.5 && (n.a > 0.1 || d.r > z * 0.95)) continue;   // open sky is not mixed with the land in front of it, or a ridge wears a pale rim; a cloud that hides both is one cloud
-    vec2 e = max(2.3 - abs(vec2(P - (p + g) * 2 - uOff)), 0.0); float k = e.x * e.y + (i < 9 ? 1e-4 : 0.3); if (i < 9) many += 1.0; lo = min(lo, n); hi = max(hi, n); sum += n * k; W += k; }
-  vec4 c = kind > 1.5 ? vec4(0.0, 0.0, 0.0, 1.0) : texelFetch(tNow, p, 0); if (W == 0.0) { lo = hi = sum = c; W = 1.0; } sum /= W; bool mine = (P & 1) == uOff && abs(texelFetch(tDist, p, 0).b - kind) < 0.5;
   vec3 rv = normalize(ray(at / uSize)); vec4 q = uBack * vec4(rv * max(t, 200.0), 1.0); vec2 uv = q.xy / q.w * 0.5 + 0.5; float ok = uKeep * step(0.0, q.w) * step(abs(uv.x - 0.5), 0.5) * step(abs(uv.y - 0.5), 0.5); uv = uv * uSize / (uD * 0.5) / vec2(textureSize(tOld, 0));
-  vec4 r = (hi - lo) * 0.25; gl_FragColor = mix(mine ? mix(c, sum, 0.35) : sum, clamp(texture2D(tOld, uv), lo - r, hi + r), ok * (many < 3.5 ? 0.5 : mine ? 0.72 : 0.96));
+  bool fresh = ok < 0.5;   // nothing gathered here yet (a cut, or the view swings round): one frame alone is dots, one for each point marched. A wide round of them is a soft cloud, and the next frames sharpen it
+  float many = 0.0;   // along a ridge only a few of the nine belong to the sky, and one frame in which those few missed the cloud showed as a dark dash: there the next ring is asked too
+  for (int i = 0; i < 25; i++) { if (i == 9 && many > 3.5 && !fresh) break; ivec2 g = i < 9 ? ivec2(i % 3, i / 3) - 1 : i < 14 ? ivec2(i - 11, -2) : i < 19 ? ivec2(i - 16, 2) : i < 22 ? ivec2(-2, i - 20) : ivec2(2, i - 23), o = clamp(p + g, ivec2(0), top); vec4 d = texelFetch(tDist, o, 0), n = texelFetch(tNow, o, 0); if (abs(d.b - kind) > 0.5 && (n.a > 0.1 || d.r > z * 0.95)) continue;   // open sky is not mixed with the land in front of it, or a ridge wears a pale rim; a cloud that hides both is one cloud
+    vec2 e = vec2(P - (p + g) * 2 - uOff), e1 = max(2.3 - abs(e), 0.0); float k = fresh ? exp(-dot(e, e) * 0.09) : e1.x * e1.y + (i < 9 ? 1e-4 : 0.3); if (i < 9) many += 1.0; lo = min(lo, n); hi = max(hi, n); sum += n * k; W += k; }
+  vec4 c = kind > 1.5 ? vec4(0.0, 0.0, 0.0, 1.0) : texelFetch(tNow, p, 0); if (W == 0.0) { lo = hi = sum = c; W = 1.0; } sum /= W; bool mine = (P & 1) == uOff && abs(texelFetch(tDist, p, 0).b - kind) < 0.5;
+  vec4 r = (hi - lo) * 0.25; gl_FragColor = mix(mine && !fresh ? mix(c, sum, 0.35) : sum, clamp(texture2D(tOld, uv), lo - r, hi + r), ok * (many < 3.5 ? 0.5 : mine ? 0.72 : 0.96));
 }`;
 // Contact shade: how much of the sky nearby surfaces hide from each spot: under a wing, in a wheel well, where a hangar meets the ground. Never black: light bounces into every corner.
 const SHADE = `varying vec2 vUv;\n${DEPTH}

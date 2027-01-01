@@ -23,7 +23,7 @@ import { STANDS } from './field.js';
 import { SPOTS } from './carrier.js';
 import { joinRoom } from './net.js';
 import { Score, GRADES } from './score.js';
-import { film, CUES } from './film.js';
+import { film, CUES, REEL } from './film.js';
 import { TAKE } from './endless.js';
 import { ACES } from './aces.js';
 
@@ -222,9 +222,10 @@ addEventListener('keydown', e => { if (!photo) return; if (e.code === 'Escape') 
 const INTRO = [['', 'The north coast. Forty miles of rock, cold water and weather, and one airfield holding all of it.'], ['', 'For three winters the raiders have come down the strait at first light. For three winters the pilots of Kestrel Field have gone up to meet them.'],
   ['', 'The best of those pilots are taught here, by the ones who came back. Most who start the course don’t finish it.'], ['', 'At the end of it ten names go on a board in the briefing room. Those ten fly the one sortie that can end this.'], ['Aviator: Air Combat', 'Operation Northlight. Your name is not on the board yet.']];
 let intro = null;
-function prologue(again) { const f = film('assets/film/opening.mp4' + new URL(import.meta.url).search, save.cap); intro = { i: -1, t: 2.2, again, wait: !again && !TEST, film: f }; document.body.classList.add('intro'); $('capGo').textContent = '';
-  f.done.then(end => { if (intro?.film !== f) return; if (end.whole) return introEnd(); intro.film = null; intro.i = INTRO.filter(l => CUES.find(c => l[1].startsWith(c[2]))[0] < end.at).length - 1; document.body.classList.add('walk'); audio.tune('north'); });   // no film, or no more of it: the lines still to come are said over the duel
-  if (intro.wait) { document.body.classList.add('walk'); $('capWho').textContent = ''; $('capText').textContent = onScreen() ? 'Tap to begin.' : 'Press any key, or click, to begin.'; $('cap').hidden = false; } else roll(); }   // a browser plays no sound before the first click: without it the opening was silent
+function prologue(again) { const early = window.__film, f = early || (REEL ? film(REEL + new URL(import.meta.url).search, save.cap) : null); window.__film = null;   // early: on a first visit index.html has it run already, while all this was loading
+  intro = { i: -1, t: 2.2, again, wait: !again && !TEST && !early?.went, film: f }; document.body.classList.add('intro'); $('capGo').textContent = ''; if (early?.went) audio.wake();
+  if (!f) { document.body.classList.add('walk'); audio.tune('north'); } else f.done.then(end => { if (intro?.film !== f) return; if (end.whole) return introEnd(); intro.film = null; intro.i = INTRO.filter(l => CUES.find(c => l[1].startsWith(c[2]))[0] < end.at).length - 1; document.body.classList.add('walk'); audio.tune('north'); });   // no film, or no more of it: the lines still to come are said over the duel
+  if (intro.wait) { document.body.classList.add('walk'); $('capWho').textContent = ''; $('capText').textContent = onScreen() ? 'Tap to begin.' : 'Press any key, or click, to begin.'; $('cap').hidden = false; } else if (!early) roll(); }   // a browser plays no sound before the first click: without it the opening was silent
 function introGo() { audio.wake(); if (intro?.wait) { intro.wait = false; $('cap').hidden = true; roll(); } }
 function roll() { const f = intro.film; if (!f) return; loud(f.video); f.play(); }
 const loud = v => { v.volume = Math.min(1, save.volume / 6); v.muted = !!save.mute; };
