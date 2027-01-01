@@ -13,7 +13,7 @@ def haze(c, pos, eye, d, o):   # thicker low down; brighter and warmer toward th
 M1 = np.array([[.842479, .0784336, .0792237], [.0423283, .878469, .0791661], [.0423757, .0784336, .879142]], 'f4'); M2 = np.array([[1.19688, -.0980209, -.0990297], [-.0528969, 1.1519, -.0989612], [-.0529716, -.0980435, 1.15107]], 'f4')
 def film(c, o):   # AgX, with a little more bite
     c = np.maximum(c * o.get('ev', 1), 1e-7) @ M1.T; x = np.clip((np.log2(np.maximum(c, 1e-10)) + 12.47393) / 16.5, 0, 1); x2 = x * x; x4 = x2 * x2; y = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232
-    l = (y @ np.array([.2126, .7152, .0722], 'f4'))[..., None]; y = np.clip(y * np.array(o.get('slope', (1, 1, 1)), 'f4'), 0, None) ** o.get('pow', 1.15); y = l ** o.get('pow', 1.15) + o.get('sat', 1.15) * (y - l ** o.get('pow', 1.15)); return np.clip(y @ M2.T, 0, 1)
+    l = np.maximum(y @ np.array([.2126, .7152, .0722], 'f4'), 0)[..., None]; y = np.clip(y * np.array(o.get('slope', (1, 1, 1)), 'f4'), 0, None) ** o.get('pow', 1.15); y = l ** o.get('pow', 1.15) + o.get('sat', 1.15) * (y - l ** o.get('pow', 1.15)); return np.clip(y @ M2.T, 0, 1)
 def finish(c, o, f, seed=0):
     h, w = c.shape[:2]; q = np.minimum(c * o.get('ev', 1), 60); b = np.zeros_like(q); small = cv2.resize(np.maximum(q - 1.0, 0), (w // 2, h // 2), interpolation=cv2.INTER_AREA)
     for sg, a in ((3, .10), (10, .07), (34, .05)): b += cv2.resize(cv2.GaussianBlur(small, (0, 0), sg * w / 1280), (w, h)) * a
