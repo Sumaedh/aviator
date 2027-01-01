@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { weaponGeo, weaponMat, armed, rack, STORE_SHAPE, RACK, HANG, PER_TUBE } from './weapons.js';
 import { surveyed, borrowed, panelled, marked, livery } from './panels.js';
-import { IN, behind, board, fly, loadCrew, seated, tailor } from './pit.js';
+import { IN, behind, board, eyeOf, fly, loadCrew, seated, tailor } from './pit.js';
 
 // A skin stretched over cross-sections. Each station: z, width, height, y offset, e (2 = ellipse, higher = boxier).
 export function loft(stations, seg = 24, hole) { // hole = [z0, z1]: leave the top open between those stations, for a cockpit

@@ -55,6 +55,8 @@ export function plain(o) { const g = new THREE.BufferGeometry(); for (const [n, 
 // Pilot and seat as others see them, one draw: the dark of the cockpit is in their colours.
 let seatGeo, shell; const light = new Map(); function light_(who) { if (light.has(who)) return light.get(who); const L = who.split(' ').map(n => { let m; ready.crew[n].traverse(o => { if (o.isMesh) m = o; }); return m; }), g = mergeGeometries(L.map(plain)), P = g.attributes.position, C = g.attributes.color; for (let i = 0; i < P.count; i++) { const t = Math.min(1, Math.max(0, (P.getY(i) + 0.12) / 0.62)), k = 0.12 + 0.88 * t * t * (3 - 2 * t); C.setXYZ(i, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k); }
   const m = new THREE.Mesh(g, wear(L[0].material, m => air(m.clone()))); light.set(who, m); return m; }
+/** Where the pilot's eye is in an aircraft: [height, z]. */
+export const eyeOf = key => LOOK[key].eye;
 // The heavy jet's second place: whoever sits behind the pilot, his seat, and a dashboard and walls made narrower for where the fuselage is. `empty` leaves him out.
 const BACK = new THREE.Vector3(0, -0.06, 1.42); let den; const tub = () => { let o; ready.crew.pit_lo.traverse(c => { if (c.isMesh) o = c; }); return shell ||= new THREE.Mesh(plain(o), air(o.material.clone())); };
 export function behind(empty) { if (!den) { const g = tub().geometry, A = g.attributes.position, I = g.index.array, keep = []; for (let i = 0; i < I.length; i += 3) { v0.set(0, 0, 0); for (let k = 0; k < 3; k++) v0.add(v1.fromBufferAttribute(A, I[i + k])); v0.divideScalar(3); if (v0.z > -1.08 && v0.z < 0.4 && !(Math.abs(v0.x) < 0.1 && v0.y > -0.19 && v0.z < -0.7)) keep.push(I[i], I[i + 1], I[i + 2]); }   // not the head-up display, nor the deck over the nose
