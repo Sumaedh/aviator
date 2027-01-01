@@ -1,5 +1,5 @@
 // The opening film as a new player meets it: the loading screen asks for a click long before the game is there, the film plays while it loads, each line comes at its place in the film and goes again,
-// it cannot be left the first time, and it ends in the menu. Without the file, and with one that never comes whole, the lines are said over the duel behind the menu.
+// it cannot be left the first time, and it ends in the menu. Without the file, and with one that stops half way, the lines are said over the duel behind the menu.
 // Until REEL in film.js names a file, one is needed here: FILM=<an mp4 of 47 s>.
 // Needs Playwright and three.js: usage, from a folder with both in node_modules:  node <repository>/tests/opening.mjs [1|2|3|4]   (one part; about two minutes each)
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
@@ -42,9 +42,10 @@ try {
   if (!part || part === '2') { film = 'none'; await visit(async p => {
     await loaded(p); await p.waitForTimeout(1000); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 110), L = lines(seen); check('without the file all five lines are said over the duel', L.length === 5 && seen.at(-2).bars && !seen.at(-1).on, L.map(s => s.w.toFixed(1)).join(' '));
   }); }
-  if (!part || part === '3') { film = 'half'; await visit(async p => {   // the file never comes whole: nothing of it is shown, and once the game is there the lines are said over the duel
-    await loaded(p); check('a film that does not come whole is never asked for', await p.evaluate("document.getElementById('loadGo').hidden")); await p.waitForTimeout(1000); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 200), L = lines(seen);
-    check('it gives way to the duel, and all five lines are said', L.length === 5 && seen.every(s => s.t <= 0) && seen.at(-2).bars && !seen.at(-1).on, L.map(s => s.w.toFixed(1)).join(' '));
+  if (!part || part === '3') { film = 'half'; await visit(async p => {
+    await asks(p); await p.mouse.click(W / 2, H / 2); const seen = await watch(p, 200), L = lines(seen), stop = seen.findLast(s => s.t >= 0); if (process.env.LIST) for (const l of L) console.log(l.w.toFixed(1), l.t, l.said);
+    const begun = i => CUES.find(c => INTRO[i][1].startsWith(c[2]))[0] < stop.t, after = seen.slice(seen.indexOf(stop) + 1), duel = lines(after).map(s => s.said.trim()).filter(t => t !== stop.said);   // a line the film had begun is not said again, the others are said whole, in their order
+    check('a film that stops gives way to the duel, and no line is lost or said twice', stop.t > 5 && stop.t < 40 && !seen.at(-1).on && JSON.stringify(duel) === JSON.stringify(INTRO.filter((l, i) => !begun(i)).map(l => l[1])), `stopped at ${stop.t.toFixed(1)}, then ${duel.length} lines`);
   }); }
   if (!part || part === '4') { film = 'whole'; await visit(async p => {   // whoever saw the old opening: the card of what is new offers the film, and a second showing can be left
     await loaded(p); const go = p.locator('#cardRow button', { hasText: 'Watch the new opening' }); await go.waitFor(); await go.click();
