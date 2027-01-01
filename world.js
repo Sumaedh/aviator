@@ -278,7 +278,7 @@ ${BOIL_GLSL}
           surf = run * mix(max(back, face), 0.24, smoothstep(3.0, 14.0, px));
           surf = max(surf, 0.85 * smoothstep(0.55 + 0.35 * sin(6.2832 * (uTime * 0.085 + lag * 0.47)), 0.0, vDepth) * (1.0 - rocky));
           surf = max(surf, rocky * smoothstep(20.0, 1.0, off + 16.0 * (sNoise(vWp.xz * 0.06 + uTime * vec2(0.11, -0.07)) - 0.5) + 4.0 * sin(uTime * 0.53 + 9.0 * lag))); surf *= open; }
-        vec2 push = vec2(0.0), wake = wake_(vWp.xz, px, push); float churn = boil(vWp.xz, px, push); surf = max(max(surf, wake.x), churn); g = g * (1.0 - 0.55 * wake.y) + push;
+        vec2 push = vec2(0.0), wake = wake_(vWp.xz, px, push); float milk, churn = boil(vWp.xz, px, push, milk); surf = max(max(surf, wake.x), churn); g = g * (1.0 - 0.55 * wake.y) + push;
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
         float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
         vec3 r = reflect(-v, n); r.y = abs(r.y);
@@ -291,8 +291,8 @@ ${BOIL_GLSL}
         float cs = cloudShadow(vWp); skyc *= 0.55 + 0.45 * cs;
         vec4 rc = uReflectM * vec4(vWp.x + n.x * 16.0, 0.0, vWp.z + n.z * 16.0, 1.0); vec4 rs = texture2D(uReflect, rc.xy / max(rc.w, 0.001)); skyc = mix(skyc, skyc * (1.0 - min(rs.a, 1.0)) + rs.rgb, uReflectOn * step(0.0, rc.w) * step(abs(uMirrorY), 0.5));   // land, ships and aircraft mirrored in the water, bent by the waves
         vec3 light = uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9;
-        vec3 body = mix(uDeep, uShoal.rgb, shallow) * light;
-        body = mix(body, vec3(0.05, 0.13, 0.15) * light, 0.5 * wake.y);   // a propeller fills the water behind it with air: milky green long after the foam has gone
+        vec3 body = mix(uDeep, uShoal.rgb, shallow * (1.0 - milk)) * light;   // milk: the cove under the waterfall is no clear shallow
+        body = mix(body, vec3(0.05, 0.13, 0.15) * light, max(0.5 * wake.y, 0.6 * milk));   // a propeller fills the water behind it with air: milky green long after the foam has gone
         body += vec3(0.0, 0.09, 0.07) * uSunCol * 0.3 * smoothstep(0.3, 1.0, crest + 0.5) * pow(max(dot(-v, uSunDir), 0.0), 3.0); // light through wave tops
         float murk = max(1.0 - exp(-10.0 / uShoal.w * max(vDepth, 0.0)), smoothstep(6.0, 11.5, vDepth)), sheer = uSheer * (1.0 - smoothstep(370.0, 470.0, dist)), bare = (1.0 - murk) * (1.0 - fres), edge = smoothstep(-0.03, 0.12, vDepth);   // how much of the bottom is hidden; sheer: near the camera it shows through, further off it is painted
         vec3 col = body * murk * (1.0 - fres) + skyc * fres + bare * uSand * light * 0.55;

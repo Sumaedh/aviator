@@ -242,7 +242,7 @@ export const TIMES = { // sun elevation and azimuth in degrees, haze, cloud cove
   golden: { elev: 8, az: 318, turbidity: 8, rayleigh: 3, haze: 0.000028, cover: 0.4, exposure: 0.52, sun: 12, warm: 0.42, mie: 0.005 },
   day: { elev: 42, az: 200, turbidity: 3, rayleigh: 1.1, haze: 0.000014, cover: 0.36, exposure: 0.31, sun: 12 },
   dusk: { elev: 3, az: 300, turbidity: 10, rayleigh: 3.4, haze: 0.000034, cover: 0.46, exposure: 0.74, sun: 12, warm: 0.38, mie: 0.006, lamps: 0.6 },
-  storm: { elev: 24, az: 160, turbidity: 14, rayleigh: 0.7, haze: 0.00007, cover: 0.66, exposure: 0.45, sun: 1.8, lamps: 0.7, bolts: 1, grey: 0.6 },
+  storm: { elev: 24, az: 160, turbidity: 14, rayleigh: 0.7, haze: 0.00007, cover: 0.8, exposure: 0.45, sun: 1.3, lamps: 0.7, bolts: 1, grey: 0.92 },
   night: { elev: 34, az: 215, turbidity: 3, rayleigh: 1, haze: 0.000016, cover: 0.34, exposure: 1.7, sun: 0.42, moon: true, lamps: 1 }
 };
 // Weather on top of the hour: cloud closes in, the sun goes, the air thickens. A storm brings its own rain, or snow where the land is winter.
