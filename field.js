@@ -2,7 +2,7 @@
 // Over it lies one sheet of everything painted, spilt or let into the ground: lines, stand numbers, oil, tyre marks, sealed cracks, drains, tie-down rings.
 // Metres from the middle of the runway, x east, z south; both airbases are laid out alike. The physics (surface() in terrain.js) counts the whole apron as taxiway, lawns included.
 import * as THREE from 'three';
-import { air } from './gfx.js';
+import { air, pools } from './gfx.js';
 
 export const STANDS = [-105, -80, -55, -30, -5, 45, 70, 95, 120, 145];   // places on the flight line, metres south of the middle of the field; 95 is kept for the player's own aircraft
 export const HANGARS = [-430, -280, -130, 20, 170], SHELTERS = [380, 464, 548], LINKS = [-560, -280, 0, 280, 560];
@@ -65,7 +65,7 @@ function atlas() { const c = document.createElement('canvas'); c.width = c.heigh
   const t = new THREE.CanvasTexture(c); t.flipY = false; t.premultiplyAlpha = true; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; return t; }
 
 let paint = null;
-const paper = () => paint ??= air(new THREE.MeshStandardMaterial({ map: atlas(), transparent: true, depthWrite: false, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), sh => {
+const paper = () => paint ??= air(pools(new THREE.MeshStandardMaterial({ map: atlas(), transparent: true, depthWrite: false, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })), sh => {
   sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
     diffuseColor.rgb = pow(diffuseColor.rgb / max(diffuseColor.a, 0.004), vec3(2.2)) * (0.42 + 0.58 * cloudShadow(vFogWorld)) * (1.0 - 0.35 * uWet);   // the picture's edges were averaged with nothing: divide that out again
     diffuseColor.a *= 0.92 * (1.0 - 0.75 * uFlakes) * (uCap.b > 0.5 ? 1.0 - uCap.w * blown(vFogWorld.xz, 0.45, max(length(dFdx(vFogWorld)), length(dFdy(vFogWorld)))) : 1.0); if (diffuseColor.a < 0.004) discard;`); }, 'paint');

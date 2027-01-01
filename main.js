@@ -23,7 +23,7 @@ import { STANDS } from './field.js';
 import { SPOTS } from './carrier.js';
 import { joinRoom } from './net.js';
 import { Score, GRADES } from './score.js';
-import { film, CUES } from './film.js';
+import { film, CUES, REEL } from './film.js';
 import { TAKE } from './endless.js';
 import { ACES } from './aces.js';
 
@@ -223,9 +223,10 @@ addEventListener('keydown', e => { if (!photo) return; if (e.code === 'Escape') 
 const INTRO = [['', 'The north coast. Forty miles of rock, cold water and weather, and one airfield holding all of it.'], ['', 'For three winters the raiders have come down the strait at first light. For three winters the pilots of Kestrel Field have gone up to meet them.'],
   ['', 'The best of those pilots are taught here, by the ones who came back. Most who start the course don’t finish it.'], ['', 'At the end of it ten names go on a board in the briefing room. Those ten fly the one sortie that can end this.'], ['Aviator: Air Combat', 'Operation Northlight. Your name is not on the board yet.']];
 let intro = null;
-function prologue(again) { const f = film('assets/film/opening.mp4' + new URL(import.meta.url).search, save.cap); intro = { i: -1, t: 2.2, again, wait: !again && !TEST, film: f }; document.body.classList.add('intro'); $('capGo').textContent = '';
-  f.done.then(end => { if (intro?.film !== f) return; if (end.whole) return introEnd(); intro.film = null; intro.i = INTRO.filter(l => CUES.find(c => l[1].startsWith(c[2]))[0] < end.at).length - 1; document.body.classList.add('walk'); audio.tune('north'); });   // no film, or no more of it: the lines still to come are said over the duel
-  if (intro.wait) { document.body.classList.add('walk'); $('capWho').textContent = ''; $('capText').textContent = onScreen() ? 'Tap to begin.' : 'Press any key, or click, to begin.'; $('cap').hidden = false; } else roll(); }   // a browser plays no sound before the first click: without it the opening was silent
+function prologue(again) { const early = window.__film, f = early || (REEL ? film(REEL + new URL(import.meta.url).search, save.cap) : null); window.__film = null;   // early: on a first visit index.html has it run already, while all this was loading
+  intro = { i: -1, t: 2.2, again, wait: !again && !TEST && !early?.went, film: f }; document.body.classList.add('intro'); $('capGo').textContent = ''; if (early?.went) audio.wake();
+  if (!f) { document.body.classList.add('walk'); audio.tune('north'); } else f.done.then(end => { if (intro?.film !== f) return; if (end.whole) return introEnd(); intro.film = null; intro.i = INTRO.filter(l => CUES.find(c => l[1].startsWith(c[2]))[0] < end.at).length - 1; document.body.classList.add('walk'); audio.tune('north'); });   // no film, or no more of it: the lines still to come are said over the duel
+  if (intro.wait) { document.body.classList.add('walk'); $('capWho').textContent = ''; $('capText').textContent = onScreen() ? 'Tap to begin.' : 'Press any key, or click, to begin.'; $('cap').hidden = false; } else if (!early) roll(); }   // a browser plays no sound before the first click: without it the opening was silent
 function introGo() { audio.wake(); if (intro?.wait) { intro.wait = false; $('cap').hidden = true; roll(); } }
 function roll() { const f = intro.film; if (!f) return; loud(f.video); f.play(); }
 const loud = v => { v.volume = Math.min(1, save.volume / 6); v.muted = !!save.mute; };
@@ -435,7 +436,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 55, NEWS = ['The engine you hear follows how you fly: loud when you open the throttle, light the afterburner or pull hard, quieter in steady flight, muffled in the cockpit', 'Aircraft that pass close by are heard going past', 'The round opening no longer gets stuck over the title after Next chapter', 'Also new today: mouse aim no longer jerks up and down, and scenes at home and in the pub can be paused (P or Esc)'];
+const RELEASE = 56, NEWS = ['The loading screen takes a little over half the time it did', 'Clouds are soft all the way: small and distant ones no longer break up into squares, bars and dots', 'The engine you hear follows how you fly: loud when you open the throttle, light the afterburner or pull hard, quieter in steady flight, muffled in the cockpit', 'Aircraft that pass close by are heard going past'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });

@@ -303,7 +303,9 @@ export function loadSkins(base = 'assets/') { skinBase = base; const loader = ne
 const FOE = new THREE.Color(0.6, 0.5, 0.47), tint = (sc, jet) => { const k = c => Math.min(1.9, Math.max(0.35, c)), a = new THREE.Color(sc.top), b = new THREE.Color(PAINT[jet ? 'jet0' : 'prop0'].top); return a.setRGB(k(a.r / b.r), k(a.g / b.g), k(a.b / b.b)); };   // what a scheme does to a jet's own paint
 function paint(key, team, scheme, src) { // one material per look: the model's own paint, tinted or with another skin for the other side or for a scheme bought in the hangar
   const jet = !DESIGN[key].prop, own = src.name === 'skin', id = jet || own ? `${key}/${team}/${scheme}/${src.uuid}` : src.uuid; if (paints.has(id)) return paints.get(id);   // own: the propeller fighters' painted sheet, which every scheme has its own version of. The jets keep their pictures: a scheme is a tint
-  const m = air(src.clone()), sc = scheme !== 'standard' && SCHEMES[scheme], tone = () => tint(sc, jet);
+  const own_ = src.isMeshPhysicalMaterial ? THREE.MeshStandardMaterial.prototype.copy.call(new THREE.MeshStandardMaterial(), src) : src.clone();   // a second coat of lacquer makes a shader the graphics driver needs three to four seconds for, twice
+  if (own_.normalMap) own_.normalMap.channel = 0;   // the Peregrine's fuselage names a second layout its packed file no longer has (the two were the same): read there, its panel lines and rivets were flat
+  const m = air(own_), sc = scheme !== 'standard' && SCHEMES[scheme], tone = () => tint(sc, jet);
   if (m.transparent) { m.userData.pane = true; m.color.set(jet ? 0xc9b98a : 0x9aa5aa); m.metalness = 1; m.roughness = 0.05; m.envMapIntensity = 1.3; m.opacity = 1; air(m, clear, 'pane'); }   // canopy glass
   else if (SKIN[key].plain) { m.userData.plan = true; air(m, panelled, 'panelled'); }
   if (own) { const file = sc ? scheme : team ? 'foe' : '', swap = (file, done) => new THREE.TextureLoader().load(`${skinBase}skins/${key}_${file}.webp`, t => { const o = m.map; t.flipY = o.flipY; t.wrapS = o.wrapS; t.wrapT = o.wrapT; t.anisotropy = o.anisotropy; t.channel = o.channel; done(t); m.needsUpdate = true; }, undefined, () => {});

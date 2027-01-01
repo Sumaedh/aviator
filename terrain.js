@@ -26,8 +26,8 @@ export const built = (c, r) => c >= FIRST[r] && c < PAST[r];
 export const lampAt = (c, r) => [(r - 1) >> 1, r >> 1].some(q => built(c - 1, q) || built(c, q));   // lamps stand at every corner and half way between, where there is a street
 export const lane = (x, z) => Math.min(...LANES.map(([a, b, c, d]) => Math.hypot(x - TOWN.x - Math.min(c, Math.max(a, x - TOWN.x)), z - TOWN.z - Math.min(d, Math.max(b, z - TOWN.z)))));   // metres to the middle of the nearest
 // The same for the shaders, in metres from the town's corner. streets(): how far to the middle of the street running north, and of the one running east (99: none there), and 1 on a block with houses.
-export const TOWN_GLSL = `const int FIRST[${TOWN.nz}] = int[](${FIRST}), PAST[${TOWN.nz}] = int[](${PAST}); const vec4 LANES[${LANES.length}] = vec4[](${LANES.map(l => `vec4(${l.map(v => v + '.0')})`)});
-bool built(vec2 b) { int c = int(b.x), r = clamp(int(b.y), 0, ${TOWN.nz - 1}); return b.x > -0.5 && b.y > -0.5 && b.y < ${TOWN.nz}.0 && c >= FIRST[r] && c < PAST[r]; }
+export const TOWN_GLSL = `uniform highp int uRows[${TOWN.nz}]; const vec4 LANES[${LANES.length}] = vec4[](${LANES.map(l => `vec4(${l.map(v => v + '.0')})`)});
+bool built(vec2 b) { return b.x > -0.5 && b.y > -0.5 && b.x < ${TOWN.nx}.0 - 0.5 && b.y < ${TOWN.nz}.0 - 0.5 && (uRows[int(b.y)] >> int(b.x) & 1) == 1; }
 vec3 streets(vec2 t) { const vec2 P = vec2(${TOWN.px}.0, ${TOWN.pz}.0); vec2 b = floor(t / P), m = t - (b + 0.5) * P, s = sign(m), g = 0.5 * P - abs(m); bool own = built(b), x = own || built(b + vec2(s.x, 0.0)), z = own || built(b + vec2(0.0, s.y));
   return vec3(x ? g.x : 99.0, z ? g.y : !x && built(b + s) ? max(g.x, g.y) : 99.0, own ? 1.0 : 0.0); }
 vec2 lane(vec2 t) { vec2 o = vec2(1e3, 0.0); for (int i = 0; i < ${LANES.length}; i++) { vec4 L = LANES[i]; float d = length(t - clamp(t, L.xy, L.zw)) + (i > 0 ? 1.2 : 0.0); if (d < o.x) o = vec2(d, L.x == L.z ? t.y : t.x); } return o; }   // metres to the middle (the lanes are narrower than the road, so theirs start at 1.2), and how far along
