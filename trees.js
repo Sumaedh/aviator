@@ -7,7 +7,7 @@ import { AIR, air } from './gfx.js';
 import { loadPictures } from './stock.js'; import { POCKET } from './pocket.js';
 import { FLATS, HOME, ENEMY_BASE, terrainHeight, inland, sfbm, snoise } from './terrain.js';
 import { inTown, planting, clear } from './town.js'; import { hedges } from './field.js';
-import { clearing, SITE } from './skerry.js'; import { DOOR } from './fjord.js'; import { bare, X as HALX, Z as HALZ } from './halcyon.js';
+import { clearing, SITE } from './skerry.js'; import { DOOR } from './fjord.js'; import { spray } from './falls.js'; import { bare, X as HALX, Z as HALZ } from './halcyon.js';
 
 // The lighthouse's clearing is a wedge with straight sides (skerry.js); the woods eat into it and give way in turn, up to 55 m, more the farther from the house. Written twice: here and for the terrain shader.
 function frayed(x, z) { const d = Math.hypot(x - SITE.x, z - SITE.z); if (d > 560) return 0; const k = 110 * Math.min(1, Math.max(0, (d - 50) / 110)); return clearing(x + (snoise(x / 70, z / 70) - 0.5) * k, z + (snoise(x / 70 + 40, z / 70) - 0.5) * k); }
@@ -115,7 +115,7 @@ export function createTrees(scene, renderer, climate) {
   const open = (x, z) => FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300);   // no wood stands round an airfield, whatever the pattern says: hedges do
   function build(cx, cz) { const list = [], hot = land === 'tropic', dry = land === 'desert', low = hot ? 0.24 : 0.42, N = CELL / STEP;
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, forest = sm(low, low + 0.16, sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz) || (dry && hash(x, z) > 0.18)) continue;
-      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || open(x, z) || inTown(x, z, 40) || inland(x, z) < (hot ? 16 : 58 + 50 * hash(z, i)) || frayed(x, z) > 0.5 || bare(x, z) > hash(z * 3, x) * 0.9 + 0.05 || Math.abs(x - DOOR[0]) < 105 && z > DOOR[1] - 1000 && z < DOOR[1] + 30 || track(x, z) < 26 + 16 * hash(z, x) || (felled.size && felled.has(name4(x, z)))) continue;
+      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || open(x, z) || inTown(x, z, 40) || inland(x, z) < (hot ? 16 : 58 + 50 * hash(z, i)) || frayed(x, z) > 0.5 || bare(x, z) > hash(z * 3, x) * 0.9 + 0.05 || Math.abs(x - DOOR[0]) < 105 && z > DOOR[1] - 1000 && z < DOOR[1] + 30 || spray(x, z) || track(x, z) < 26 + 16 * hash(z, x) || (felled.size && felled.has(name4(x, z)))) continue;
       if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > (hot ? 10 : 6.5)) continue;                                // too steep: rock
       const w = season.woods, high = h > 380 + 300 * hash(cx, cz) + 160 * (hash(x * 3, z * 7) - 0.5), who = pick(hot && h < 45 ? w[2] : high && w[1] ? w[1] : w[0], (hash(x * 1.3, z * 0.7) * 0.6 + sfbm(x / 70 + 40, z / 70) * 1.3 + 0.1) % 1);   // like stands with like: the pattern that picks the kind drifts slowly over the ground
       list.push([x, h - 0.3, z, 0.72 + hash(x, z) * 0.55, who, hash(z, x)]); }
