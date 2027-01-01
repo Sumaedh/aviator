@@ -48,7 +48,7 @@ const OWN = `vec3 own_(vec2 p, float autumn) { float a = fract(sin(dot(p, vec2(1
 // Light through the leaves: a crown seen against the sun glows, and its shaded side is never black: what the sky sends comes through them too, not only off them.
 const THROUGH = `#include <lights_fragment_end>
  #if NUM_DIR_LIGHTS > 0
- { reflectedLight.indirectDiffuse *= 1.0 + 1.3 * thin_; vec3 L_ = directionalLights[0].direction; float back_ = max(dot(-geometryViewDir, L_), 0.0); reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * lit_ * 0.318 * thin_ * (0.22 * max(0.0, 0.35 - dot(normal, L_)) + 0.7 * back_ * back_ * back_ * back_); }
+ { reflectedLight.indirectDiffuse *= 1.0 + (1.3 + 1.7 * uWet) * thin_; vec3 L_ = directionalLights[0].direction; float back_ = max(dot(-geometryViewDir, L_), 0.0); reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * lit_ * 0.318 * thin_ * (0.22 * max(0.0, 0.35 - dot(normal, L_)) + 0.7 * back_ * back_ * back_ * back_); }
  #endif`;
 // Snow lies in clumps on the upper side of the boughs. n: which way they face, p: where on the tree.
 const SNOW = `float h3_(vec3 p) { p = fract(p * vec3(0.1031, 0.103, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
