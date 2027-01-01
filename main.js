@@ -436,7 +436,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 56, NEWS = ['The loading screen is gone about a third sooner', 'Clouds are soft all the way: small and distant ones no longer break up into squares, bars and dots', 'The engine you hear follows how you fly: loud when you open the throttle, light the afterburner or pull hard, quieter in steady flight, muffled in the cockpit', 'Aircraft that pass close by are heard going past'];
+const RELEASE = 56, NEWS = ['The loading screen takes a little over half the time it did', 'Clouds are soft all the way: small and distant ones no longer break up into squares, bars and dots', 'The engine you hear follows how you fly: loud when you open the throttle, light the afterburner or pull hard, quieter in steady flight, muffled in the cockpit', 'Aircraft that pass close by are heard going past'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
