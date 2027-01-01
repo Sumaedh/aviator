@@ -20,7 +20,7 @@ def peak(w, v=0.9): return w * v / np.abs(w).max()
 def level(w, db=-18): return w * 10 ** (db / 20) / np.sqrt((w ** 2).mean())
 def add(*ws): n = max(len(w) for w in ws); return sum(np.pad(w, (0, n - len(w))) for w in ws)
 def steady(w, secs=0.35):   # evens out a passage that swells
-    n = int(secs * R) | 1; e = np.sqrt(np.convolve(np.pad(w ** 2, n // 2, 'reflect'), np.ones(n) / n, 'valid')) + 1e-4; return w / e
+    n = int(secs * R) | 1; c = np.cumsum(np.concatenate([[0], np.pad(w ** 2, n // 2, 'reflect')])); e = np.sqrt(np.maximum(c[n:] - c[:-n], 0) / n) + 1e-4; return w / e
 def loop(w, x=0.7):   # the end laid over the beginning
     n = int(x * R); t = np.linspace(0, np.pi / 2, n); h = w[:-n].copy(); h[:n] = h[:n] * np.sin(t) + w[-n:] * np.cos(t); return h
 def rattle(shots, rate, secs, loose=0.0008):   # single shots laid in a ring: what runs over the end comes in again at the start
@@ -37,8 +37,8 @@ echo = fade(band(take('160355', 3.9, 6.0), 60), 0.02, 1.2)
 rush = peak(speed(take('162417', 0.1, 6.1), 1.6))[:int(2.6 * R)]; rush *= np.exp(-np.arange(len(rush)) / R * 1.4)
 
 LOOPS = {   # name: the loop and how loud it is written
-    'idle': (loop(steady(take('187734', 1, 10))), -20), 'roar': (loop(steady(take('189446', 2.7, 7))), -18), 'reheat': (over(level(loop(steady(take('276291', 5, 13), 0.6))), 0.6 * level(loop(steady(band(take('162408', 0.6, 8.7), 30))))), -17),
-    'wind': (loop(steady(take('162417', 0.1, 6.1))), -20), 'tick': (loop(steady(band(take('143556', 0.9, 6.6), None, 1200, 1))), -20), 'drone': (loop(steady(band(take('391516', 9.3, 19.6), 40, 1500, 1))), -18),
+    'idle': (loop(steady(take('187734', 1, 10))), -20), 'roar': (over(level(loop(steady(take('187708', 0.2, 9.4), 1.5))), level(loop(steady(take('189446', 2.7, 7), 1.5)))), -18), 'reheat': (over(level(loop(steady(take('276291', 5, 13), 1.5))), 0.6 * level(loop(steady(band(take('162408', 0.6, 8.7), 30), 1.5)))), -17),
+    'inside': (loop(steady(take('184723', 0.2, 9.8), 1.5)), -20), 'wind': (loop(steady(take('162417', 0.1, 6.1))), -20), 'tick': (loop(steady(band(take('143556', 0.9, 6.6), None, 1200, 1))), -20), 'drone': (loop(steady(band(take('391516', 9.3, 19.6), 40, 1500, 1))), -18),
     'gun_prop': (loop(take('160355', 0.6, 2.3), 0.077), -15), 'gun_jet': (chain + 0.7 * rattle(fifty, 50, len(chain) / R)[:len(chain)], -14) }
 b = take('189778'); far = lambda w, hi: fade(band(w, 30, hi), 0.004, 0.35)
 SHOTS = {
@@ -46,6 +46,8 @@ SHOTS = {
     'far1': add(far(take('182797', 0.45, 5), 900), far(speed(take('67480'), 0.6), 500)), 'far2': add(far(speed(b[int(4.05 * R):int(8 * R)], 0.8), 700), far(speed(take('67475'), 0.55), 400)),
     'launch': add(peak(speed(take('404435', 8.55, 9.2), 0.5)), 0.4 * rush, 0.4 * peak(take('162361', 0, 0.6))),   # a firework rocket leaving the ground, slowed down
     'hit1': add(peak(take('400866', 1.7, 2.4)), 0.35 * peak(take('386113'))), 'hit2': add(peak(take('400866', 5.23, 5.9)), 0.3 * peak(speed(take('386113'), 0.8))), 'hit3': add(peak(take('267893', 0.22, 0.9)), 0.4 * peak(take('400866', 7.08, 7.7))),
+    'pass': fade(take('215447', 2.3, 6.3), 0.15, 2.5),   # a fighter going by with everything lit
+    'pass0': fade(take('143560', 6.4, 10.2), 0.15, 2),   # and a propeller fighter
     'echo': echo, 'flare': take('404436', 5.85, 6.3), 'thunder': take('394071', 0, 6), 'gear': add(fade(speed(take('386278'), 0.45)[:int(1.4 * R)], 0.15, 0.3) * 0.5, np.pad(peak(take('400866', 3.45, 4.1)), (int(1.25 * R), 0))) }
 tape, spots, at = [], {}, 0.0
 def lay(w): global at; tape.append(w); tape.append(np.zeros(int(GAP * R))); at += (len(w) + int(GAP * R)) / R
