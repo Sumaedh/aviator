@@ -415,7 +415,7 @@ export function aimAt(ac, dir, dt = 1 / 60, out = ac.input) {
   // The sideways path error is taken where it will be once a roll-out is done, so the bank comes off before the path arrives, not after.
   const k = AIM.k * V, wMax = s.gMax * G;
   let Fx = clamp(k * (ex - ac.beta + AIM.tr * (ax - rp)) + V * ax, -wMax, wMax) + G * upB.x, Fy = clamp(k * (ey + ac.alpha - hold) + V * ay, -wMax, wMax) + G * upB.y;
-  if (off < 0.5) Fy = Math.max(Fy, 0.35 * G);                                                             // a little below the nose: push, do not roll onto its back
+  if (off < 0.5 && dir.y * V >= ac.vel.y) Fy = Math.max(Fy, 0.35 * G); else if (off < 0.5) { const u = Fx * upB.x + Fy * upB.y, n = upB.x * upB.x + upB.y * upB.y; if (u < 0.25 * G && n > 0.05) { Fx += (0.25 * G - u) / n * upB.x; Fy += (0.25 * G - u) / n * upB.y; } }   // a little below the nose: push, whichever way the wings lie, do not roll onto its back
   out.roll = clamp(AIM.kr / s.tauRoll * Math.atan2(Fx, Fy) / s.pMax, -1, 1);
   // Pitch: the angle of attack that puts the nose on the point. While the path is still swinging up behind the nose that angle is shrinking,
   // and the fly-by-wire follows a moving target late, so it is asked for where the angle will be, not where it is.
