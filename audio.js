@@ -78,6 +78,7 @@ export function createAudio() {
   function click() { const s = noise(), g = gain(0.5), t = ctx.currentTime; chain(s, filter('bandpass', 1500, 0.7), g, radioOut); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07); s.stop(t + 0.08); }   // the press of the transmit switch
   function hush() { due = null; if (line) { const l = line; line = null; l.s.stop(); swell(); duck.gain.setTargetAtTime(1, ctx.currentTime, 0.1); } }
   function hold(on) { for (const s of [line?.s, line?.hiss, air?.s]) if (s) s.playbackRate.value = on ? 0 : 1; }   // a pause stops the radio, or whoever speaks at home and the music under it, mid-word
+  document.addEventListener('visibilitychange', () => { if (document.hidden) ctx?.suspend(); else ctx?.resume(); });   // another tab in front: the browser stops drawing, and with it everything that turns an engine down
   const level = () => { if (master) master.gain.value = radioOut.gain.value = voiceOut.gain.value = muted ? 0 : vol; if (muted) hush(); };
   return { wake, tape, ready: () => laid, say, lips, fight, music(v) { score = { off: 0, quiet: 0.45 }[v] ?? 1; }, won() { if (score) { fight(0); band?.on?.forEach(({ g }) => g.gain.setTargetAtTime(0, ctx.currentTime, 0.12)); tune('won', 0.3); } else this.good(); }, atHome, bring: name => ctx && read(name), notice: () => { beep(740, 0.16, 0.1); beep(740, 0.16, 0.1, 0.24); beep(988, 0.3, 0.12, 0.48); }, tune, hearth, effect, hush, hold, talking: () => !!line, voice(v) { voices = v; if (v === 'off') hush(); },
     mute(on) { muted = on; level(); },
