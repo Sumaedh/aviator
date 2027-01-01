@@ -3,10 +3,29 @@
 // Metres from the middle of the runway, x east, z south; both airbases are laid out alike. The physics (surface() in terrain.js) counts the whole apron as taxiway, lawns included.
 import * as THREE from 'three';
 import { air, pools } from './gfx.js';
+import { TERRAIN_GLSL, HOME, ENEMY_BASE, sfbm, snoise } from './terrain.js';
 
 export const STANDS = [-105, -80, -55, -30, -5, 45, 70, 95, 120, 145];   // places on the flight line, metres south of the middle of the field; 95 is kept for the player's own aircraft
 export const HANGARS = [-430, -280, -130, 20, 170], SHELTERS = [380, 464, 548], LINKS = [-560, -280, 0, 280, 560];
 export const PLAN = { x: 20, z: -768, w: 640, d: 1536 };                 // what the plan covers
+// Kept grass, for the terrain shader and the blades alike: green where the ground holds water, straw-coloured where it does not. lea(q, L): metres to the edge of the airfield's grass, less than nothing inside (q from the middle of the runway, L half its length).
+export const SWARD_GLSL = `vec3 sward(float moist) { return mix(vec3(0.168, 0.15, 0.076), vec3(0.078, 0.112, 0.043), smoothstep(0.26, 0.66, moist)); }
+float lea(vec2 q, float L) { vec2 a = abs(q) - vec2(105.0, L + 20.0), b = abs(q - vec2(316.0, 0.0)) - vec2(286.0, 742.0); return min(length(max(a, 0.0)) + min(max(a.x, a.y), 0.0) - 125.0, max(b.x, b.y)); }`;
+// Farmland, for the terrain shader, the blades and the hedges (trees.js): which field a place lies in and where between its hedges. Whole numbers of acre() are hedges, 150 m apart one way and 95 the other; big and damp are the broad patterns they bend with.
+// Written twice: here for the graphics chip, below for the hedges.
+export const ACRE_GLSL = TERRAIN_GLSL.slice(TERRAIN_GLSL.indexOf('float tHash'), TERRAIN_GLSL.indexOf('float tNoise')) + `vec2 acre(vec2 p, float big, float damp) { return vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) / vec2(150.0, 95.0) + vec2(big, damp) * 3.0; }
+vec3 crop(float fr) { float own_ = fract(fr * 37.7); vec3 c = fr < 0.3 ? mix(vec3(0.078, 0.112, 0.042), vec3(0.125, 0.128, 0.057), own_) : fr < 0.55 ? mix(vec3(0.23, 0.2, 0.085), vec3(0.19, 0.155, 0.085), own_) : fr < 0.75 ? vec3(0.125, 0.092, 0.058) * (0.8 + 0.4 * own_) : mix(vec3(0.05, 0.088, 0.037), vec3(0.09, 0.108, 0.047), own_);   // no two fields of one kind are one colour
+  c = mix(c, fr < 0.45 ? vec3(0.36, 0.25, 0.085) : fr < 0.85 ? vec3(0.105, 0.07, 0.042) : vec3(0.1, 0.12, 0.04), uClimate.z);                 // autumn: stubble and plough
+  return mix(c, fr < 0.3 ? vec3(0.09, 0.19, 0.035) : fr < 0.55 ? vec3(0.5, 0.4, 0.015) : fr < 0.75 ? vec3(0.11, 0.17, 0.05) : vec3(0.07, 0.16, 0.035), uClimate.w); }   // spring: rape in flower between young corn
+`;
+const acre = (x, z) => { const big = sfbm(x / 1100, z / 1100); return [(0.8 * x - 0.6 * z) / 150 + big * 3, (0.6 * x + 0.8 * z) / 95 + (snoise(x / 430 + 31.7, z / 430 + 31.7) * 0.6 + big * 0.4) * 3]; };
+const lea = (x, z, L) => { const a = Math.abs(x) - 105, b = Math.abs(z) - L - 20; return Math.min(Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - 125, Math.max(Math.abs(x - 316) - 286, Math.abs(z) - 742)); };
+/** Walks the hedges of a square of land: see(x, z) every step metres along them. None on an airfield, one round it. */
+export function hedges(x0, z0, size, step, see) { const D = 10, E = 3, B = [HOME, ENEMY_BASE].find(b => Math.abs(x0 - b.x) < 900 && Math.abs(z0 - b.z) < b.halfLen + 500), rim = B ? (x, z) => lea(x - B.x, z - B.z, B.halfLen) : () => 99;
+  const lines = [(x, z) => acre(x, z)[0], (x, z) => acre(x, z)[1]]; if (B) lines.push((x, z) => Math.max(-0.4, Math.min(0.4, (rim(x, z) - 1.6) / 60)));
+  for (let i = x0 + D / 2; i < x0 + size; i += D) for (let j = z0 + D / 2; j < z0 + size; j += D) for (const at of lines) { const w = at(i, j), off = w - Math.round(w); if (Math.abs(off) > 0.16) continue;
+    const gx = (at(i + E, j) - w) / E, gz = (at(i, j + E) - w) / E, g = Math.hypot(gx, gz), x = i - off * gx / (g * g), z = j - off * gz / (g * g), own = (a, b) => Math.abs(a - i) < D / 2 && Math.abs(b - j) < D / 2; if (!own(x, z)) continue;   // each square of ten metres has the piece of hedge that runs through it
+    for (let t = -7; t <= 7; t += step) { const a = x - gz / g * t, b = z + gx / g * t; if (own(a, b) && (at === lines[2] || rim(a, b) > 3)) see(a, b); } } }
 export const PATH = 241;                                                  // the service road
 const W = 1024, H = 2048;                                     // the plan's size in points
 const seeded = i => () => { i = (i * 16807) % 2147483647; return i / 2147483647; };

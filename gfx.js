@@ -8,23 +8,26 @@ import { createPost, cloudVolume, MOVERS } from './post.js';
 import { SKY, cloudAt } from './cloud.js';
 import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, TOWN_GLSL, LAMP, built } from './terrain.js';
 import { POSTS } from './isles.js'; import { FIRES, X as HX, Z as HZ } from './halcyon.js';
-import { createWeather } from './weather.js';
+import { createWeather } from './weather.js'; import { OPEN_GLSL, ACROSS, DOWN, LAYERS } from './skylight.js';
 
 // Uniforms every material shares: where the sun is and what the air looks like.
 export const AIR = {
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uHaze: { value: new THREE.Color(0.6, 0.7, 0.8) }, uGlow: { value: new THREE.Color(1, 0.7, 0.4) },
-  uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uFine: { value: 1 }, uStray: { value: 0 }, uNoise: { value: null }, uVol: { value: null }, uCover: { value: 0.4 },
+  uZenith: { value: new THREE.Color(0.2, 0.4, 0.8) }, uHazeK: { value: 0.00004 }, uTime: { value: 0 }, uFine: { value: 1 }, uStray: { value: 0 }, uNoise: { value: null }, uVol: { value: null }, uBounce: { value: new THREE.Color(0, 0, 0) }, uOpen: { value: new THREE.Data3DTexture(new Uint8Array([191, 128, 128, 128]), 1, 1, 1) }, uCover: { value: 0.4 },
   uShade: { value: null }, uShadeBox: { value: new THREE.Vector4() },
   uFar: { value: null }, uFarM: { value: new THREE.Matrix4() }, uFarAt: { value: new THREE.Vector4(1e9, 1e9, 1, 1) }, uFarNear: { value: new THREE.Vector3() }, uFarLift: { value: new THREE.Vector3(1, 1, 1) },   // the far shadows (shade.js): the picture, world to picture, its middle (x, z) with reach and a margin in depth; the middle of the sun's own shadow map; a texel and a half in metres, each way
   uReflect: { value: null }, uReflectM: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uMirrorY: { value: 0 },   // the mirror picture of land, ships and aircraft, and the height of the water it was made for: the sea, or a wet runway
   uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
   uNear: { value: null }, uNearAt: { value: new THREE.Vector4() },   // what stands round an aircraft on the ground, as its paint mirrors it: the picture, where it was taken and how much of it to show
   uSky9: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },   // the light of the whole sky and ground on a surface, by the way it faces
-  uRows: { value: Array.from({ length: TOWN.nz }, (_, r) => Array.from({ length: TOWN.nx }, (_, c) => built(c, r) << c).reduce((a, b) => a | b)) }, uPosts: { value: [...POSTS.map(([x, y, z, a, b]) => new THREE.Vector3(x + a * 0.95, y + 6.8, z + b * 0.95)), ...FIRES.map(([u, v, h]) => new THREE.Vector3(HX + u, h + 2, HZ + v))] }, uPostsN: { value: POSTS.length + FIRES.length },   // the town's outline, a bit for each block of a row; the lamps on the bridge's islands and the fires on Halcyon. Handed over and not written into the shader: Direct3D's translator unrolls every loop and table it knows the length of, in every material, and that was half of a first start
+  uRows: { value: Array.from({ length: TOWN.nz }, (_, r) => Array.from({ length: TOWN.nx }, (_, c) => built(c, r) << c).reduce((a, b) => a | b)) }, uPosts: { value: [...POSTS.map(([x, y, z, a, b]) => new THREE.Vector3(x + a * 0.65, y + 5.9, z + b * 0.65)), ...FIRES.map(([u, v, h]) => new THREE.Vector3(HX + u, h + 2, HZ + v))] }, uPostsN: { value: POSTS.length + FIRES.length },   // the town's outline, a bit for each block of a row; the lamps on the bridge's islands and the fires on Halcyon. Handed over and not written into the shader: Direct3D's translator unrolls every loop and table it knows the length of, in every material, and that was half of a first start
   uBeamP: { value: new THREE.Vector3() }, uBeamD: { value: new THREE.Vector4(0, 0, -1, 0) },   // wet ground, rain and snow falling, lamps lit (0 to 1), stars; the landing light: where it is, where it points, how bright
   uRelief: { value: new THREE.DataTexture(new Uint16Array(1), 1, 1, THREE.RedFormat, THREE.HalfFloatType) }, uReliefN: { value: new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1) }, uReliefOn: { value: 0 },
   uReliefBox: { value: new THREE.Vector4(RELIEF.x0, RELIEF.z0, 1 / (RELIEF.nx * RELIEF.cell), 1 / (RELIEF.nz * RELIEF.cell)) }
 };
+const BOUNCE = 4 * 0.3 * 0.3 / Math.PI;   // a third of the walls in the sun, and they send back a third of it
+/** The sky's light among the buildings (skylight.js), once its picture has come from the workers. */
+export const loadSkylight = come => come.then(d => { const t = new THREE.Data3DTexture(d, ACROSS, DOWN, LAYERS + 1); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; AIR.uOpen.value.dispose(); AIR.uOpen.value = t; });
 // Mountain shadows. One picture of the whole map holds, for every spot, the height below which the land to sunward blocks the sun.
 // It is worked out again whenever the sun moves: each row takes its answer from the row next to it on the sunward side, so one sweep does it.
 const SH = { x0: -22000, z0: -55000, nx: 384, nz: 705, cell: 115 }; let heights, shadeTex, coming = false; const MIST = { value: null };
@@ -113,7 +116,7 @@ vec3 lamplight(vec3 wp, vec3 n) {
     float k0 = floor((q.z - 95.0) / 150.0);
     for (int i = 0; i < 2; i++) { vec3 d = vec3(262.0, 22.0, clamp(k0 + float(i), -5.0, 4.0) * 150.0 + 95.0) - q; float r2 = dot(d, d), r = sqrt(r2); L += vec3(1.0, 0.86, 0.66) * 7000.0 * max(dot(n, d / r), 0.0) * mix(0.07, 1.0, smoothstep(-0.05, 0.75, dot(d / r, vec3(0.74, 0.67, 0.0)))) / (r2 + 60.0); }        // floodlights along the apron
     vec3 e = vec3(q.x < 0.0 ? -29.0 : 29.0, 0.5, min(floor((q.z + B.w) / 60.0 + 0.5) * 60.0 - B.w, B.w)) - q; L += vec3(1.0, 0.82, 0.55) * 3.0 * max(n.y * 0.4 + dot(n, normalize(e)), 0.0) / (dot(e, e) + 1.5); } }                                                                              // runway edge lamps
-  vec2 t = wp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0); if (t.x > -20.0 && t.y > -20.0 && t.x < ${TOWN.nx * TOWN.px + 20}.0 && t.y < ${TOWN.nz * TOWN.pz + 20}.0) { vec2 k = (t - vec2(${LAMP - 1.3}, 0.0)) / vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0) + 0.5, id = floor(k), g = (k - id - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0), y = floor((id.y - vec2(1.0, 0.0)) * 0.5);
+  vec2 t = wp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0); if (t.x > -20.0 && t.y > -20.0 && t.x < ${TOWN.nx * TOWN.px + 20}.0 && t.y < ${TOWN.nz * TOWN.pz + 20}.0) { vec2 k = (t - vec2(${(LAMP - 1).toFixed(1)}, 0.0)) / vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0) + 0.5, id = floor(k), g = (k - id - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0), y = floor((id.y - vec2(1.0, 0.0)) * 0.5);
     if (built(vec2(id.x - 1.0, y.x)) || built(vec2(id.x, y.x)) || built(vec2(id.x - 1.0, y.y)) || built(vec2(id.x, y.y))) L += vec3(1.0, 0.68, 0.34) * 26.0 / (dot(g, g) + 50.0); }                                          // street lamps
   vec3 r = wp - vec3(${(BRIDGE.ax + BRIDGE.bx) / 2}.0, ${BRIDGE.deck + 7.8}, ${BRIDGE.z}.0); if (abs(r.x) < 1100.0 && abs(r.z) < 40.0 && r.y > -20.0 && r.y < 6.0) for (int i = 0; i < 4; i++) { vec3 d = vec3((floor((r.x + 20.0) / 40.0) + (i < 2 ? 0.0 : 1.0)) * 40.0 - 20.0, 0.0, i % 2 == 0 ? 7.55 : -7.55) - r; float k = max(d.y, 0.0), r2 = dot(d, d); L += vec3(1.0, 0.68, 0.34) * 30.0 * smoothstep(0.1, 0.55, k / sqrt(r2)) * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0); }   // the lamps on the bridge (LIGHTS in bridge.js)
   if (max(abs(wp.x + 7010.0) - 200.0, abs(wp.z + 7350.0) - 130.0) < 0.0 || max(abs(wp.x + 2860.0) - 80.0, abs(wp.z + 8020.0) - 120.0) < 0.0 || max(abs(wp.x - ${HX + 130}.0) - 190.0, abs(wp.z - ${HZ + 20}.0) - 110.0) < 0.0) for (int i = 0; i < uPostsN; i++) { vec3 d = uPosts[i] - wp; float r2 = dot(d, d); if (r2 < 2500.0) L += vec3(1.0, 0.68, 0.34) * 26.0 * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0) * smoothstep(2500.0, 1200.0, r2); }   // the village on the west island, the hamlet on the east one, the temple hill
@@ -176,19 +179,19 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 // Rain makes every painted, metal and concrete surface glossier.
 // A rough surface takes its light from half the sky at once: nine numbers say how much for every direction, where three.js reads a picture twice (a tenth of a frame on built-in graphics).
 { const C = THREE.ShaderChunk, was = C.envmap_physical_pars_fragment; C.envmap_physical_pars_fragment = `#if defined(USE_ENVMAP) && defined(USE_FOG)
-uniform vec3 uSky9[9]; vec3 sky9(vec3 n) { return max(uSky9[0] + uSky9[1] * n.x + uSky9[2] * n.y + uSky9[3] * n.z + uSky9[4] * (n.x * n.y) + uSky9[5] * (n.y * n.z) + uSky9[6] * (n.x * n.z) + uSky9[7] * (3.0 * n.y * n.y - 1.0) + uSky9[8] * (n.x * n.x - n.z * n.z), 0.0); }
+${OPEN_GLSL}uniform vec3 uSky9[9]; vec3 sky9(vec3 n) { return max(uSky9[0] + uSky9[1] * n.x + uSky9[2] * n.y + uSky9[3] * n.z + uSky9[4] * (n.x * n.y) + uSky9[5] * (n.y * n.z) + uSky9[6] * (n.x * n.z) + uSky9[7] * (3.0 * n.y * n.y - 1.0) + uSky9[8] * (n.x * n.x - n.z * n.z), 0.0); }
 #endif
 #ifdef NEARBY
 uniform samplerCube uNear; uniform vec4 uNearAt; float near_(vec3 v) { return uNearAt.w > 0.0 ? uNearAt.w * (1.0 - smoothstep(20.0, 45.0, distance((vec4(-v, 0.0) * viewMatrix).xyz + cameraPosition, uNearAt.xyz))) : 0.0; }
 #endif\n` + was.replace('vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );', `#ifdef USE_FOG
- vec3 sky_ = sky9(worldNormal);
+ among(vViewPosition, worldNormal); vec3 sky_ = open9(worldNormal, sky9(worldNormal));
  #ifdef NEARBY   // what looks down is lit by the ground it stands on: grey over concrete, not the green of the land
   float down_ = near_(vViewPosition) * (1.0 - smoothstep(-0.6, 0.15, worldNormal.y)); if (down_ > 0.0) sky_ = mix(sky_, textureLod(uNear, worldNormal, 6.0).rgb, down_);
  #endif
  return PI * sky_ * envMapIntensity;
 #endif\n$&`)
   .replace('vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );', `#ifdef USE_FOG
- float dull_ = smoothstep(0.65, 0.85, roughness); vec3 wide_ = dull_ > 0.0 ? sky9(reflectVec) : vec3(0.0); if (dull_ == 1.0) return wide_ * envMapIntensity; vec3 sharp_ = textureCubeUV(envMap, reflectVec, roughness).rgb;
+ float dull_ = smoothstep(0.65, 0.85, roughness); vec3 wide_ = dull_ > 0.0 ? open9(reflectVec, sky9(reflectVec)) : vec3(0.0); if (dull_ == 1.0) return wide_ * envMapIntensity; vec3 sharp_ = open9(reflectVec, textureCubeUV(envMap, reflectVec, roughness).rgb);
  #ifdef NEARBY
   if (uNearAt.w > 0.0) sharp_ = mix(sharp_, textureLod(uNear, reflectVec, 6.0 * roughness * (1.7 - 0.7 * roughness)).rgb, near_(vViewPosition));
  #endif
@@ -411,7 +414,7 @@ export function createStage(canvas) {
     // On a clear day a face turned to the sun gets three to five times the light of the whole sky (tests: light.js numbers in CLAUDE.md): that is what makes a shadow read as one.
     const deep = 1 / (Math.sin(el) + 0.03);
     if (time.moon) sun.color.setRGB(0.62, 0.76, 1); else sun.color.setRGB(1, Math.exp(-0.055 * deep), Math.exp(-0.18 * deep)); sun.intensity = time.sun * Math.exp(-0.05 * deep);
-    AIR.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity * 0.32);
+    AIR.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity * 0.32); AIR.uBounce.value.copy(sun.color).multiplyScalar(sun.intensity * BOUNCE);
     scene.environmentIntensity = 0.9;
     floor.material.color.setRGB(...(GROUND[land] || GROUND.temperate)).multiply(new THREE.Color().copy(sun.color).multiplyScalar(sun.intensity * Math.sin(el) / Math.PI).add(AIR.uZenith.value));
     { const Z = AIR.uZenith.value, w = (Z.r * 0.3 + Z.g * 0.6 + Z.b * 0.1) * 1.5; veil.material.color.setRGB(w * 1.04, w, w * 0.96); veil.material.opacity = Math.min(0.85, time.cover * 0.8); }

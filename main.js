@@ -1,7 +1,7 @@
 // Aviator: ties the flight and combat core to the picture, the controls, the menus, the save file, the network and the sound.
 // Rules run in fixed 1/60 s steps (control -> battle -> mission); drawing happens once per screen frame.
 import * as THREE from 'three';
-import { AIR, createStage, loadRelief, air } from './gfx.js';
+import { AIR, createStage, loadRelief, loadSkylight, air } from './gfx.js';
 import { SKY } from './cloud.js';
 import { createWorld, loadGround, loadStock, hands, handed, loadCrowd, loadTrees, holed, capped } from './world.js';
 import { watch as radar, chart } from './mfd.js';
@@ -60,6 +60,7 @@ const crafts = [], parked = [], objects = new THREE.Group(); scene.add(objects);
 let here = 0, all = 0, closed = null; const loads = [], part = (mb, what, p) => { all += mb; loads.push(p = p.catch(e => console.warn(what + ' did not load:', e)).then(() => { here += mb; if (closed) stage.warm(); })); return p; };   // what has come is handed to the graphics driver while the rest is still on its way
 stage.eager = !TEST;
 part(4, 'relief (flying over the plain formula)', params.get('relief') !== '0' ? loadRelief(handed('relief')) : Promise.resolve()).then(chart);   // the jets' map is drawn from the land as it is then
+part(1, 'the light among the buildings', loadSkylight(handed('skylight')));
 part(4, 'the people', loadCrowd(stage.renderer).then(({ pictures }) => pictures).then(() => { window.__crowd = world.crowd; }));
 part(4, 'fire and smoke', loadBillows(stage.renderer).then(() => { window.__billows = true; }).catch(e => console.warn('fire and smoke did not load:', e)));
 part(26, 'the town', loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); return pictures; }).then(() => AIR.uVol.value.made).then(() => { window.__stock = true; }));   // and the clouds' pattern
@@ -456,7 +457,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 65, NEWS = ['Your pilot has a face: in the Hangar press Helmet off and choose one of six faces and seven hair colours. The story at home and in the pub shows the one you chose', 'Halcyon: an island with a temple hill off the home coast, stairs, terraces and a village on it, and a race past it in Free flight', 'Cliffs on every coast are solid rock now, with turf on their ledges', 'The game opens with a film now, and it plays while the game loads. Seen the old opening? Watch the new one from this card or from Settings, Game', 'Everybody at home and in the pub has their hair back', 'Aiming: the point stays with an enemy who turns, guns meet where he will be, missiles leave with a lock and hold it, rockets and bombs come down where you look. SHOOT, FIRE and DROP say when', 'The air is alive: the wake of whoever flies ahead throws you about, the wing shakes before it stalls, and a torn wing drags you to its side. In calm air the view is steady', 'New explosions, fire and smoke, and fights through the clouds: nobody sees or locks through a thick one'];
+const RELEASE = 66, NEWS = ['Light finds its way between buildings: courtyards, streets and hangars are as dark and as bright as they would be', 'The farmland has real hedges with trees in them, and the airfield is mown grass', 'The wall of rock that stood right behind the enemy runway is gone', 'Your pilot has a face: in the Hangar press Helmet off and choose one of six faces and seven hair colours. The story at home and in the pub shows the one you chose', 'Halcyon: an island with a temple hill off the home coast, stairs, terraces and a village on it, and a race past it in Free flight', 'The game opens with a film now, and it plays while the game loads. Seen the old opening? Watch the new one from this card or from Settings, Game', 'Everybody at home and in the pub has their hair back', 'Aiming: the point stays with an enemy who turns, guns meet where he will be, missiles leave with a lock and hold it, rockets and bombs come down where you look. SHOOT, FIRE and DROP say when', 'The air is alive: the wake of whoever flies ahead throws you about, the wing shakes before it stalls, and a torn wing drags you to its side. In calm air the view is steady'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });

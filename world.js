@@ -8,7 +8,7 @@ import { buildTown, buildStation, seeOff } from './town.js';
 import { createStock, wash } from './stock.js';
 import { createCrowd } from './crowd.js';
 import { createGrass } from './grass.js';
-import { FIELD, PLAN, markings } from './field.js';
+import { FIELD, PLAN, SWARD_GLSL, ACRE_GLSL, markings } from './field.js';
 import { createTrees, FRAYED } from './trees.js';
 import { createShade } from './shade.js';
 import { createShore } from './shore.js';
@@ -40,7 +40,6 @@ function gridGeometry(gap = 0) { // gap: leave out the middle, this many cells e
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (Math.max(Math.abs(i + 0.5 - N / 2), Math.abs(j + 0.5 - N / 2)) > gap) idx.push(at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
   return pie(new THREE.Float32BufferAttribute(pos, 3), idx, 0.31, gap ? null : a => Math.max(Math.abs(pos[a * 3]), Math.abs(pos[a * 3 + 2])) < 12);   // a grid's middle is up to three cells from the camera
 }
-const HASH_GLSL = TERRAIN_GLSL.slice(TERRAIN_GLSL.indexOf('float tHash'), TERRAIN_GLSL.indexOf('float tNoise'));   // whole numbers in, one number out: each field's own crop
 const BASES_GLSL = `const vec4 BASES[2] = vec4[](vec4(${HOME.x}.0, ${HOME.z}.0, ${HOME.halfLen}.0, ${HOME.elev}.0), vec4(${ENEMY_BASE.x}.0, ${ENEMY_BASE.z}.0, ${ENEMY_BASE.halfLen}.0, ${ENEMY_BASE.elev}.0));`;
 // Heights and facings for each grid are worked out once, into a picture of one pixel per corner, and again only when the grid moves on with the camera. The shader that places the
 // corners then reads one pixel each, where it used to run the whole landscape formula five times over, every frame, and again for the sea's mirror picture.
@@ -58,7 +57,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           if (k > 0.0) { vec2 a = sideways ? vec2(position.x, c0) : vec2(c0, position.z), b = sideways ? vec2(position.x, c0 + 4.0) : vec2(c0 + 4.0, position.z); hC = mix(${grid ? `texelFetch(uGrid, ivec2(a + ${N / 2}.5), 0).x, texelFetch(uGrid, ivec2(b + ${N / 2}.5), 0).x` : 'terrainH(a * uCell + uCentre), terrainH(b * uCell + uCentre)'}, k); } }
         vec3 objectNormal = normalize(vec3(ht.y, 2.0 * e, ht.z)); vWn = objectNormal;`)
       .replace('#include <begin_vertex>', `vec3 transformed = vec3(wxz.x, (hC < 0.0 ? hC * 2.0 - 1.0 : hC), wxz.y); vWp = vec3(wxz.x, hC, wxz.y);`);
-    sh.fragmentShader = `uniform vec4 uHole; uniform vec4 uClimate; uniform float uTropic; uniform sampler2D uDepth; uniform highp sampler2DArray uGround; uniform sampler2D uField; varying vec3 vWp; varying vec3 vWn;\nuniform sampler2D uReliefN; uniform vec4 uReliefBox; uniform float uReliefOn;\n${HASH_GLSL}\n${DOTS_GLSL}\n${BASES_GLSL}
+    sh.fragmentShader = `uniform vec4 uHole; uniform vec4 uClimate; uniform float uTropic; uniform sampler2D uDepth; uniform highp sampler2DArray uGround; uniform sampler2D uField; varying vec3 vWp; varying vec3 vWn;\nuniform sampler2D uReliefN; uniform vec4 uReliefBox; uniform float uReliefOn;\n${ACRE_GLSL}\n${DOTS_GLSL}\n${BASES_GLSL}
       // A photograph of the ground (layer L of the sheet) at three sizes, each far larger than life: this land is seen from a cockpit, and true-size grain would blur away.
       // One tile every 60 m close to the ground, every 420 m from a few hundred metres up, every 2.6 km from high up.
       // The result is a detail layer around 1 that multiplies the terrain's own colours. Explicit gradients, because it is called inside branches.
@@ -74,7 +73,8 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
       ${SOIL_GLSL}
       ${FRAYED}
       ${ISLES_GLSL}
-      vec3 mown(vec3 land, vec3 photo) { return mix(vec3(0.088, 0.135, 0.046) * photo, land, clamp(uClimate.x + uClimate.y + uTropic, 0.0, 0.9)); }   // kept grass: gardens and the airfield
+      ${SWARD_GLSL}
+      vec3 mown(vec3 land, vec3 photo, float moist) { return mix(mix(sward(moist), vec3(0.2, 0.15, 0.05), 0.4 * uClimate.z) * photo, land, clamp(uClimate.x + uClimate.y + 0.5 * uTropic, 0.0, 0.9)); }   // kept grass: gardens, which are watered, and the airfield
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vWp.x - uHole.x) < uHole.z && abs(vWp.z - uHole.y) < uHole.z) discard;         // a finer grid draws this part
@@ -113,16 +113,14 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         if (h < 12.0 + 12.0 * uTropic) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
         vec3 col = mix(grass, forest, trees);
         // Farmland on the low, level ground: fields of pasture, stubble, plough and crop, with hedges between them.
-        float farm = (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - open_) * smoothstep(900.0, 1000.0, distance(vWp.xz, vec2(${(HALX + 540).toFixed(1)}, ${(HALZ + 20).toFixed(1)})));   // none on Halcyon: a crest is level too, and a hedge ran along it
-        if (farm > 0.01) { vec2 fp = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z) / vec2(150.0, 95.0) + vec2(nBig, damp) * 3.0, fi = floor(fp), ff = fract(fp);
-          float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0);
-          vec3 crop = fr < 0.3 ? vec3(0.08, 0.135, 0.04) : fr < 0.55 ? vec3(0.23, 0.2, 0.085) : fr < 0.75 ? vec3(0.125, 0.092, 0.058) : vec3(0.055, 0.105, 0.042);
-          crop = mix(crop, fr < 0.45 ? vec3(0.36, 0.25, 0.085) : fr < 0.85 ? vec3(0.105, 0.07, 0.042) : vec3(0.1, 0.12, 0.04), uClimate.z);                 // autumn: stubble and plough
-          crop = mix(crop, fr < 0.3 ? vec3(0.09, 0.19, 0.035) : fr < 0.55 ? vec3(0.5, 0.4, 0.015) : fr < 0.75 ? vec3(0.11, 0.17, 0.05) : vec3(0.07, 0.16, 0.035), uClimate.w);   // spring: rape in flower between young corn
+        vec4 B = BASES[abs(vWp.x - BASES[0].x) + abs(vWp.z - BASES[0].y) < abs(vWp.x - BASES[1].x) + abs(vWp.z - BASES[1].y) ? 0 : 1]; vec2 q = vWp.xz - B.xy; float L = B.z;                                         // the nearer airfield
+        float hedge_ = 0.0, farm = (abs(q.x) > 645.0 || abs(q.y) > L + 160.0 ? 1.0 : smoothstep(0.0, 2.0, lea(q, L))) * (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - open_) * smoothstep(900.0, 1000.0, distance(vWp.xz, vec2(${(HALX + 540).toFixed(1)}, ${(HALZ + 20).toFixed(1)})));   // none on Halcyon: a crest is level too, and a hedge ran along it
+        if (farm > 0.01) { vec2 fp = acre(vWp.xz, nBig, damp), fi = floor(fp), ff = fract(fp);
+          float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0); vec3 crop_ = crop(fr);
           vec2 fm = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z), fdx = vec2(0.8 * dpx.x - 0.6 * dpx.z, 0.6 * dpx.x + 0.8 * dpx.z), fdy = vec2(0.8 * dpy.x - 0.6 * dpy.z, 0.6 * dpy.x + 0.8 * dpy.z);
           bool along = fr > 0.5; vec3 rowsT = textureGrad(uGround, vec3((along ? fm : fm.yx) / 90.0, 7.0), (along ? fdx : fdx.yx) / 90.0, (along ? fdy : fdy.yx) / 90.0).rgb * 4.0;     // crop rows, lying along each field
-          crop *= (fr < 0.3 ? rowsT * mix(vec3(1.0), turf, kC) : fr < 0.55 || fr >= 0.75 ? turf : vec3(dot(rowsT, vec3(0.333))) * mix(vec3(1.0), turf, kC)) * (0.9 + 0.2 * nFine);                              // crop, stubble or pasture, and bare furrows
-          col = mix(col, mix(vec3(0.028, 0.055, 0.024) * mix(vec3(1.0), turf * 1.6, kC), crop, smoothstep(2.0, 5.5, edge)), farm); }
+          hedge_ = 1.0 - smoothstep(2.0, 4.5, edge - (nFine - 0.5) * 5.0); crop_ *= (fr < 0.3 ? rowsT * mix(vec3(1.0), turf, kC) : fr < 0.55 || fr >= 0.75 ? turf : vec3(dot(rowsT, vec3(0.333))) * mix(vec3(1.0), turf, kC)) * (0.9 + 0.2 * nFine);                              // crop, stubble or pasture, and bare furrows
+          col = mix(col, mix(vec3(0.028, 0.055, 0.024) * mix(vec3(1.0), turf * 1.6, kC), crop_, 1.0 - hedge_), farm); hedge_ *= farm; }
         if (bluff > 0.01 && h < 18.0) sand = mix(sand, rock * textureGrad(uGround, vec3(vWp.xz / 37.0, 2.0), dpx.xz / 37.0, dpy.xz / 37.0).rgb * 4.0, bluff);
         col = mix(sand, col, smoothstep(1.5, 8.0 + 9.0 * uTropic, h + nFine * 3.0));
         float cliff = smoothstep(0.2 + 0.2 * uTropic, 0.38 + 0.24 * uTropic, slope + (nMid - 0.5) * 0.14 + 0.2 * (1.0 + uTropic) * bluff * smoothstep(0.05, 0.14, slope));
@@ -133,7 +131,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           rock *= rt; }
         col = mix(col, rock, cliff);
         float snowLine = mix(1650.0 + nBig * 500.0, -260.0, uClimate.x) + (uClimate.y + uTropic) * 5000.0 - uClimate.w * 700.0 - uClimate.z * 250.0, snow = smoothstep(snowLine, snowLine + 260.0, h + dA.x * 120.0) * smoothstep(0.6 - 0.12 * uClimate.x, 0.36 - 0.1 * uClimate.x, slope + (nMid - 0.5) * 0.16 * uClimate.x) * (1.0 - 0.55 * trees * uClimate.x) * mix(1.0, smoothstep(1.0, 5.0, h), uClimate.x);   // winter: snow down to the shore, thinner under the trees
-        snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x);                                                              // winter: wind-blown ground shows through the thin places
+        snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x) * (1.0 - 0.75 * hedge_ * uClimate.x * smoothstep(200.0, 700.0, dCam));                                                              // winter: wind-blown ground shows through the thin places
         if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.88 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.4), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
         float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.35, 1.3, h + (nMid - 0.5) * 0.6);
@@ -141,7 +139,6 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           float lag = sNoise(vWp.xz * 0.013), up = 0.1 + 0.34 * (0.5 + 0.5 * sin(6.2832 * (uTime * 0.085 + lag * 0.47))) * (1.0 - snow), lace = 0.6 * sNoise(vWp.xz * 1.3) + 0.4 * sNoise(vWp.xz * 4.1);
           if (h < up) col = mix(col * 0.85, vec3(0.8), smoothstep(0.62, 0.36, lace + 2.6 * (up - h)) * (1.0 - smoothstep(300.0, 900.0, dCam)) * (1.0 - bluff)); }
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
-        vec4 B = BASES[abs(vWp.x - BASES[0].x) + abs(vWp.z - BASES[0].y) < abs(vWp.x - BASES[1].x) + abs(vWp.z - BASES[1].y) ? 0 : 1]; vec2 q = vWp.xz - B.xy; float L = B.z;                                         // the nearer airfield
         bool land_ = h > 2.5 && tq.x > -640.0 && tq.x < 1000.0 && tq.y > -420.0 && tq.y < 1840.0; vec3 st = land_ ? streets(tq) : vec3(99.0, 99.0, 0.0); vec2 ln = land_ ? lane(tq) : vec2(h > 1.5 ? onIsle.x : 1e3, 0.0);
         bool town = st.z > 0.5 || min(st.x, st.y) < 6.6, strip = abs(q.x) < 30.0 && abs(q.y) < L, field = !strip && q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0;
         float px = 1.0, ay = abs(q.y); vec3 plan = vec3(0.0); vec2 gs = st.xy; vec3 photo = vec3(1.0); bool way = ln.x < 4.2, garden = !town && !field && ln.x < 48.0;   // way: the road from town to the gate, and the lanes; garden: the plots of the cottages along them
@@ -151,11 +148,11 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           if (field) { const vec2 size = vec2(${PLAN.w}.0, ${PLAN.d}.0); vec2 at = (q - vec2(${PLAN.x}.0, ${PLAN.z}.0)) / size; if (min(at.x, at.y) > 0.0 && max(at.x, at.y) < 1.0) plan = textureGrad(uField, at, dpx.xz / size, dpy.xz / size).rgb; }   // field.js: concrete, tarmac, dirt
           float S = strip ? 2.0 : 3.0;                                                                                                     // one read for all of it: every further call of gnd() is copied into the shader whole, and a slow chip pays for its length everywhere
           photo = gnd(vWp.xz * S, dpx.xz * S, dpy.xz * S, plan.r > 0.5 ? 8.0 : plan.g > 0.5 ? 9.0 : strip || (town && road < 4.1) ? 5.0 : town && (road < 6.35 || kind < 0.5 || kind == 2.0) ? 8.0 : way || walk < 0.0 ? 9.0 : 0.0, kN, kF); }
-        if (garden) { float g = 1.0 - smoothstep(22.0, 42.0, ln.x + (nMid - 0.5) * 30.0); trees *= 1.0 - g; col = mix(col, mown(col, photo), g * 0.85); }
+        if (garden) { float g = 1.0 - smoothstep(22.0, 42.0, ln.x + (nMid - 0.5) * 30.0); trees *= 1.0 - g; col = mix(col, mown(col, photo, moist + 0.14), g * 0.85); }
         if (town) {
           float grain = 0.75 + 0.5 * nFine;
           float fine = 1.0 - smoothstep(0.15, 0.6, px), slab = 1.0 - 0.3 * fine * (1.0 - smoothstep(0.03, 0.03 + px, min(abs(fract(vWp.x / 0.9 + 0.5) - 0.5), abs(fract(vWp.z / 0.9 + 0.5) - 0.5)) * 0.9));
-          vec3 lawn = mown(col, photo), stone = vec3(0.26, 0.25, 0.235) * grain * slab * (road > 4.1 && (road < 6.35 || kind < 0.5) ? photo : vec3(1.0)), yard = kind < 0.5 ? stone * 0.85 : kind == 2.0 ? vec3(0.2, 0.195, 0.185) * grain * photo : lawn;
+          vec3 lawn = mown(col, photo, moist + 0.14), stone = vec3(0.26, 0.25, 0.235) * grain * slab * (road > 4.1 && (road < 6.35 || kind < 0.5) ? photo : vec3(1.0)), yard = kind < 0.5 ? stone * 0.85 : kind == 2.0 ? vec3(0.2, 0.195, 0.185) * grain * photo : lawn;
           if (kind == 1.0 && abs(mid.x) > 14.0) { float lot = fract(mid.y / 14.6) - 0.5, hedge = 1.0 - smoothstep(0.02, 0.05, abs(abs(lot) - 0.5)); yard = mix(mix(yard, stone, 1.0 - smoothstep(0.05, 0.06, abs(lot + 0.02))), vec3(0.03, 0.05, 0.018) * grain, hedge * 0.8); }   // paths to the doors, hedges between the plots
           if (kind > 2.5) { float e = max(px, 0.02), far_ = smoothstep(0.1, 0.45, px);                                                      // a park: gravel walks trodden pale down the middle, a stone edging, worn grass beside it
             yard = mix(yard, vec3(0.13, 0.105, 0.065) * grain * photo, 0.55 * (1.0 - smoothstep(0.1, 0.9, walk + (nMid - 0.4) * 1.1)));
@@ -179,7 +176,9 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
             col *= 1.0 - 0.45 * smoothstep(12.0, 0.0, ax) * smoothstep(60.0, 320.0, end) * (1.0 - smoothstep(320.0, 700.0, end)) * sNoise(vWp.xz * vec2(0.9, 0.03)); // tyre rubber
             rough = 0.8; trees = 0.0; paved = 1.0;
           } else if (field) { trees = 0.0;
-            col = mix(mown(col, photo) * (1.0 - 0.3 * kC) * (1.0 + 0.09 * sin(q.x * 0.35) * (1.0 - smoothstep(1.0, 6.0, px))), col, max(smoothstep(L + 60.0, L + 160.0, ay), max(smoothstep(-200.0, -260.0, q.x), smoothstep(605.0, 640.0, q.x))));   // mown grass, in strips
+            float rim = lea(q, L), e_ = max(px, 0.4), dry = moist + 0.03 - 0.25 * (1.0 - smoothstep(30.0, 44.0 + 30.0 * nMid, abs(q.x))) * smoothstep(0.3, 0.6, nMid + 0.3 * (nFine - 0.5));   // blown dry and driven on beside the runway
+            vec3 lot = mown(col, photo, dry) * (1.0 - 0.3 * kC) * (0.84 + 0.32 * nMid) * (1.0 + 0.05 * sin(q.x * 0.35) * (1.0 - smoothstep(1.0, 6.0, px)));   // mown in strips
+            col = mix(mix(lot, mix(vec3(0.17, 0.155, 0.125), vec3(0.32, 0.25, 0.16), uClimate.y) * photo * (0.8 + 0.4 * nFine), smoothstep(-8.0 - e_, -8.0, rim) * (1.0 - smoothstep(-4.0, -4.0 + e_, rim)) * step(q.x, 30.0) * 0.8), mix(col, vec3(0.028, 0.05, 0.022) * mix(vec3(1.0), photo * 1.6, kC), (1.0 - smoothstep(3.0, 4.5, rim - (nFine - 0.5) * 3.0)) * (1.0 - max(max(uClimate.x, uClimate.y), uTropic))), smoothstep(-0.5 * e_, 0.5 * e_, rim));   // the track all round, a hedge, and what the farmers have beyond it
             float edge = clamp(px * 0.6, 0.1, 0.5), ragged = (nFine - 0.5) * 0.35, con = smoothstep(0.5 - edge, 0.5 + edge, plan.r + ragged), tar = smoothstep(0.5 - edge, 0.5 + edge, plan.g + ragged);
             col *= 1.0 - 0.3 * smoothstep(0.02, 0.4, plan.r + plan.g);                                                                    // the verge is worn
             if (con > 0.0) {                                                                                                                 // concrete, slab by slab: each batch dried its own shade, a few have been laid again
