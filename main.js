@@ -288,7 +288,7 @@ function netStep(dt) {
 const keys = new Set(), pressed = new Set(), tapped = new Set(), mouse = { l: false, r: false, wheel: 0 }; let padWas = [], stickLever = null;
 const typing = e => e.target instanceof HTMLInputElement;
 addEventListener('keydown', e => { if (typing(e)) return; if (!e.repeat) { keys.add(e.code); pressed.add(e.code); tapped.add(e.code); } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.code) && mode === 'fly' && !paused) e.preventDefault(); audio.wake(); });
-addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.l = mouse.r = false; });
+addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.l = mouse.r = false; if (!TEST && !net && !paused && !closed && $('panel').hidden && (act ? act.on : mode === 'fly' && (!cine || cine.walk))) pause(true); });   // another window in front: the flight waits, and is silent
 view.addEventListener('mousedown', e => { if (e.button === 0) { mouse.l = true; tapped.add('Mouse0'); } if (e.button === 2) { mouse.r = true; tapped.add('Mouse2'); } if (mode === 'fly' && !paused && !mouseAim && scheme() === 'mouse') lockPointer(); });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
 addEventListener('contextmenu', e => e.preventDefault()); addEventListener('gesturestart', e => e.preventDefault());
@@ -391,20 +391,20 @@ function switches() { // key and button presses that toggle something: handled o
 }
 
 // ---------------------------------------------------------------- per-frame: events, camera, effects
-function events() {
+function events() { const loud = mode === 'fly';   // a flight is heard while it is flown: the duel behind the menu and whoever fights on behind the result card are only seen
   for (const e of battle.events) { const feat = mode === 'fly' && score && !net ? score.event(e, player, battle) : null;
     const d = e.pos ? e.pos.distanceTo(camera.position) : 0;
-    if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground); audio.explosion(d); solid.blast(e.pos, e.size); world.crowd.blast(e.pos, e.size); const w = e.wreck; if (w && !e.water) fx.shatter(...shape(w.spec), w.pos, w.quat, w.fling || w.vel.multiplyScalar(2), !!w.inside); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
+    if (e.type === 'explosion') { fx.explosion(e.pos, e.size, e.water, e.ground); if (loud) audio.explosion(d); solid.blast(e.pos, e.size); world.crowd.blast(e.pos, e.size); const w = e.wreck; if (w && !e.water) fx.shatter(...shape(w.spec), w.pos, w.quat, w.fling || w.vel.multiplyScalar(2), !!w.inside); if (d < 600) shake = Math.max(shake, 1.2 * (1 - d / 600)); if (e.burn) fx.burn(e.pos, e.size, battle.time + 80); }
     else if (e.type === 'gun') { const far = e.ac.pos.distanceTo(camera.position); if (far < 2500) fx.guns(e.ac, e.n || 1, far, e.turret); if (e.ac === player) shake = Math.max(shake, 0.12); }
     else if (e.type === 'spark') { fx.spark(e.pos, e.on); }
     else if (e.type === 'mark') { if (mode === 'fly') { audio.mark(); hud.hit(); } }
     else if (e.type === 'puff') fx.puff(e.pos, e.water);
-    else if (e.type === 'engine') { fx.engine(e.ac, e.i); audio.explosion(e.ac.pos.distanceTo(camera.position) * 2); }
-    else if (e.type === 'hit') { lens.uFlash.value = 0.5; shake = Math.max(shake, 0.7); audio.hit(); rumble(90, 0.6); }
-    else if (e.type === 'launch') { if (d < 3000) audio.launch(); if (net && e.ac === player && e.kind === 'aam' && player.target?.remote) net.send({ t: 'msl', to: player.target.netId });
+    else if (e.type === 'engine') { fx.engine(e.ac, e.i); if (loud) audio.explosion(e.ac.pos.distanceTo(camera.position) * 2); }
+    else if (e.type === 'hit') { lens.uFlash.value = 0.5; shake = Math.max(shake, 0.7); if (loud) { audio.hit(); rumble(90, 0.6); } }
+    else if (e.type === 'launch') { if (loud && d < 3000) audio.launch(); if (net && e.ac === player && e.kind === 'aam' && player.target?.remote) net.send({ t: 'msl', to: player.target.netId });
       if (mode === 'fly' && e.kind === 'aam' && e.ac && e.ac !== player && e.ac.team === player.team) radio(e.ac.name, 'Fox two!'); }
-    else if (e.type === 'flare') audio.flare();
-    else if (e.type === 'flak') { if (d < 2500) audio.flak(); }
+    else if (e.type === 'flare') { if (loud) audio.flare(); }
+    else if (e.type === 'flak') { if (loud && d < 2500) audio.flak(); }
     else if (e.type === 'taunt') { if (mode === 'fly' && !mission.def.story && e.ac.alive) lines.push([0, e.ac.name, ACES[e.ac.name][e.what]]); }   // the named ones talk (in the story they have their own words)
     else if (e.type === 'turn') { if (!e.run) score?.size(mission); else hud.say(mission.objectives[0].text, '#ffe14a', 5); lineT = 0; lines.push([0, ...e.says], ...(e.also ? [[0, ...e.also]] : []), ...e.aces.map(a => [mission.time + 5, a.name, ACES[a.name].in])); audio.notice(); }
     else if (e.type === 'seen') { hud.say('They can see you: get lower', '#ff9a4a', 3); cue('seen', true); }
@@ -804,8 +804,9 @@ function advance(dt) {
     else if (p.realistic && p.alive && p.fuel <= 0) hint = 'Out of fuel';
     else if (o?.type === 'way' && !o.arg.up && p.alive && p.vel.length() > 265) hint = `Too fast for the bends: ${tp ? 'slide the throttle down' : 'hold Z to slow down'}`;
     hud.draw(dt, { metric: save.units === 'metric', color: HUDC[save.hud] || '', player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock, lift: padLift, wait: padLift && capT > 0, score: net ? null : score });
-    if (!paused) for (const c of crafts) if (c.ac !== p) { const d = c.ac.alive && !c.ac.onGround && !c.ac.waiting ? c.ac.pos.distanceTo(p.pos) : NaN, v = (c.far - d) / dt; if (v < 0 && c.near > 70 && d < 260) audio.pass(d, !c.ac.spec.power); c.far = d; c.near = v; }   // somebody goes by close: heard as he passes
-    audio.fight(paused ? 0 : heat()); audio.update(p, { behind: p.forward(wv).dot(wv2.copy(p.pos).sub(camera.position).normalize()), paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
+    const still = paused || mode !== 'fly' || !!act || (!!cine && !cine.walk && !p.onGround);   // nothing flies: a card, a scene at home before the chapter, an opening that holds the world still in the air
+    if (!still) for (const c of crafts) if (c.ac !== p) { const d = c.ac.alive && !c.ac.onGround && !c.ac.waiting ? c.ac.pos.distanceTo(p.pos) : NaN, v = (c.far - d) / dt; if (v < 0 && c.near > 70 && d < 260) audio.pass(d, !c.ac.spec.power); c.far = d; c.near = v; }   // somebody goes by close: heard as he passes
+    audio.fight(paused ? 0 : heat()); audio.update(p, { behind: p.forward(wv).dot(wv2.copy(p.pos).sub(camera.position).normalize()), paused: still, cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
     const t = mission.doneAt || mission.time, top = (net ? '' : clockText(t) + (mission.par ? `<small>${t <= mission.par[1] ? 'gold ' + clockText(mission.par[1]) : t <= mission.par[0] ? 'silver ' + clockText(mission.par[0]) : 'bronze'}</small>` : '')) + (p.realistic ? `<small>fuel ${Math.round(p.fuel)} kg</small>` : '');
     if (top !== topText) $('top').innerHTML = topText = top;
   } else { audio.fight(0); audio.update(null, { paused: true }); }
