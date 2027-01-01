@@ -3,14 +3,24 @@
 // to read; without either, plain) makes the smaller copies and packs them.
 const SETS = [['shore', 16], ['stock', 89], ['trees', 17], ['crowd', 28]];   // how many there are in each folder of assets/ (tests/look.mjs counts them)
 const get = async (url, again) => { const r = await fetch(url).catch(e => ({ status: e })); if (r.ok) return r.blob(); if (again) throw new Error('fetch ' + r.status); await new Promise(k => setTimeout(k, 1500)); return get(url, true); };
-let mine = [];
-onmessage = async ({ data: { hand, of, base, how, n } }) => {
-  if (of) { mine = SETS.flatMap(([set, count]) => Array.from({ length: count }, (_, i) => [set, i])).filter((_, j) => j % of === hand).map(([set, i]) => [set, i, get(`${base}${set}/${i}.webp`).catch(e => e)]); return; }   // all asked for at once: one after another, the way there and back was most of the wait
+// The land's two large pictures as well: as <img> they came in only as fast as the page's own thread took them off the line, half a megabyte a turn, and were the last to arrive (33 s on the owner's laptop).
+const bare = b => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+async function relief(base) { const [a, normals] = await Promise.all([get(base + 'relief.png').then(bare), get(base + 'relief_n.webp').then(bare)]), { width: w, height: h } = a, x = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0); a.close();
+  const px = x.getImageData(0, 0, w, h).data, rise = new Int16Array(w * h), shore = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) { rise[i] = (px[i * 4] << 8 | px[i * 4 + 1]) - 32768; shore[i] = px[i * 4 + 2]; } return [{ w, h, rise, shore, normals }, [rise.buffer, shore.buffer, normals]]; }
+async function ground(sheet, n) { const a = await bare(await sheet), x = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true }), t = a.width >> 1, count = a.height / t * 2, data = new Uint8Array(n * n * 4 * count);
+  for (let i = 0; i < count; i++) { x.drawImage(a, (i % 2) * t, (i >> 1) * t, t, t, 0, 0, n, n); data.set(x.getImageData(0, 0, n, n).data, i * n * n * 4); } a.close(); return [data, [data.buffer]]; }
+const hand_ = (name, work) => work.then(([what, own]) => postMessage([name, what], own), e => postMessage([name, null, String(e)]));
+let mine = [], land = null, sheet = null;
+onmessage = async ({ data: { hand, of, base, how, n, tile } }) => {
+  if (of) { if (!hand) (land = relief(base)).catch(() => {}); if (hand === Math.min(1, of - 1)) (sheet = get(base + 'ground.webp')).catch(() => {});
+     mine = SETS.flatMap(([set, count]) => Array.from({ length: count }, (_, i) => [set, i])).filter((_, j) => j % of === hand).map(([set, i]) => [set, i, get(`${base}${set}/${i}.webp`).catch(e => e)]); return; }   // all asked for at once: one after another, the way there and back was most of the wait
+  if (land) land = hand_('relief', land);   // not before stock.js listens: a word said to nobody is lost
+  if (sheet) await hand_('ground', ground(sheet, tile));
   for (const job of mine) { const [set, i, come] = job; try { const b = await come; job[2] = null; if (b instanceof Error) throw b;
     const im = await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: n, resizeHeight: n }), x = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); im.close(); let d = x.getImageData(0, 0, n, n).data, s = n; const mips = [];
     for (;;) { mips.push(how === 'bc' ? pack(d, s) : how === 'etc' ? etc(d, s) : new Uint8Array(d.buffer.slice(0))); if (s === 1) break; const h = s >> 1, o = new Uint8ClampedArray(h * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) for (let k = 0; k < 4; k++) { const p = (y * 2 * s + x * 2) * 4 + k; o[(y * h + x) * 4 + k] = (d[p] + d[p + 4] + d[p + s * 4] + d[p + s * 4 + 4] + 2) >> 2; } d = o; s = h; }
     postMessage([set, i, mips], mips.map(m => m.buffer)); } catch (e) { postMessage([set, i, null, String(e)]); } }
-  close(); };
+  await land; close(); };
 function pack(d, s) { const w = Math.max(1, s >> 2), out = new Uint8Array(w * w * 16), px = new Uint8Array(64); let o = 0;
   for (let by = 0; by < w; by++) for (let bx = 0; bx < w; bx++, o += 16) { let r0 = 255, g0 = 255, b0 = 255, a0 = 255, r1 = 0, g1 = 0, b1 = 0, a1 = 0, mr = 0, mg = 0, mb = 0;
     for (let i = 0; i < 16; i++) { const p = (Math.min(s - 1, by * 4 + (i >> 2)) * s + Math.min(s - 1, bx * 4 + (i & 3))) * 4, r = d[p], g = d[p + 1], b = d[p + 2], a = d[p + 3], q = i * 4; px[q] = r; px[q + 1] = g; px[q + 2] = b; px[q + 3] = a; mr += r; mg += g; mb += b; if (r < r0) r0 = r; if (r > r1) r1 = r; if (g < g0) g0 = g; if (g > g1) g1 = g; if (b < b0) b0 = b; if (b > b1) b1 = b; if (a < a0) a0 = a; if (a > a1) a1 = a; }

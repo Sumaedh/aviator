@@ -18,7 +18,7 @@ export { loadTrees } from './trees.js';
 import { createSkerry, HEAD } from './skerry.js';
 import { createBridge } from './bridge.js';
 import { ISLES, ISLES_GLSL, BASIN } from './isles.js';
-export { loadStock, hands } from './stock.js';
+export { loadStock, hands, handed } from './stock.js';
 export { loadCrowd } from './crowd.js';
 import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, terrainHeight, inland, RELIEF, WAVES, dotPixels, DOTS_GLSL } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -29,10 +29,8 @@ const DOTS = { value: new THREE.DataTexture(dotPixels(), 512, 512) }; DOTS.value
 // through a single sampler. Layers: 0 grass, 1 alpine meadow, 2 rock, 3 sand, 4 snow, 5 asphalt, 6 forest canopy, 7 crop rows, 8 apron concrete, 9 old tarmac. Each tile averages a quarter of white,
 // so until the sheet has loaded a flat quarter-grey stands in and the land looks as it did without photographs.
 const GROUND_N = 10, GROUND = { value: groundArray(new Uint8Array(GROUND_N * 4).fill(137), 1) };
-function groundArray(data, size) { const t = new THREE.DataArrayTexture(data, size, size, GROUND_N); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; }
-export function loadGround(url, size = 1024) { return new Promise((done, fail) => { const im = new Image(); im.onerror = () => fail(new Error(url)); im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d', { willReadFrequently: true }), data = new Uint8Array(size * size * 4 * GROUND_N);
-  for (let i = 0; i < GROUND_N; i++) { x.drawImage(im, (i % 2) * 1024, (i >> 1) * 1024, 1024, 1024, 0, 0, size, size); data.set(x.getImageData(0, 0, size, size).data, i * size * size * 4); }
-  GROUND.value.dispose(); GROUND.value = groundArray(data, size); done(); }; im.src = url; }); }
+function groundArray(data, size) { const t = new THREE.DataArrayTexture(data, size, size, GROUND_N); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.onUpdate = () => { t.image.data = null; }; t.needsUpdate = true; return t; }   // 42 MB, only weight once the chip has them
+export const loadGround = come => come.then(data => { GROUND.value.dispose(); GROUND.value = groundArray(data, Math.sqrt(data.length / 4 / GROUND_N)); });
 
 // ---------------------------------------------------------------- terrain: nested grids, heights computed in the vertex shader
 const N = 128, CELLS = [12, 48, 192, 768];

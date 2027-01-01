@@ -29,14 +29,13 @@ export const AIR = {
 const SH = { x0: -22000, z0: -55000, nx: 384, nz: 705, cell: 115 }; let heights, shadeTex, coming = false; const MIST = { value: null };
 AIR.uRelief.value.needsUpdate = AIR.uReliefN.value.needsUpdate = true;
 // The erosion bake: height change for physics and the vertex shader, normals and sky visibility for the land's shading. The game runs on the plain formula until both pictures are in.
-export function loadRelief(base = 'assets/') { coming = true; const shades = () => { coming = false; castShadows(AIR.uSunDir.value); }; return relief(base).then(shades, e => { shades(); throw e; }); }   // no shadows are worked out for the land before it has its final shape
-async function relief(base) {
-  const get = url => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; }), [a, b] = await Promise.all([get(base + 'relief.png'), get(base + 'relief_n.webp')]), { nx, nz, unit } = RELIEF;
-  if (a.width !== nx || a.height !== nz) throw new Error('relief.png is not the size terrain.js expects');
-  const c = document.createElement('canvas'); c.width = nx; c.height = nz; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0); const px = x.getImageData(0, 0, nx, nz).data, n = nx * nz, D = new Int16Array(n), half = new Uint16Array(n), shore = new Uint8Array(n);
-  for (let i = 0; i < n; i++) { const v = (px[i * 4] << 8 | px[i * 4 + 1]) - 32768; D[i] = v; shore[i] = px[i * 4 + 2]; half[i] = THREE.DataUtils.toHalfFloat(v * unit); }
+export function loadRelief(come) { coming = true; const shades = () => { coming = false; castShadows(AIR.uSunDir.value); }; return come.then(relief).then(shades, e => { shades(); throw e; }); }   // no shadows are worked out for the land before it has its final shape
+function relief({ w, h: tall, rise: D, shore, normals: b }) { const { nx, nz, unit } = RELIEF;
+  if (w !== nx || tall !== nz) throw new Error('relief.png is not the size terrain.js expects');
+  const half = new Uint16Array(nx * nz), known = Uint16Array.from({ length: 65536 }, (_, i) => THREE.DataUtils.toHalfFloat((i - 32768) * unit));
+  for (let i = 0; i < half.length; i++) half[i] = known[D[i] + 32768];
   const h = new THREE.DataTexture(half, nx, nz, THREE.RedFormat, THREE.HalfFloatType); h.magFilter = h.minFilter = THREE.LinearFilter; h.needsUpdate = true;
-  const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true;
+  const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.onUpdate = () => b.close(); t.needsUpdate = true;
   RELIEF.data = D; RELIEF.shore = shore; AIR.uRelief.value = h; AIR.uReliefN.value = t; AIR.uReliefOn.value = 1; heights = null;
 }
 // Where mist gathers: over ground that lies deep between hills. For every spot, the height it reaches up to there; far below ground where there is none.
