@@ -11,6 +11,9 @@ for (const key of list) {
     for (let i = 0; i < 40 * 60 && a.alive; i++) { if (b.late(a)) { saved = true; aimAt(a, b.haul(a, U), DT); } else { aimAt(a, D, DT); if (roll && !saved) a.input.roll = 1; } b.step(DT); b.events.length = 0; if (i > 60) m = Math.min(m, a.agl); }
     if (!a.alive) bad.push(`${key} at ${x} ${z}, dive ${dive}, roll ${roll}, speed ${k}: ${a.crashWhy}`); lows.push(Math.round(m));
   }
+  // once it has saved somebody it lets go for good: back up high, pointing down again is his own business
+  { const [b, a] = fly(key, -15000, 1600, 9000, 0, V); let was = false; for (let i = 0; i < 90 * 60 && !(was && a.agl > 1500 && !a.saving); i++) { if (b.late(a)) { was = true; aimAt(a, b.haul(a, U), DT); } else aimAt(a, D.set(0, was ? 0.5 : -0.5, -0.85).normalize(), DT); b.step(DT); b.events.length = 0; }
+    let n = 0; D.set(0, Math.sin(-0.15), -Math.cos(0.15)); for (let i = 0; i < 5 * 60; i++) { if (b.late(a)) { n++; aimAt(a, b.haul(a, U), DT); } else aimAt(a, D, DT); b.step(DT); b.events.length = 0; } if (!was || n) bad.push(`${key}: saved once, and ${n} of 300 steps were taken from the pilot high up afterwards`); }
   // and does not come in the way of somebody who pulls up in time: a run at a ground target, eighteen degrees down, pulled at 300 m
   { const [b, a] = fly(key, -15000, 1200, 9000, 0, V); let n = 0; D.set(0, Math.sin(-0.32), -Math.cos(0.32)); let up = false; for (let i = 0; i < 30 * 60; i++) { up ||= a.agl < 300; if (b.late(a) && !up) n++; aimAt(a, up ? U.set(0, 0.3, -0.95) : D, DT); b.step(DT); b.events.length = 0; } if (n > 15) bad.push(`${key}: pulled up ${n} steps too early in a ground attack`); }
   // on keys: somebody flies ahead in a gentle turn, the pilot only holds the stick roughly his way; the nose must come on and stay
