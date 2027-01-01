@@ -1,5 +1,6 @@
 // The opening film. It can play while the game is still loading, when the page stands still for seconds at a time. So picture, sound and voice are the file's own, and the words lie over it
 // as animations of `opacity`, which the browser runs outside the page's thread as it does the video. Nothing in here needs the rest of the game, and nothing has to be called while it runs.
+export const REEL = '';   // the film's file, 'assets/film/opening.mp4' once the finished one is there. Without one the lines are said over the duel behind the menu
 const LONG = 47, RAMP = 0.2;
 // when each piece of a line begins and ends, in seconds, and its words: together they are INTRO in main.js, spoken where SAYS in tools/film/sound.py puts them
 export const CUES = [[0.8, 2.25, 'The north coast.'], [2.3, 9, 'Forty miles of rock, cold water and weather, and one airfield holding all of it.'],
@@ -13,7 +14,7 @@ export function film(src, size) {
   box.id = 'film'; box.dataset.size = size || ''; v.playsInline = true; v.preload = 'auto'; v.src = src; box.append(v);
   const words = CUES.map(([a, z, text]) => { const p = document.createElement('p'), k = (s, opacity) => ({ opacity, offset: s / LONG }); p.textContent = text; box.append(p);
     const w = p.animate([k(0, 0), k(a, 0), k(a + RAMP, 1), k(z - RAMP, 1), k(z, 0), k(LONG, 0)], { duration: LONG * 1000, fill: 'both' }); w.pause(); return w; });
-  const keep = () => { const t = v.currentTime * 1000, runs = !v.paused && !v.ended && v.readyState > 2; for (const w of words) if (!runs) { w.pause(); w.currentTime = t; } else if (w.playState !== 'running' || Math.abs(w.currentTime - t) > 150) w.startTime = document.timeline.currentTime - t; };
+  const keep = () => { const t = v.currentTime * 1000, runs = !v.paused && !v.ended && v.readyState > 2; for (const w of words) if (!runs) { w.pause(); w.currentTime = t; } else if (w.playState !== 'running' || Math.abs(w.currentTime - t) > 150) w.startTime = performance.now() - t; };   // not the timeline's own time: that is the last frame's, seconds old while the game loads, and the words then ran ahead
   const done = new Promise(ok => { over = ok; }), finish = whole => { if (off.signal.aborted) return; off.abort(); clearInterval(watch); over({ whole, at: v.currentTime }); v.pause(); words.forEach(w => w.pause()); box.classList.remove('on'); setTimeout(() => { v.removeAttribute('src'); box.remove(); }, 900); };
   const ready = new Promise((ok, no) => { v.addEventListener('canplaythrough', ok, on); v.addEventListener('loadedmetadata', () => setTimeout(ok, 3000), on); v.addEventListener('error', no, on); }); ready.catch(() => {});   // a phone fetches no more than the beginning before it is touched
   for (const e of ['playing', 'pause', 'waiting', 'seeked', 'timeupdate']) v.addEventListener(e, keep, on); v.addEventListener('ended', () => finish(true), on); v.addEventListener('error', () => finish(false), on);

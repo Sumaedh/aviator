@@ -1,7 +1,7 @@
 // The place: eroded islands drawn entirely on the graphics card, the sea, two airfields, a carrier, ground units.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AIR, AIR_GLSL, air, pie } from './gfx.js';
+import { AIR, AIR_GLSL, air, pools, pie } from './gfx.js';
 import { buildCarrier } from './carrier.js';
 import { createTargets } from './targets.js';
 import { buildTown, buildStation, seeOff } from './town.js';
@@ -49,7 +49,7 @@ const BASES_GLSL = `const vec4 BASES[2] = vec4[](vec4(${HOME.x}.0, ${HOME.z}.0, 
 const HEIGHTS = `uniform float uCell; uniform vec2 uCentre;\n${TERRAIN_GLSL}
   void main() { vec2 p = (floor(gl_FragCoord.xy) - ${N / 2}.0) * uCell + uCentre; float e = uCell * 0.6; gl_FragColor = vec4(terrainH(p), terrainH(p - vec2(e, 0.0)) - terrainH(p + vec2(e, 0.0)), terrainH(p - vec2(0.0, e)) - terrainH(p + vec2(0.0, e)), 1.0); }`;
 function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or nothing where the graphics cannot draw into one so exact
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
+  const m = pools(new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 }));
   return air(m, sh => {
     Object.assign(sh.uniforms, { uCell: { value: cell }, uCentre: centre, uHole: { value: hole }, uGround: GROUND, uClimate: CLIMATE, uTropic: TROPIC, uDepth: DEPTH, uDots: DOTS, uIsles: ISLES, uGrid: { value: grid?.texture ?? null }, uField: FIELD });
     sh.vertexShader = `uniform float uCell; uniform vec2 uCentre; varying vec3 vWp; varying vec3 vWn;\n${grid ? 'uniform highp sampler2D uGrid;' : TERRAIN_GLSL}\n` + sh.vertexShader

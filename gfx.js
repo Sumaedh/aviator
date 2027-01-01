@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createPost, cloudVolume, MOVERS } from './post.js';
-import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, TOWN_GLSL, LAMP } from './terrain.js';
+import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, TOWN_GLSL, LAMP, built } from './terrain.js';
 import { POSTS } from './isles.js';
 import { createWeather } from './weather.js';
 
@@ -19,6 +19,7 @@ export const AIR = {
   uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
   uNear: { value: null }, uNearAt: { value: new THREE.Vector4() },   // what stands round an aircraft on the ground, as its paint mirrors it: the picture, where it was taken and how much of it to show
   uSky9: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },   // the light of the whole sky and ground on a surface, by the way it faces
+  uRows: { value: Array.from({ length: TOWN.nz }, (_, r) => Array.from({ length: TOWN.nx }, (_, c) => built(c, r) << c).reduce((a, b) => a | b)) }, uPosts: { value: POSTS.map(([x, y, z, a, b]) => new THREE.Vector3(x + a * 0.95, y + 6.8, z + b * 0.95)) }, uPostsN: { value: POSTS.length },   // the town's outline, a bit for each block of a row; the lamps on the bridge's islands. Handed over and not written into the shader: Direct3D's translator unrolls every loop and table it knows the length of, in every material, and that was half of a first start
   uBeamP: { value: new THREE.Vector3() }, uBeamD: { value: new THREE.Vector4(0, 0, -1, 0) },   // wet ground, rain and snow falling, lamps lit (0 to 1), stars; the landing light: where it is, where it points, how bright
   uRelief: { value: new THREE.DataTexture(new Uint16Array(1), 1, 1, THREE.RedFormat, THREE.HalfFloatType) }, uReliefN: { value: new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1) }, uReliefOn: { value: 0 },
   uReliefBox: { value: new THREE.Vector4(RELIEF.x0, RELIEF.z0, 1 / (RELIEF.nx * RELIEF.cell), 1 / (RELIEF.nz * RELIEF.cell)) }
@@ -83,13 +84,13 @@ float lain(vec3 p, vec3 up, float need, float foot) { vec2 q = p.xz + p.y * 0.37
   float t = up.y + (patchy(q * 0.8) - 0.5) * 0.4 + (patchy(q * 3.7) - 0.5) * 0.14 + (patchy(q * 15.0) - 0.5) * 0.05; return uCap.w * max(smoothstep(need - soft, need + soft, t), uCap.b > 0.5 ? foot : 0.0); }
 const float CLOUD_LO = 1900.0, CLOUD_HI = 3900.0;
 float vol(vec3 u) { vec3 x = u * 64.0 + 0.5, i = floor(x), f = x - i; return textureLod(uVol, (i + f * f * (3.0 - 2.0 * f) - 0.5) / 64.0, 0.0).r; }   // rounded between the block's points: straight lines from one to the next gave big clouds flat, square sides
-// How thick the cloud is at a point: banks a few kilometres across, heaped into towers with flat bases, their edges eaten into wisps (fine 1; 0 leaves the wisps out).
+// How thick the cloud is at a point: banks a few kilometres across, heaped into towers with flat bases, their edges eaten into wisps (fine 1; 0 leaves the wisps out; -1 says how near a point of clear air is to cloud, as a number below zero).
 float cloudAt(vec3 p, float fine) {
   float h = (p.y - CLOUD_LO) / (CLOUD_HI - CLOUD_LO); if (h <= 0.0 || h >= 1.0) return 0.0;
   vec3 q = p + vec3(uTime * 11.0 + uDrift.x, 0.0, uTime * 5.0 + uDrift.y);
   float bank = clamp((textureLod(uVol, vec3(q.xz * 0.000021, 0.31), 0.0).r - 0.42) * 4.5, 0.0, 1.0), tall = 0.3 + 0.7 * bank * bank;
   float n = vol(q * vec3(0.000085, 0.00012, 0.000085)) * 0.62 + vol(q * vec3(0.00031, 0.00036, 0.00031) + 0.5) * 0.38;                           // the heap, and the towers standing on it
-  float up = h / tall, d = (n - 0.53) * 4.6 + 0.5 - (1.0 - uCover * (0.3 + 1.5 * bank)) - 0.5 * (1.0 - smoothstep(0.0, 0.06, h - 0.13 * (1.0 - n))) - 0.55 * up * up; if (d <= 0.0) return 0.0;
+  float up = h / tall, d = (n - 0.53) * 4.6 + 0.5 - (1.0 - uCover * (0.3 + 1.5 * bank)) - 0.5 * (1.0 - smoothstep(0.0, 0.06, h - 0.13 * (1.0 - n))) - 0.55 * up * up; if (fine < 0.0) return d; if (d <= 0.0) return 0.0;
   if (fine > 0.0) { vec3 w = textureLod(uVol, q * 0.0011 + 0.3, 0.0).gba, x = textureLod(uVol, q * 0.0047, 0.0).gba; d -= (0.75 - (w.x * 0.5 + w.y * 0.3 + w.z * 0.2)) * 0.62 * (1.0 - smoothstep(0.0, 0.7, d)) + (0.5 - x.x) * 0.16 * (1.0 - smoothstep(0.0, 0.4, d)); } else d -= 0.1;
   return clamp(d * 3.6, 0.0, 1.0);
 }
@@ -103,18 +104,18 @@ vec2 rings(vec2 p) { vec2 s = vec2(0.0); for (int k = 0; k < 2; k++) { vec2 q = 
 // Light from the lamps on the ground: worked out from where the lamps are known to stand, so a lit airfield costs a few sums and not a light each.
 ${TOWN_GLSL}
 #define POSTS_N ${POSTS.length}
-const vec3 POSTS[POSTS_N] = vec3[POSTS_N](${POSTS.map(([x, y, z, a, b]) => `vec3(${(x + a * 0.95).toFixed(1)}, ${(y + 6.8).toFixed(1)}, ${(z + b * 0.95).toFixed(1)})`).join(', ')});
+uniform vec3 uPosts[POSTS_N]; uniform int uPostsN;
 vec3 lamplight(vec3 wp, vec3 n) {
   vec3 L = vec3(0.0);
-  for (int b = 0; b < 2; b++) { vec4 B = b == 0 ? vec4(${HOME.x}.0, ${HOME.elev}.0, ${HOME.z}.0, ${HOME.halfLen}.0) : vec4(${ENEMY_BASE.x}.0, ${ENEMY_BASE.elev}.0, ${ENEMY_BASE.z}.0, ${ENEMY_BASE.halfLen}.0); vec3 q = wp - B.xyz;
-    if (abs(q.x - 180.0) > 330.0 || abs(q.z) > B.w + 60.0 || q.y > 60.0) continue;
+  { vec4 B = wp.z > ${(HOME.z + ENEMY_BASE.z) / 2}.0 ? vec4(${HOME.x}.0, ${HOME.elev}.0, ${HOME.z}.0, ${HOME.halfLen}.0) : vec4(${ENEMY_BASE.x}.0, ${ENEMY_BASE.elev}.0, ${ENEMY_BASE.z}.0, ${ENEMY_BASE.halfLen}.0); vec3 q = wp - B.xyz;
+    if (abs(q.x - 180.0) < 330.0 && abs(q.z) < B.w + 60.0 && q.y < 60.0) {
     float k0 = floor((q.z - 95.0) / 150.0);
     for (int i = 0; i < 2; i++) { vec3 d = vec3(262.0, 22.0, clamp(k0 + float(i), -5.0, 4.0) * 150.0 + 95.0) - q; float r2 = dot(d, d), r = sqrt(r2); L += vec3(1.0, 0.86, 0.66) * 7000.0 * max(dot(n, d / r), 0.0) * mix(0.07, 1.0, smoothstep(-0.05, 0.75, dot(d / r, vec3(0.74, 0.67, 0.0)))) / (r2 + 60.0); }        // floodlights along the apron
-    vec3 e = vec3(q.x < 0.0 ? -29.0 : 29.0, 0.5, min(floor((q.z + B.w) / 60.0 + 0.5) * 60.0 - B.w, B.w)) - q; L += vec3(1.0, 0.82, 0.55) * 3.0 * max(n.y * 0.4 + dot(n, normalize(e)), 0.0) / (dot(e, e) + 1.5); }                                                                              // runway edge lamps
+    vec3 e = vec3(q.x < 0.0 ? -29.0 : 29.0, 0.5, min(floor((q.z + B.w) / 60.0 + 0.5) * 60.0 - B.w, B.w)) - q; L += vec3(1.0, 0.82, 0.55) * 3.0 * max(n.y * 0.4 + dot(n, normalize(e)), 0.0) / (dot(e, e) + 1.5); } }                                                                              // runway edge lamps
   vec2 t = wp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0); if (t.x > -20.0 && t.y > -20.0 && t.x < ${TOWN.nx * TOWN.px + 20}.0 && t.y < ${TOWN.nz * TOWN.pz + 20}.0) { vec2 k = (t - vec2(${LAMP - 1.3}, 0.0)) / vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0) + 0.5, id = floor(k), g = (k - id - 0.5) * vec2(${TOWN.px}.0, ${TOWN.pz / 2}.0), y = floor((id.y - vec2(1.0, 0.0)) * 0.5);
     if (built(vec2(id.x - 1.0, y.x)) || built(vec2(id.x, y.x)) || built(vec2(id.x - 1.0, y.y)) || built(vec2(id.x, y.y))) L += vec3(1.0, 0.68, 0.34) * 26.0 / (dot(g, g) + 50.0); }                                          // street lamps
   vec3 r = wp - vec3(${(BRIDGE.ax + BRIDGE.bx) / 2}.0, ${BRIDGE.deck + 7.8}, ${BRIDGE.z}.0); if (abs(r.x) < 1100.0 && abs(r.z) < 40.0 && r.y > -20.0 && r.y < 6.0) for (int i = 0; i < 4; i++) { vec3 d = vec3((floor((r.x + 20.0) / 40.0) + (i < 2 ? 0.0 : 1.0)) * 40.0 - 20.0, 0.0, i % 2 == 0 ? 7.55 : -7.55) - r; float k = max(d.y, 0.0), r2 = dot(d, d); L += vec3(1.0, 0.68, 0.34) * 30.0 * smoothstep(0.1, 0.55, k / sqrt(r2)) * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0); }   // the lamps on the bridge (LIGHTS in bridge.js)
-  if (max(abs(wp.x + 7010.0) - 200.0, abs(wp.z + 7350.0) - 130.0) < 0.0 || max(abs(wp.x + 2860.0) - 80.0, abs(wp.z + 8020.0) - 120.0) < 0.0) for (int i = 0; i < POSTS_N; i++) { vec3 d = POSTS[i] - wp; float r2 = dot(d, d); if (r2 < 2500.0) L += vec3(1.0, 0.68, 0.34) * 26.0 * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0) * smoothstep(2500.0, 1200.0, r2); }   // the village on the west island and the hamlet on the east one
+  if (max(abs(wp.x + 7010.0) - 200.0, abs(wp.z + 7350.0) - 130.0) < 0.0 || max(abs(wp.x + 2860.0) - 80.0, abs(wp.z + 8020.0) - 120.0) < 0.0) for (int i = 0; i < uPostsN; i++) { vec3 d = uPosts[i] - wp; float r2 = dot(d, d); if (r2 < 2500.0) L += vec3(1.0, 0.68, 0.34) * 26.0 * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0) * smoothstep(2500.0, 1200.0, r2); }   // the village on the west island and the hamlet on the east one
   vec3 c = vec3(${CARRIER.x + 14}.0, ${CARRIER.deck + 24}.0, ${CARRIER.z + 92}.0) - wp; float c2 = dot(c, c); if (c2 < 40000.0) L += vec3(1.0, 0.8, 0.58) * 1500.0 * max(dot(n, c / sqrt(c2)), 0.0) / (c2 + 900.0);                                                                                        // the carrier's island
   return L * uLamps; }
 // The landing light, a cone out of the nose.
@@ -159,13 +160,15 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   #endif
   gl_FragColor.rgb *= mix(vec3(0.3, 0.37, 0.5), vec3(1.0), lit_);
   #ifdef STANDARD
-    if (uLamps + uBeamD.w + uWet > 0.0) { vec3 up_ = inverseTransformDirection(normal, viewMatrix);
-      if (uLamps + uBeamD.w > 0.0) gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_));
+    vec3 up_ = inverseTransformDirection(normal, viewMatrix);
+    if (uLamps + uBeamD.w > 0.0) gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_));
+    #ifdef FLOOR   // only what is a runway or a deck, or lies on one
       if (uWet > 0.0 && uReflectOn > 0.0 && uMirrorY > 0.5 && up_.y > 0.9 && abs(vFogWorld.y - uMirrorY) < 0.35 && roughnessFactor < 0.45) {   // wet tarmac or deck: what stands on it, mirrored: sharp in the puddles, drawn out toward the eye where it is only damp
         vec3 e_ = cameraPosition - vFogWorld; float far_ = length(e_), pud_ = puddle(vFogWorld.xz), f_ = 0.02 + 0.98 * pow(1.0 - max(e_.y / far_, 0.0), 5.0); vec2 rp_ = far_ < 45.0 && uRainOn > 0.0 ? rings(vFogWorld.xz) * uRainOn * (1.0 - far_ / 45.0) * mix(0.3, 1.0, pud_) : vec2(0.0);
         vec4 m_ = uReflectM * vec4(vFogWorld.x + rp_.x, uMirrorY, vFogWorld.z + rp_.y, 1.0), s_ = vec4(0.0); vec2 uv_ = m_.xy / m_.w; float j_ = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), smear_ = mix(0.09, 0.004, pud_);
         for (int i = 0; i < 6; i++) { float t_ = (float(i) + j_) / 6.0; s_ += texture2D(uReflect, uv_ + vec2((t_ - 0.5) * smear_ * 0.08, (t_ - 0.35) * smear_)); } s_ /= 6.0;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * (1.0 - min(s_.a, 1.0)) + s_.rgb, uWet * min(1.0, f_ * 1.6 + 0.06) * mix(0.55, 1.0, pud_)); } }
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * (1.0 - min(s_.a, 1.0)) + s_.rgb, uWet * min(1.0, f_ * 1.6 + 0.06) * mix(0.55, 1.0, pud_)); }
+    #endif
   #endif
   gl_FragColor.rgb = applyAir(max(gl_FragColor.rgb, 0.0), vFogWorld);   // never below nothing: a value run past a triangle's rim comes out of the film curve as a black dot
 #endif`;
@@ -197,6 +200,7 @@ const FINE = `uniform float uFine;
 #define texture2D(s, p) texture(s, p, log2(uFine))
 #define textureGrad(s, p, x, y) textureGrad(s, p, (x) * uFine, (y) * uFine)
 `;
+export const pools = m => { m.defines.FLOOR = ''; return m; };   // for ground that mirrors what stands on it when it is wet
 /** Call on every material: hands it the shared air uniforms, then runs any extra shader edits. */
 export function air(material, extra, key) {
   material.onBeforeCompile = sh => { Object.assign(sh.uniforms, AIR); extra?.(sh); sh.fragmentShader = FINE + sh.fragmentShader; };
@@ -295,9 +299,18 @@ void main() {
 }`;
 // Glass and mist seen from both sides are drawn once, not back and front one after the other: that took two programs each, and three.js worked out which ones again every frame.
 Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { get: () => true, set() {} });
+/** Auto's judgement, a frame at a time: `judge(dt, gpu, was)` returns the share of the screen's width the world should be drawn at, `was` for no change. `gpu` is the graphics chip's own time in seconds, 0 where the browser cannot say.
+ *  Every change of size makes all the pictures anew and costs a frame or two, so it goes down at once to what fits, up only when there is a lot to gain, and more and more slowly the more often going up has not lasted. */
+export function pacer() { let avg = 1 / 60, wait = 0, calm = 0, patience = 4, rose = false;
+  return (dt, gpu, was) => { avg += (dt - avg) * 0.06; wait += dt; if (wait < (gpu > 0.025 ? 0.7 : 1.5)) return was;                    // a new size gets a moment to settle before it is judged
+    const late = avg > 1 / 52 && (!gpu || gpu > avg * 0.55), spare = avg < 1 / 50 && (!gpu || gpu < 0.0095); calm = spare ? calm + dt : 0; let want = was;
+    if (late) { want *= gpu ? Math.min(0.94, Math.max(0.55, Math.sqrt(0.0125 / gpu))) : Math.max(0.78, 0.94 / 60 / avg); if (rose && wait < 25) patience = Math.min(60, patience * 2); }   // timed graphics: straight to the size that fits, not a step at a time
+    else if (calm > (gpu ? patience : patience * 1.5)) want *= gpu ? Math.min(1.4, Math.sqrt(0.0125 / gpu)) : 1.1;
+    want = Math.min(1, Math.max(0.3, want)); if (Math.abs(want - was) < 0.01) return was; rose = want > was; wait = calm = 0; avg = 1 / 58; return want; }; }
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); renderer.debug.checkShaderErrors = /[?&]test/.test(location.search);   // asking after errors waits for the driver, once for every program
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  { const g = renderer.getContext().getExtension('WEBGL_provoking_vertex'); g?.provokingVertexWEBGL(g.FIRST_VERTEX_CONVENTION_WEBGL); }   // a flat varying takes its value from a triangle's first corner, as Direct3D does it. WebGL's rule is the last one, and for that the browser puts a geometry shader in front of every such material: a second of waiting each at the first draw, and slower ever after
   // Shaders are translated by the graphics driver, a third of a second each on Intel graphics under Windows. three.js waits for each one where it is first used: on a first visit the page stood still for half a minute.
   // Handed over together the driver does them side by side in the background. So while `stage.eager` is on, whatever needs a program that is not done yet is left out of the picture until it is.
   const WAIT = {}, programs = renderer.info.programs, direct = renderer.renderBufferDirect; let open = false;
@@ -344,11 +357,12 @@ export function createStage(canvas) {
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
+  const maps = {};   // the sun's shadow map in both sizes, kept
   let quality = 2, scale = 1, drawnH = 1, lite = false; const sunScreen = new THREE.Vector3();
   function resize() {   // the canvas always has the screen's own pixels; the world is drawn at a share of them and enlarged (Ultra: at more of them, and averaged down by the browser)
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = devicePixelRatio || 1, out = quality > 2 ? Math.min(Math.max(dpr, 1.5), 2) : Math.min(dpr, 1.25), k = [0.55, 0.75, 1, 1][quality] * scale;
-    renderer.setPixelRatio(out); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(ms); drawnH = ms.y * k; post.setSize(Math.max(8, Math.round(ms.x * k)), Math.max(8, Math.round(ms.y * k)), ms.x, ms.y, quality, lite);
-    camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { sun.shadow.mapSize.set(px, px); sun.shadow.map?.dispose(); sun.shadow.map = null; } sun.shadow.normalBias = lift = quality ? 0.08 : 0.2;   // the coarser the map, the further off the ground it is read, or level ground shades itself in ripples
+    if (w !== ms.w || h !== ms.h || out !== ms.out) { Object.assign(ms, { w, h, out }); renderer.setPixelRatio(out); renderer.setSize(w, h, false); }   /* the canvas is made anew each time it is given a size, the same one too */ renderer.getDrawingBufferSize(ms); drawnH = ms.y * k; post.setSize(Math.max(8, Math.round(ms.x * k)), Math.max(8, Math.round(ms.y * k)), ms.x, ms.y, quality, lite);
+    camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { maps[sun.shadow.mapSize.x] = sun.shadow.map; sun.shadow.mapSize.set(px, px); sun.shadow.map = maps[px] || null; } sun.shadow.normalBias = lift = quality ? 0.08 : 0.2;   // the coarser the map, the further off the ground it is read, or level ground shades itself in ripples
   }
   new ResizeObserver(resize).observe(canvas); resize();
 
@@ -393,9 +407,9 @@ export function createStage(canvas) {
   const FIELDS = [[HOME.x + 180, HOME.z, 520, HOME.halfLen + 500, HOME.elev], [ENEMY_BASE.x + 180, ENEMY_BASE.z, 520, ENEMY_BASE.halfLen + 500, ENEMY_BASE.elev], [CARRIER.x, CARRIER.z, 200, 400, CARRIER.deck]], blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;
   const mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), vcam = new THREE.PerspectiveCamera(), cut = new THREE.Plane(), cv = new THREE.Vector4(), mv = new THREE.Vector3(), mu = new THREE.Vector3(); let seaMesh;
   AIR.uReflect.value = mirror.texture;
-  function reflect() {
+  function reflect(whole) {
     const P = camera.position, wet = AIR.uWet.value > 0 && FIELDS.find(f => Math.abs(P.x - f[0]) < f[2] && Math.abs(P.z - f[1]) < f[3] && P.y > f[4] + 0.3 && P.y < f[4] + 130), Y = wet ? wet[4] : 0;   // in the rain near a runway or deck, the mirror is that wet surface
-    const on = !lite && (wet || (quality >= 1 && P.y > 3 && P.y < 1500)); AIR.uReflectOn.value = 0; if (!on) return; AIR.uMirrorY.value = Y;
+    const on = whole || !lite && (wet || (quality >= 1 && P.y > 3 && P.y < 1500)); AIR.uReflectOn.value = 0; if (!on) return; AIR.uMirrorY.value = Y;
     seaMesh ??= scene.getObjectByName('sea'); { const k = [0.18, 0.22, 0.33, 0.4][quality] * Math.max(scale, 0.7); mirror.setSize(Math.max(4, ms.x * k | 0), Math.max(4, ms.y * k | 0)); }
     vcam.copy(camera); vcam.layers.enable(2); vcam.layers.enable(3); if (camera.view?.enabled) { vcam.projectionMatrix.elements[8] *= -1; vcam.projectionMatrixInverse.copy(vcam.projectionMatrix).invert(); } vcam.position.y = 2 * Y - vcam.position.y;   // the mirror's picture is the other way round, so the menu's sideways shift of the view is too
     camera.getWorldDirection(mv).add(camera.position); mv.y = 2 * Y - mv.y; mu.set(0, 1, 0).applyQuaternion(camera.quaternion); mu.y *= -1; vcam.up.copy(mu); vcam.lookAt(mv); vcam.updateMatrixWorld();
@@ -408,12 +422,16 @@ export function createStage(canvas) {
   // What stands round the player's aircraft while it is on or near the ground, for its paint and glass to mirror: a cube of small pictures taken from where it stands, without it. One side is drawn at a time, every
   // fourth frame while it rolls and every eighth while it stands; the blurred copies three.js makes of a picture do for the duller paint.
   const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), eyes = new THREE.CubeCamera(0.5, 160000, cube); eyes.coordinateSystem = renderer.coordinateSystem; eyes.updateCoordinateSystem(); let side = 0, rest = 0, hour;
-  function around() { const N = stage.near, at = AIR.uNearAt.value, k = N && !lite && !pit.enabled && !stage.room?.on ? 1 - THREE.MathUtils.smoothstep(N.high, 12, 35) : 0; at.w = k; if (!k) { hour = null; return; }
+  function around(whole) { const N = stage.near, at = AIR.uNearAt.value, k = N && whole ? 1 : N && !lite && !pit.enabled && !stage.room?.on ? 1 - THREE.MathUtils.smoothstep(N.high, 12, 35) : 0; at.w = k; if (!k) { hour = null; return; }
     const fresh = hour !== envRT || eyes.position.distanceToSquared(N.at) > 1600, rolls = eyes.position.distanceToSquared(N.at) > 0.25; if (!fresh && --rest > 0) return; rest = rolls ? 4 : 8; hour = envRT;   // another place or another hour: all six at once
     eyes.position.copy(N.at); eyes.updateMatrixWorld(); at.set(N.at.x, N.at.y, N.at.z, k); seaMesh ??= scene.getObjectByName('sea');
     const lawn = scene.getObjectByName('grass'), hide = [lawn, N.group, weather.fall].filter(o => o?.visible), mirrored = AIR.uReflectOn.value; for (const o of hide) o.visible = false; AIR.uReflect.value = blank; AIR.uReflectOn.value = 0; AIR.uNear.value = null; renderer.shadowMap.autoUpdate = false; sky.position.copy(N.at); veil.position.copy(N.at); veil.scale.setScalar(40); scene.add(veil);
     for (let n = fresh ? 6 : 1; n--; side = (side + 1) % 6) { cube.texture.generateMipmaps = !n; renderer.setRenderTarget(cube, side); renderer.clear(); renderer.render(scene, eyes.children[side]); }
     renderer.setRenderTarget(null); scene.remove(veil); veil.position.set(0, 0, 0); veil.scale.setScalar(1); sky.position.copy(camera.position); renderer.shadowMap.autoUpdate = true; AIR.uReflect.value = mirror.texture; AIR.uReflectOn.value = mirrored; AIR.uNear.value = cube.texture; for (const o of hide) o.visible = true; }
+  // Everything there is, for one frame behind the loading screen: what is out of the picture, switched off (the afterburner's flame, a missile's smoke, the cockpit) or has nothing to show yet. Left out, it cost its half second the first time it was seen in flight.
+  function bare(root) { const undo = [], set = (o, k, v) => { const was = o[k]; if (was === v) return; o[k] = v; undo.push(() => { o[k] = was; }); }; camera.layers.enable(1); undo.push(() => camera.layers.disable(1));
+    root.traverse(o => { if (o.isLight) return; set(o, 'visible', true); if (!o.material) return; set(o, 'frustumCulled', false); if (o.isInstancedMesh && !o.count) set(o, 'count', 1); const g = o.geometry; if (g.drawRange.count === 0) set(g.drawRange, 'count', 3); if (g.instanceCount === 0) set(g, 'instanceCount', 1); });
+    return undo; }
   function render(dt, focus, movers = []) {
     AIR.uTime.value += dt; lens.uT.value = (lens.uT.value + dt) % 100;
     sky.position.copy(camera.position);
@@ -423,24 +441,19 @@ export function createStage(canvas) {
     lens.uDrops.value += ((falling === 'rain' && pit.on && camera.position.y < 1900 ? 1 : 0) - lens.uDrops.value) * (dt ? Math.min(1, dt * 2) : 1); weather.update(dt, camera, falling, drawnH);
     lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
-    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; open = stage.eager; const off = []; if (stage.whole) { stage.whole = false; scene.traverse(o => { if (o.frustumCulled && o.material) { o.frustumCulled = false; off.push(o); } }); } timed(() => { if (!room?.on || room.sees()) { reflect(); around(); } post.render(dt, movers, room); }); open = false; for (const o of off) o.frustumCulled = true; pace(dt);
+    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = 0; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); } post.render(dt, movers, room, undo.length > 0); }); open = false; for (const f of undo) f(); pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
   // Where the browser can time the graphics chip, a slow processor is not mistaken for slow graphics.
-  const gl = renderer.getContext(), clock = gl.getExtension('EXT_disjoint_timer_query_webgl2'); let q = null, asked = false, gpu = 0, avg = 1 / 60, wait = 0, calm = 0, patience = 6;
+  const gl = renderer.getContext(), clock = gl.getExtension('EXT_disjoint_timer_query_webgl2'); let q = null, asked = false, gpu = 0;
   function timed(draw) {   // the last answer is read before this frame's work is handed over: asking the chip anything waits until it has taken in all that was sent
     if (asked && gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) { if (!gl.getParameter(clock.GPU_DISJOINT_EXT)) { const s = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e9; gpu = gpu ? gpu + (s - gpu) * 0.2 : s; } gl.deleteQuery(q); q = null; asked = false; }
     const run = clock && !q; if (run) { q = gl.createQuery(); gl.beginQuery(clock.TIME_ELAPSED_EXT, q); } draw(); if (run) { gl.endQuery(clock.TIME_ELAPSED_EXT); asked = true; } }
-  const SHARE = [0.55, 0.75, 1];
+  const SHARE = [0.55, 0.75, 1], judge = pacer();
   function pace(dt) {
-    if (stage.lockQuality || dt <= 0) return; avg += (dt - avg) * 0.06; wait += dt; if (wait < (gpu > 0.025 ? 0.7 : 1.5)) return;                    // a new size gets a moment to settle before it is judged
-    const late = avg > 1 / 52 && (!gpu || gpu > avg * 0.55), spare = avg < 1 / 50 && (gpu ? gpu < 0.0105 : true), was = SHARE[quality] * scale; calm = spare ? calm + dt : 0; let want = was;
-    if (late) { want *= gpu ? Math.min(0.94, Math.max(0.55, Math.sqrt(0.0125 / gpu))) : Math.max(0.78, 0.94 / 60 / avg); if (calm === 0 && wait < 8) patience = Math.min(60, patience * 2); }   // timed graphics: straight to the size that fits, not a step at a time
-    else if (calm > (gpu ? 2 : patience)) { want *= gpu ? Math.min(1.25, Math.sqrt(0.0125 / gpu)) : 1.1; calm = 0; }
-    want = Math.min(1, Math.max(0.3, want)); if (Math.abs(want - was) < 0.01) return;
-    quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); wait = 0; avg = 1 / 58; gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
+    if (stage.lockQuality || dt <= 0) return; const was = SHARE[quality] * scale, want = judge(dt, gpu, was); if (want === was) return;
+    quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
   const stage = { weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
-  setTime('golden');
   return stage;
 }

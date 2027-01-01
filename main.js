@@ -23,7 +23,7 @@ import { STANDS } from './field.js';
 import { SPOTS } from './carrier.js';
 import { joinRoom } from './net.js';
 import { Score, GRADES } from './score.js';
-import { film, CUES } from './film.js';
+import { film, CUES, REEL } from './film.js';
 import { TAKE } from './endless.js';
 import { ACES } from './aces.js';
 
@@ -82,7 +82,7 @@ const sky = () => (fixed() || ui.tab === 'online' ? level().weather : save.weath
 let touchOn = false; const thumb = { x: 0, y: 0, thr: null }, cur = { x: 0, y: 0 }, JERSEY = { school: '#e9eef2', dogfight: '#e5483b', strike: '#a678e2', intercept: '#4a9be8', race: '#3fc27f' };
 const scheme = () => save.controls === 'auto' ? (touchOn ? 'touch' : 'mouse') : save.controls, onScreen = () => scheme() === 'touch' || scheme() === 'pointer';
 let padLift = 0;
-function showPad() { const s = scheme(), flying = mode === 'fly'; document.body.classList.toggle('flying', flying); $('pad').hidden = !(flying && (save.buttons === 'on' || (save.buttons === 'auto' && onScreen()))); $('zone').hidden = $('stick').hidden = s !== 'touch'; $('ring').hidden = !(flying && s === 'pointer');
+function showPad() { const s = scheme(), flying = mode === 'fly'; document.body.classList.toggle('flying', flying); $('pad').hidden = !(flying && !act && (save.buttons === 'on' || (save.buttons === 'auto' && onScreen()))); $('zone').hidden = $('stick').hidden = s !== 'touch'; $('ring').hidden = !(flying && !act && s === 'pointer');
   padLift = $('pad').hidden ? 0 : clamp((innerHeight - Math.min($('btns').getBoundingClientRect().top, $('thr').getBoundingClientRect().top)) / innerHeight, 0, 0.6); }
 addEventListener('resize', () => showPad());
 
@@ -106,7 +106,7 @@ function lineUp() { const c = camera.position; for (const m of parked) { const {
 function populate() {
   objects.clear(); crafts.length = 0; fx.clear(); hud.clear();
   for (const ac of battle.aircraft) addCraft(ac); for (const ac of battle.bench) if (ac.waiting) addCraft(ac);   // the bench: whoever joins later is drawn from the start, out of sight
-  flightLine();
+  flightLine(); fx.ready(new Set([...battle.aircraft, ...battle.bench].map(ac => shape(ac.spec)[0])));
   world.targets(battle.ground, [mission?.gates || [], player?.pos, battle.air]); world.trees.regrow(); holed(); world.skerry.down = false; solid.set(lined, hull); world.crowd.reset(world.chill, stage.time === 'night' ? 0.4 : sky() === 'clear' ? 1 : 0.6);
 }
 let duel = null, duelEnd = 0, sceneKey = '';
@@ -132,7 +132,7 @@ function fly(o = {}) {
   player.forward(a); aim.yaw = Math.atan2(a.x, -a.z); aim.pitch = 0; camDir.copy(a); viewMode = save.view || 'chase'; acc = 0; gLoc = 0; hintT = 0; paused = false; slowmo = 0;
   mode = 'fly'; $('menu').hidden = true; $('panel').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); if (!save.seen) { save.seen = true; keep(); }
   duel = null; capOff(); lines = def.story ? def.story.radio.filter(r => !mission.from || isNaN(r[0])).map(r => [...r]) : []; lineT = 0; photo = null; cine = null; const due = first || !def.story || TEST_SKIP ? [] : ACTS.filter((a, i) => a.before === def.id && !((save.acts || 0) >> i & 1)).sort((a, b) => !!b.set - !!a.set);   // the evening at the pub first, then home
-  if (due.length) { irisOpen(); if (stage.eager) stage.warm(); const on = () => { if (due.length) return atHome(due.shift(), on); stage.setTime(hour, land(), sky()); world.climate(land()); opening(def); }; on(); }   // while he is at home the flight gets ready
+  if (due.length) { if (stage.eager) stage.warm(); const on = () => { if (due.length) return atHome(due.shift(), on); stage.setTime(hour, land(), sky()); world.climate(land()); opening(def); }; on(); }   // while he is at home the flight gets ready
   else curtain('Getting your aircraft ready', () => { irisOpen(); if (first) walkround(false); else if (def.story && !TEST_SKIP) opening(def); }, { ready: () => !busy() });
   if (!save.view) hud.say(onScreen() ? 'Tap View to fly from the cockpit' : 'Press C to fly from the cockpit', '#9fe0ff', 12); hud.say(net ? `Room ${ui.room}: share the code. Everyone else is a target.` : def.brief, '#fff', 9);
 }
@@ -147,6 +147,7 @@ function fromStand() { if (!start) return; player.pos.copy(start.pos); player.qu
 function begin() { if (!cine || cine.act || cine.t < 0.4) return; cine = null; fromStand(); mouse.l = mouse.r = false; tapped.clear(); $('cine').hidden = true; $('hud').hidden = false; $('top').hidden = false; showPad(); lockPointer(); }
 addEventListener('pointerup', introGo);
 addEventListener('keydown', e => { if (intro) { introGo(); e.preventDefault(); if (intro.again && (e.code === 'Escape' || e.code === 'Space')) introEnd(); return; }
+  if (paused) return;   // the pause card has the keys
   if (cine?.act) { e.preventDefault(); if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) homeNext(); else if (e.code === 'Escape' && act.free) homeEnd(); return; }
   if (cine?.walk) { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); walkNext(); } else if (e.code === 'Escape' && cine.walk.replay) walkEnd(); return; }
   if (cine && !e.repeat && !typing(e)) { e.preventDefault(); begin(); keys.delete(e.code); pressed.delete(e.code); tapped.delete(e.code); } });
@@ -204,10 +205,10 @@ function atHome(A, done, free) { const me = act = { A, done, free, on: false, re
   const slow = new Promise((_, no) => setTimeout(no, 40000, new Error('too slow')));
   Promise.race([slow, (async () => { home = await (await import('./home.js')).loadHome(stage.renderer, A.set); if (act !== me) return; const [where, hour, weather, sun] = A.sky; stage.setTime(hour, where, weather, sun && SKERRY.sun); stage.lens.uWarm.value *= 0.3; world.climate(where);
     await home.open(A, { exposure: stage.lens.uExposure.value, line, sound: n => audio.effect(n), tune: (n, fade = 0.8) => audio.tune(n, fade), me: save.name || 'You', talking: () => audio.talking(), lips: () => audio.lips(), done: homeEnd }, free); if (act !== me) return; stage.room = home; stage.warm(home.scene, home.camera, home.scene); while (stage.pending && act === me) await new Promise(ok => setTimeout(ok, 50)); await heard; me.ready = true; })()]).catch(e => { console.warn('home:', e); if (act === me && !me.on) homeEnd(); }); }
-function homeStep(dt) { act.t += dt; if (!act.on) { if (act.ready && act.t > 2.8) { act.on = true; $('dip').classList.add('gone'); home.begin(); } return; }
-  home.camera.aspect = camera.aspect; home.lean.copy(lean); audio.hearth(dt, act.A.light.fire); const go = act.free ? (onScreen() ? 'Tap to go on' : 'Space goes on, Esc leaves') : ''; if ($('capGo').textContent !== go) $('capGo').textContent = go; home.step(dt); }
+function homeStep(dt) { act.t += dt; if (!act.on) { if (act.ready && act.t > 2.8) { act.on = stage.whole = true; home.begin(); } return; }   // the first picture shows everything in the house once, still behind the title
+  $('dip').classList.add('gone');   home.camera.aspect = camera.aspect; home.lean.copy(lean); audio.hearth(dt, act.A.light.fire); const go = act.free ? (onScreen() ? 'Tap to go on' : 'Space goes on, Esc leaves') : ''; if ($('capGo').textContent !== go) $('capGo').textContent = go; home.step(dt); }
 function homeNext() { if (act?.on) home.next(true); }
-function homeOff() { act = cine = null; home?.leave(); stage.room = null; audio.atHome(false); capOff(); document.body.classList.remove('walk'); $('dip').hidden = true; }
+function homeOff() { act = cine = null; home?.leave(); stage.room = null; audio.atHome(false); capOff(); document.body.classList.remove('walk'); $('dip').hidden = true; showPad(); }
 function homeEnd() { const { A, done } = act, i = ACTS.indexOf(A); homeOff(); if (i >= 0) { save.acts = (save.acts || 0) | 1 << i; keep(); } done(); }
 const visit = (A, free) => { capOff(); duel = null; mode = 'home'; $('menu').hidden = $('panel').hidden = true; atHome(A, toMenu, free); };
 function lookRound() { const n = save.owner ? STORY.length : save.story || 0, B = ACTS[n >= 11 ? 11 : n >= 7 && n < 10 ? 8 : 1]; return { title: 'Skerry Point', place: 'Home', sky: B.sky, light: B.light, lay: B.lay, wait: true, cast: { nell: [-0.86, -1.42, 90, 'sit'] }, beats: LOOK.map(([cam, says]) => ['pilot', says.filter(s => s[0] <= n).pop()[1], { cam, off: true }]) }; }
@@ -222,9 +223,10 @@ addEventListener('keydown', e => { if (!photo) return; if (e.code === 'Escape') 
 const INTRO = [['', 'The north coast. Forty miles of rock, cold water and weather, and one airfield holding all of it.'], ['', 'For three winters the raiders have come down the strait at first light. For three winters the pilots of Kestrel Field have gone up to meet them.'],
   ['', 'The best of those pilots are taught here, by the ones who came back. Most who start the course don’t finish it.'], ['', 'At the end of it ten names go on a board in the briefing room. Those ten fly the one sortie that can end this.'], ['Aviator: Air Combat', 'Operation Northlight. Your name is not on the board yet.']];
 let intro = null;
-function prologue(again) { const f = film('assets/film/opening.mp4' + new URL(import.meta.url).search, save.cap); intro = { i: -1, t: 2.2, again, wait: !again && !TEST, film: f }; document.body.classList.add('intro'); $('capGo').textContent = '';
-  f.done.then(end => { if (intro?.film !== f) return; if (end.whole) return introEnd(); intro.film = null; intro.i = INTRO.filter(l => CUES.find(c => l[1].startsWith(c[2]))[0] < end.at).length - 1; document.body.classList.add('walk'); audio.tune('north'); });   // no film, or no more of it: the lines still to come are said over the duel
-  if (intro.wait) { document.body.classList.add('walk'); $('capWho').textContent = ''; $('capText').textContent = onScreen() ? 'Tap to begin.' : 'Press any key, or click, to begin.'; $('cap').hidden = false; } else roll(); }   // a browser plays no sound before the first click: without it the opening was silent
+function prologue(again) { const early = window.__film, f = early || (REEL ? film(REEL + new URL(import.meta.url).search, save.cap) : null); window.__film = null;   // early: on a first visit index.html has it run already, while all this was loading
+  intro = { i: -1, t: 2.2, again, wait: !again && !TEST && !early?.went, film: f }; document.body.classList.add('intro'); $('capGo').textContent = ''; if (early?.went) audio.wake();
+  if (!f) { document.body.classList.add('walk'); audio.tune('north'); } else f.done.then(end => { if (intro?.film !== f) return; if (end.whole) return introEnd(); intro.film = null; intro.i = INTRO.filter(l => CUES.find(c => l[1].startsWith(c[2]))[0] < end.at).length - 1; document.body.classList.add('walk'); audio.tune('north'); });   // no film, or no more of it: the lines still to come are said over the duel
+  if (intro.wait) { document.body.classList.add('walk'); $('capWho').textContent = ''; $('capText').textContent = onScreen() ? 'Tap to begin.' : 'Press any key, or click, to begin.'; $('cap').hidden = false; } else if (!early) roll(); }   // a browser plays no sound before the first click: without it the opening was silent
 function introGo() { audio.wake(); if (intro?.wait) { intro.wait = false; $('cap').hidden = true; roll(); } }
 function roll() { const f = intro.film; if (!f) return; loud(f.video); f.play(); }
 const loud = v => { v.volume = Math.min(1, save.volume / 6); v.muted = !!save.mute; };
@@ -285,7 +287,7 @@ function netStep(dt) {
 // ---------------------------------------------------------------- input
 const keys = new Set(), pressed = new Set(), tapped = new Set(), mouse = { l: false, r: false, wheel: 0 }; let padWas = [], stickLever = null;
 const typing = e => e.target instanceof HTMLInputElement;
-addEventListener('keydown', e => { if (typing(e)) return; if (!e.repeat) { keys.add(e.code); pressed.add(e.code); tapped.add(e.code); } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.code) && mode === 'fly') e.preventDefault(); audio.wake(); });
+addEventListener('keydown', e => { if (typing(e)) return; if (!e.repeat) { keys.add(e.code); pressed.add(e.code); tapped.add(e.code); } if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.code) && mode === 'fly' && !paused) e.preventDefault(); audio.wake(); });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.l = mouse.r = false; });
 view.addEventListener('mousedown', e => { if (e.button === 0) { mouse.l = true; tapped.add('Mouse0'); } if (e.button === 2) { mouse.r = true; tapped.add('Mouse2'); } if (mode === 'fly' && !paused && !mouseAim && scheme() === 'mouse') lockPointer(); });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
@@ -301,7 +303,7 @@ document.addEventListener('pointerlockchange', () => { const was = mouseAim; mou
 const down = (...k) => k.some(x => keys.has(x) || tapped.has(x)) ? 1 : 0,   // tapped: a click or key press that began and ended between two frames still counts once (a quick right-click used to launch nothing)
   hit = (...k) => k.some(x => pressed.has(x));
 // On-screen buttons press the same keys the keyboard does, so everything behind them is one code path.
-for (const bt of document.querySelectorAll('#pad [data-key]')) { const code = bt.dataset.key, hold = bt.hasAttribute('data-hold'), up = () => { keys.delete(code); bt.classList.remove('on'); };
+for (const bt of document.querySelectorAll('#pad [data-key], #hold')) { const code = bt.dataset.key, hold = bt.hasAttribute('data-hold'), up = () => { keys.delete(code); bt.classList.remove('on'); };
   bt.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); pressed.add(code); tapped.add(code); if (hold) { keys.add(code); bt.classList.add('on'); try { bt.setPointerCapture(e.pointerId); } catch { /* a synthetic press has no pointer to capture */ } } });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) bt.addEventListener(t, up); }
 const drag = (box, move, end) => { box.addEventListener('pointerdown', e => { e.preventDefault(); audio.wake(); box.setPointerCapture(e.pointerId); move(e); }); box.addEventListener('pointermove', e => { if (box.hasPointerCapture(e.pointerId)) move(e); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(t, end); };
@@ -317,7 +319,7 @@ function wingGuard(p) { // Assisted, close to the ground: no more bank than keep
   if (bank > cap) p.input.roll = Math.min(p.input.roll, (cap - bank) * 4); else if (bank < -cap) p.input.roll = Math.max(p.input.roll, (-cap - bank) * 4); }
 // A flight stick (a Logitech Extreme 3D Pro or any other stick the browser does not lay out as a standard gamepad): stick, twist rudder, throttle lever, trigger.
 // Axis numbers differ between browsers, so the twist and the throttle are looked for where each browser puts them.
-const getPad = () => [...(navigator.getGamepads?.() ?? [])].find(g => g) || null;
+const getPad = () => [...(navigator.getGamepads?.() ?? [])].find(g => g) || null, padPause = () => { const pad = getPad(); return !!pad?.buttons[BTN[isStick(pad) ? 'stick' : 'pad'].pause]?.pressed; };
 const isStick = pad => !!pad && (save.stick.kind === 'stick' || (save.stick.kind === 'auto' && (pad.mapping !== 'standard' || /stick|extreme 3d|hotas|flight|t\.16000|x5[26]/i.test(pad.id))));
 const stickAxes = pad => ({ twist: save.stick.twist === 'auto' ? (pad.axes.length > 5 ? 5 : 2) : save.stick.twist, lever: save.stick.lever === 'auto' ? (pad.axes.length > 6 ? 6 : 3) : save.stick.lever });   // Settings can name the axes when a browser numbers them differently
 const curve = v => { const a = Math.abs(v); return a < 0.04 ? 0 : Math.sign(v) * (a - 0.04) / 0.96 * (0.4 + 0.6 * a * a); };   // fine near the middle, full travel at the stops
@@ -331,7 +333,8 @@ function control(dt) { // the player's hands on the aircraft, once per rules ste
   const hands = save.model === 'pilot', easy = p.assist && !stick && !hands && (!!(pitchK || rollK) || (!mouseAim && !onScreen()));   // Assisted, on keys or a gamepad: you point, the aircraft banks, pulls and levels itself. A flight stick always flies the controls directly
   const sch = scheme(), up = save.invert ? -1 : 1, dz = v => Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92;
   const sx = easy ? clamp(rollK, -1, 1) : sch === 'touch' ? thumb.x : sch === 'pointer' ? dz(cur.x) : 0, sy = easy ? clamp(-pitchK * up, -1, 1) : sch === 'touch' ? thumb.y : sch === 'pointer' ? dz(cur.y) : 0;
-  if (p.assist && !stick && !hands && battle.late(p)) { aim.pitch = Math.max(aim.pitch, 0); aimAt(p, battle.haul(p, aimDir), dt); }   // the ground is next and nobody has pulled: the aircraft does
+  if (p.assist && !stick && !hands && battle.late(p)) { aimAt(p, battle.haul(p, aimDir), dt);   // the ground is next and nobody has pulled: the aircraft does
+    if (mouseAim) { aim.pitch = Math.max(aim.pitch, Math.min(0, aim.pitch + dt)); aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); } }   // the view stays with the mouse, whose point is lifted to the horizon without a jump
   else if (mouseAim && !pitchK && !rollK) { aimDir.set(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), -Math.cos(aim.yaw) * Math.cos(aim.pitch)); aimAt(p, aimDir, dt); wingGuard(p); }
   else if ((easy || (!hands && onScreen() && !pitchK && !rollK)) && p.assist && battle.sight(p, sx, -sy * up, dt, aimDir)) { aimAt(p, aimDir, dt); aim.yaw = Math.atan2(aimDir.x, -aimDir.z); aim.pitch = Math.asin(clamp(aimDir.y, -1, 1)); wingGuard(p); }   // close behind somebody: the nose is held on him
   else if (easy || (!hands && onScreen() && !pitchK && !rollK)) { // thumb stick or free pointer: the aircraft is flown toward where the stick points
@@ -433,7 +436,7 @@ function sync(dt) {
   world.gates.tick(dt, AIR.uTime.value, mission?.gate ?? 0, AIR.uLamps.value);
 }
 const lean = { x: 0, y: 0, tx: 0, ty: 0 }, camOff = new THREE.Vector3(0, 0, 1), dA = new THREE.Vector3(), dB = new THREE.Vector3(); let shotWas = -1, heroAt = 0, heroKey = '', lastTitle = '';
-const RELEASE = 52, NEWS = ['Real recordings for the engines, guns, missiles, explosions, hits, wind, thunder and landing gear, and it is quieter under the canopy than outside', 'Guns come back 12 seconds after they run dry (not in Realistic)', 'On keys, a gamepad or a touch screen the nose stays on an enemy you have lined up, so guns can be used without a mouse', 'Bombers fly slower than you do now, their gunners hit less hard, and two missiles bring a jet bomber down: the intercept levels can be won', 'Weaker enemy pilots carry fewer missiles and flares, and wheels left down after takeoff come up by themselves in Assisted flying', 'In Assisted flying the aircraft pulls itself up at the last moment before the ground', 'The first five waves of Endless are fairer, and each wave you clear gives back more armour and ammunition', 'The picture is much sharper on large monitors at the same speed: every frame now builds on what the last ones saw, so edges, rivets, faces and far trees come out clean', 'The red and blue fringes toward the edges of the picture are gone, and clouds no longer cover the afterburner’s flame', 'Story chapter 9, Ten Names, is a new mission: up a narrow fjord below the enemy’s radar, over a saddle, two bombs through the steel doors of a tunnel, and out over the last wall', 'There are 13 new voice lines in it, and if you are lost past the head of the valley you start again from there', 'The picture no longer goes black near the ground when the window changes size, you go full screen, or Auto changes the graphics level', 'Graphics are one click away: press the word Graphics at the foot of the menu, or the Graphics button on the pause card', 'If your graphics stood on Ultra, they are on Auto now, which finds the finest picture this computer can keep smooth. Ultra is still there to choose, and stays once you have chosen it', 'Going from Ultra back to Auto no longer breaks the picture', 'Endless, in Free flight: every wave has a rule of its own, an ace comes every fifth, and after each you choose one thing to take with you', 'Your wingmen take orders: H tells them to attack your target, to cover you, or to fight as they like (a Wingmen button on touch screens)', 'The picture no longer stops when a ground missile is fired at a jet'];
+const RELEASE = 56, NEWS = ['The loading screen takes a little over half the time it did', 'Clouds are soft all the way: small and distant ones no longer break up into squares, bars and dots', 'The engine you hear follows how you fly: loud when you open the throttle, light the afterburner or pull hard, quieter in steady flight, muffled in the cockpit', 'Aircraft that pass close by are heard going past'];
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
@@ -500,7 +503,7 @@ function updateCamera(dt) {
 }
 
 // ---------------------------------------------------------------- flow: pause, results
-function pause(on) { paused = on && !net; audio.hold(paused); if (on) { document.exitPointerLock?.(); card(net ? 'Room ' + ui.room : 'Paused', net ? 'The fight goes on while this is open.' : mission.def.brief, settingsNow(), [['Resume', () => { pause(false); lockPointer(); }, true], ...(net ? [] : [['Restart', () => { fly(); lockPointer(); }]]), ['Settings', () => openSheet('controls')], ['Graphics', () => openSheet('display')], ['Sound', () => openSheet('sound')], ['Controllers', () => openSheet('devices')], ...(net ? [] : [['Photo', () => shoot(true)]]), [net ? 'Leave room' : 'Menu', () => net || mission.time < 15 || mission.status !== 'running' ? toMenu() : mission.run ? card('End the run here?', 'What you have scored counts.', '', [['Keep flying', () => pause(true), true], ['End the run', () => { mission.why = 'You called it a day.'; finish(); }]]) : card('Leave this flight?', 'The sortie ends here and nothing from it is kept.', '', [['Keep flying', () => pause(true), true], ['Leave', toMenu]])]]); } else { $('panel').hidden = true; $('sheet').hidden = true; } }
+function pause(on) { paused = on && !net; audio.hold(paused); if (on) { document.exitPointerLock?.(); card(net ? 'Room ' + ui.room : 'Paused', net ? 'The fight goes on while this is open.' : act ? act.A.title : mission.def.brief, settingsNow(), [['Resume', () => { pause(false); if (!cine) lockPointer(); }, true], ...(net || cine ? [] : [['Restart', () => { fly(); lockPointer(); }]]), ['Settings', () => openSheet('controls')], ['Graphics', () => openSheet('display')], ['Sound', () => openSheet('sound')], ['Controllers', () => openSheet('devices')], ...(net || cine ? [] : [['Photo', () => shoot(true)]]), [net ? 'Leave room' : 'Menu', () => net || cine || mission.time < 15 || mission.status !== 'running' ? toMenu() : mission.run ? card('End the run here?', 'What you have scored counts.', '', [['Keep flying', () => pause(true), true], ['End the run', () => { mission.why = 'You called it a day.'; finish(); }]]) : card('Leave this flight?', 'The sortie ends here and nothing from it is kept.', '', [['Keep flying', () => pause(true), true], ['Leave', toMenu]])]]); } else { $('panel').hidden = true; $('sheet').hidden = true; } }
 const quality = () => stage.lite ? 'Performance' : QUAL[stage.quality], graphics = () => (save.quality === 'auto' ? 'Auto, now ' : '') + quality();
 const MODELS = { assisted: 'Assisted', pilot: 'Hands-on', realistic: 'Realistic' }, QUAL = ['Low', 'Medium', 'High', 'Ultra'];
 const settingsNow = () => `Controls: ${{ auto: 'Auto', mouse: 'Mouse aim', pointer: 'Point to fly', keys: 'Keyboard', touch: 'Touch' }[save.controls]} · Flight model: ${MODELS[save.model] || 'Assisted'}\nGraphics: ${graphics()} · Sound: ${save.mute ? 'muted' : save.volume + ' of 12'} · Push forward: ${save.invert ? 'nose down' : 'nose up'}`;   // what the pause card shows of your settings
@@ -706,7 +709,7 @@ function drawMenu() {
   $('briefTitle').textContent = title; $('brief').textContent = brief; $('pars').innerHTML = parText; $('kick').textContent = kick; $('side').classList.remove('peek');
   const pad = getPad(), sch = scheme(); $('foot').innerHTML = `<span>Input <b>${pad ? (isStick(pad) ? 'Flight stick' : 'Gamepad') : { mouse: 'Mouse and keyboard', pointer: 'Pointer', touch: 'Touch', keys: 'Keyboard' }[sch] || sch}</b></span><span>Flight model <b>${MODELS[save.model] || 'Assisted'}</b></span><button type="button" title="Change the graphics setting">Graphics <b>${graphics()}</b></button><span>Release <b>${RELEASE}</b></span><span>© 2026 Sumaedh · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="credits.html">Credits</a></span>`; $('foot').querySelector('button').onclick = () => openSheet('display');
   if (welcome && save.name && $('enlist').hidden && $('panel').hidden) { welcome = false; card('Welcome aboard', `${SCHEMES[GIFT].name} paint is yours, free. It is waiting in the hangar.`, '', [['To the hangar', () => { $('panel').hidden = true; go('hangar'); }, true], ['Later', () => { $('panel').hidden = true; }]]); }
-  if (save.name && save.rel !== RELEASE && $('panel').hidden && $('enlist').hidden && !TEST) { card('What is new', `Release ${RELEASE}`, NEWS.join('\n'), [['Carry on', () => { $('panel').hidden = true; }, true]]); } if (save.name && save.rel !== RELEASE) { save.rel = RELEASE; keep(); }
+  if (save.name && save.rel !== RELEASE && $('panel').hidden && $('enlist').hidden && !TEST) { card('What is new', `Release ${RELEASE}`, NEWS.join('\n'), [['Carry on', () => { $('panel').hidden = true; }, true], ...(REEL && save.opened ? [['Watch the new opening', () => { $('panel').hidden = true; prologue(true); }]] : [])]); } if (save.name && save.rel !== RELEASE) { save.rel = RELEASE; keep(); }   // whoever saw the old opening would never meet the film
 }
 function peek(def) { const s = drawMap(def), on = def !== level(); $('briefTitle').textContent = def.title; $('brief').textContent = def.brief; $('pars').innerHTML = s.par ? `<dl class="read"><dt>Bronze</dt><dd>Finish</dd><dt>Silver</dt><dd>${clockText(s.par[0])}</dd><dt>Gold</dt><dd>${clockText(s.par[1])}</dd></dl>` : ''; $('kick').textContent = on ? 'Preview' : 'Briefing'; $('side').classList.toggle('peek', on); }
 const gradeOf = k => { const g = GRADES[GRADES.length - save.grades[k]]?.[0]; return `<em class="grade g${g || ''}"${g ? ` title="best grade ${g}"` : ''}>${g || ''}</em>`; };
@@ -779,7 +782,7 @@ function heat() {
 function advance(dt) {
   if (intro?.film && !intro.wait) { clock += dt; tapped.clear(); pressed.clear(); return introStep(dt); }   // the film covers the world: nothing is worked out or drawn behind it
   clock += dt; radioT -= dt; if (slowmo > 0) { slowmo -= dt; dt *= slow; } // the kill camera runs the world at a third speed
-  if (cine) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (act && !paused) homeStep(dt); if (intro) introStep(dt); if (capT > 0 && !paused && (capT -= dt) <= 0) capOff(); if (mode === 'fly' && !paused && !cine) switches(); if (mode === 'fly' && mission.run?.offer) paused ? choosing(dt) : slowmo > 0 || offer();
+  if ((cine?.walk || act?.on) && !paused && (hit('KeyP', 'Escape') || padPause())) pause(true); if (cine && !paused) cine.t += dt; if (cine?.walk && !paused) walkStep(dt); if (act && !paused) homeStep(dt); if (intro) introStep(dt); if (capT > 0 && !paused && (capT -= dt) <= 0) capOff(); if (mode === 'fly' && !paused && !cine) switches(); if (mode === 'fly' && mission.run?.offer) paused ? choosing(dt) : slowmo > 0 || offer();
   const running = (mode === 'fly' && !paused && !cine) || mode === 'menu' || mode === 'result';
   if (running) { acc += Math.min(dt, 0.1); while (acc >= STEP) { if (mode === 'fly') { control(STEP); tapped.clear(); } battle.step(STEP); if (mission && mode === 'fly') { if (net) mission.time += STEP; else { updateMission(mission, STEP); score.step(player, battle, STEP); } } acc -= STEP; } }
   if (net && mode === 'fly') netStep(dt);
@@ -800,7 +803,8 @@ function advance(dt) {
     else if (o && o.type === 'land' && p.onGround && p.vel.length() > 6) hint = tp ? 'Hold Brake' : 'Hold B to brake';
     else if (p.realistic && p.alive && p.fuel <= 0) hint = 'Out of fuel';
     hud.draw(dt, { metric: save.units === 'metric', color: HUDC[save.hud] || '', player: p, battle, mission, aimDir, view: viewMode, mouseAim, pullUp, stall, hint, clock, lift: padLift, wait: padLift && capT > 0, score: net ? null : score });
-    audio.fight(paused ? 0 : heat()); audio.update(p, { paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
+    if (!paused) for (const c of crafts) if (c.ac !== p) { const d = c.ac.alive && !c.ac.onGround && !c.ac.waiting ? c.ac.pos.distanceTo(p.pos) : NaN, v = (c.far - d) / dt; if (v < 0 && c.near > 70 && d < 260) audio.pass(d, !c.ac.spec.power); c.far = d; c.near = v; }   // somebody goes by close: heard as he passes
+    audio.fight(paused ? 0 : heat()); audio.update(p, { behind: p.forward(wv).dot(wv2.copy(p.pos).sub(camera.position).normalize()), paused: paused || mode !== 'fly', cockpit: viewMode === 'cockpit', g: p.g, firing: p.trigger.gun && p.ammo > 0, missile: p.threat > 0 || netThreat > 0, pullUp, stall, lock: p.weapon === 'aam' ? p.lock : 0 });
     const t = mission.doneAt || mission.time, top = (net ? '' : clockText(t) + (mission.par ? `<small>${t <= mission.par[1] ? 'gold ' + clockText(mission.par[1]) : t <= mission.par[0] ? 'silver ' + clockText(mission.par[0]) : 'bronze'}</small>` : '')) + (p.realistic ? `<small>fuel ${Math.round(p.fuel)} kg</small>` : '');
     if (top !== topText) $('top').innerHTML = topText = top;
   } else { audio.fight(0); audio.update(null, { paused: true }); }
@@ -826,6 +830,7 @@ function curtainStep(now) { const H = closed, late = now > H.end; if (!H.here &&
   const left = stage.pending; H.most = Math.max(H.most, left); if (!H.here || left) $('loading').classList.remove('done'); $('loadBar').style.transform = `scaleX(${(H.here ? 0.8 + 0.2 * (1 - left / H.most) : H.share() * 0.8).toFixed(3)})`;
   if (!H.here || (left && now < H.end)) return;
   stage.whole = !stage.pending && H.drawn === 0;   // once with everything in the picture, seen or not: the driver finishes a program only when something is drawn with it, and that was half a second at the first cut to something new
+  if (stage.whole) world.shade.all();
   advance(0); if ((stage.pending || ++H.drawn < 3) && now < H.end) return;   // pictures made behind the screen ask for the rest (shadows) and send everything to the graphics memory
   closed = null; $('loading').classList.add('done'); H.then?.(); }
 const tickCh = new MessageChannel(); tickCh.port1.onmessage = () => frame(performance.now());
