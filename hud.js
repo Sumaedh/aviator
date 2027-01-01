@@ -6,6 +6,7 @@ import { leadDirection } from './battle.js';
 import { marker } from './missions.js';
 
 const v = new THREE.Vector3(), w = new THREE.Vector3(), f = new THREE.Vector3(), u = new THREE.Vector3();
+const DROP = { kind: '', pos: null, vel: new THREE.Vector3() };   // what would fall if it were let go now
 const WEAPON_NAME = { aam: 'Missile', rocket: 'Rocket', bomb: 'Bomb' };
 
 export function createHud(canvas, camera, lens) {
@@ -47,7 +48,7 @@ export function createHud(canvas, camera, lens) {
     const { player: p, battle, mission, aimDir, view } = st; if (!p) return;
     const jet = !p.spec.power, col = st.color || (jet ? '#7df7a6' : '#ffd98a'), red = '#ff6b58', blue = '#7cc4ff';
     x.lineWidth = 1.6 * S; x.lineJoin = 'round'; x.strokeStyle = col; x.fillStyle = col;
-    p.forward(f); const speed = p.vel.length();
+    p.forward(f); const speed = p.vel.length(), T0 = p.target, far = T0?.alive && T0.spec && T0.pos.distanceTo(p.pos) < 1800 ? T0.pos.distanceTo(p.pos) : 1200;   // the gunsight is drawn as far off as the mark it is laid on: the camera sits above the aircraft, and two things at two distances only seem to meet
 
     if (p.alive) {
       // Horizon and pitch ladder (jets), where the nose points, where the aircraft is going, where the mouse asks it to go.
@@ -58,15 +59,15 @@ export function createHud(canvas, camera, lens) {
             line(a.x + nx, a.y + ny, a.x, a.y, a.x + dx * q, a.y + dy * q); line(b.x - dx * q, b.y - dy * q, b.x, b.y, b.x + nx, b.y + ny); if (deg) { x.setLineDash([]); font(13); text(String(Math.abs(deg)), b.x + 7 * S, b.y + 5 * S); text(String(Math.abs(deg)), a.x - 7 * S, a.y + 5 * S, 'right'); } } }
         x.setLineDash([]); x.globalAlpha = 1;
         if (speed > 20 && project(w.copy(p.vel).multiplyScalar(1500 / speed).add(p.pos), P)) { circle(P.x, P.y, 7 * S); line(P.x - 18 * S, P.y, P.x - 7 * S, P.y); line(P.x + 7 * S, P.y, P.x + 18 * S, P.y); line(P.x, P.y - 7 * S, P.x, P.y - 13 * S); } }
-      if (project(w.copy(f).multiplyScalar(1200).add(p.pos), P)) { const s = 9 * S; line(P.x - s, P.y, P.x - s * 0.35, P.y); line(P.x + s * 0.35, P.y, P.x + s, P.y); line(P.x, P.y - s, P.x, P.y - s * 0.35); line(P.x, P.y + s * 0.35, P.x, P.y + s); if (!jet) circle(P.x, P.y, 26 * S); }
-      if (st.mouseAim && project(w.copy(aimDir).multiplyScalar(1200).add(p.pos), P)) { x.globalAlpha = 0.9; x.strokeStyle = '#fff'; circle(P.x, P.y, 13 * S); x.fillStyle = '#fff'; x.fillRect(P.x - 1, P.y - 1, 2, 2); x.strokeStyle = col; x.fillStyle = col; x.globalAlpha = 1; }
+      if (project(w.copy(f).multiplyScalar(far).add(p.pos), P)) { const s = 9 * S; line(P.x - s, P.y, P.x - s * 0.35, P.y); line(P.x + s * 0.35, P.y, P.x + s, P.y); line(P.x, P.y - s, P.x, P.y - s * 0.35); line(P.x, P.y + s * 0.35, P.x, P.y + s); if (!jet) circle(P.x, P.y, 26 * S); }
+      if (st.mouseAim && project(w.copy(aimDir).multiplyScalar(far).add(p.pos), P)) { x.globalAlpha = 0.9; x.strokeStyle = '#fff'; circle(P.x, P.y, 13 * S); x.fillStyle = '#fff'; x.fillRect(P.x - 1, P.y - 1, 2, 2); x.strokeStyle = col; x.fillStyle = col; x.globalAlpha = 1; }
       // Bomb and rocket sight: where the weapon would land if released now.
-      if (p.weapon !== 'aam' && p.stores[p.weapon] > 0 && !p.onGround) { v.copy(p.pos); w.copy(p.vel); if (p.weapon === 'rocket') w.addScaledVector(f, 260);
-        for (let i = 0; i < 300; i++) { w.y -= G * 0.1; v.addScaledVector(w, 0.1); if (v.y < Math.max(0, terrainHeight(v.x, v.z))) break; }
-        if (project(v, P)) { circle(P.x, P.y, 10 * S); line(P.x - 16 * S, P.y, P.x + 16 * S, P.y); line(P.x, P.y - 16 * S, P.x, P.y + 16 * S); } }
+      if (p.weapon !== 'aam' && p.stores[p.weapon] > 0 && !p.onGround) { Object.assign(DROP, { kind: p.weapon, pos: p.pos }).vel.copy(p.vel); DROP.vel.addScaledVector(p.weapon === 'rocket' ? f : w.set(0, -1, 0).applyQuaternion(p.quat), p.weapon === 'rocket' ? 25 : 4);
+        const secs = battle.fall(DROP, v), on = p.assist && battle.under(v, p.weapon, p.team, secs);
+        if (project(v, P)) { x.strokeStyle = x.fillStyle = on ? red : col; circle(P.x, P.y, 10 * S); line(P.x - 16 * S, P.y, P.x + 16 * S, P.y); line(P.x, P.y - 16 * S, P.x, P.y + 16 * S); if (on) { font(18, 700); text(p.weapon === 'bomb' ? 'DROP' : 'SHOOT', P.x, P.y + 36 * S, 'center'); } x.strokeStyle = x.fillStyle = col; } }
     }
     // Your rounds are striking: four short strokes round the middle of the gunsight. Red and wide when it was the last one he needed.
-    if ((mark > 0 || dead > 0) && p.alive && project(w.copy(f).multiplyScalar(1200).add(p.pos), P)) { const k = dead > 0, t = k ? 1 - dead / 0.55 : 1 - mark / 0.16, r = (k ? 15 + 16 * t : 9 + 4 * t) * S, l = (k ? 15 : 8) * S; x.globalAlpha = 1 - t * t; x.strokeStyle = k ? red : '#fff'; x.lineWidth = (k ? 3.4 : 2.2) * S; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line(P.x + a * r, P.y + b * r, P.x + a * (r + l), P.y + b * (r + l)); x.globalAlpha = 1; x.lineWidth = 1.6 * S; }
+    if ((mark > 0 || dead > 0) && p.alive && project(w.copy(f).multiplyScalar(far).add(p.pos), P)) { const k = dead > 0, t = k ? 1 - dead / 0.55 : 1 - mark / 0.16, r = (k ? 15 + 16 * t : 9 + 4 * t) * S, l = (k ? 15 : 8) * S; x.globalAlpha = 1 - t * t; x.strokeStyle = k ? red : '#fff'; x.lineWidth = (k ? 3.4 : 2.2) * S; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line(P.x + a * r, P.y + b * r, P.x + a * (r + l), P.y + b * (r + l)); x.globalAlpha = 1; x.lineWidth = 1.6 * S; }
     mark -= dt; dead -= dt;
     // Every aircraft and target in view.
     const tgt = p.target;
@@ -89,7 +90,7 @@ export function createHud(canvas, camera, lens) {
       } else { // off screen: an arrow on a ring round the centre
         v.copy(tgt.pos).sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()); const a = Math.atan2(v.x, v.y), r = Math.min(W, H) * 0.36, ax = W / 2 + Math.sin(a) * r, ay = H / 2 - Math.cos(a) * r;
         x.save(); x.translate(ax, ay); x.rotate(a); x.beginPath(); x.moveTo(0, -12 * S); x.lineTo(8 * S, 8 * S); x.lineTo(-8 * S, 8 * S); x.closePath(); x.fill(); x.restore(); font(12); text((d / 1852).toFixed(1), ax, ay + 24 * S, 'center'); }
-      if (tgt.spec && d < 1800 && project(leadDirection(p.pos, p.vel, tgt.pos, tv, p.spec.gun.speed, w).multiplyScalar(d).add(p.pos), P) && P.on) { x.strokeStyle = '#ffe14a'; x.lineWidth = 2.2 * S; circle(P.x, P.y, 11 * S); x.fillStyle = '#ffe14a'; x.fillRect(P.x - 1.5, P.y - 1.5, 3, 3); x.lineWidth = 1.6 * S; }
+      if (tgt.spec && d < 1800 && project((p.aimHelp ? battle.solve(p, w) : leadDirection(p.pos, p.vel, tgt.pos, tv, p.spec.gun.speed, w)).multiplyScalar(d).add(p.pos), P) && P.on) { const on = w.sub(p.pos).angleTo(f) < (p.aimHelp || 0) + tgt.spec.radius * 0.6 / d && d < 1100; x.strokeStyle = x.fillStyle = on ? red : '#ffe14a'; x.lineWidth = (on ? 3.2 : 2.2) * S; circle(P.x, P.y, 11 * S); x.fillRect(P.x - 1.5, P.y - 1.5, 3, 3); x.lineWidth = 1.6 * S; if (on) { font(18, 700); text('FIRE', P.x, P.y + 32 * S, 'center'); } }   // red: rounds fired now strike
     }
     // Next gate or landing spot.
     const mk = mission && marker(mission);
