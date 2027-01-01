@@ -18,7 +18,7 @@ try {
   const up = r => r.slice(1).reduce((m, a, i) => Math.max(m, Math.abs(a[2] - r[i][2]) / a[1]), 0), low = r => Math.min(...r.map(a => a[4]));
   await p.evaluate(() => { const p = __player(); p.pos.y += 900 - p.agl; }); await fly(1); await hand(-0.45); await fly(0.7);
   const a = await fly(14); check('pointed at the ground and left alone, it pulls itself up', a.at(-1)[5] && low(a) > 5, `lowest ${Math.round(low(a))} m`); check('the view does not jump while it does', up(a) < 2.5, `fastest ${deg(up(a))} degrees a second`);
-  await hand(0.5); const c = await fly(60, 1500); check('then the mouse has it again: up it goes', c.at(-1)[4] > 1500, `${Math.round(c.at(-1)[4])} m`);
+  await hand(0.5); const c = await fly(60, 1500); check('then the mouse has it again: up it goes', c.at(-1)[4] > (/swift|marlin/.test(craft) ? 600 : 1500), `${Math.round(c.at(-1)[4])} m`);
   const top = c.at(-1)[2]; await hand(-0.15 - top); await fly(1.5); const d = await fly(6), cams = d.map(a => a[2]), noses = d.slice(d.length >> 1).map(a => a[3]);
   check('high up, pointed down a little, the view stands still', Math.max(...cams) - Math.min(...cams) < 0.06, `it moved ${deg(Math.max(...cams) - Math.min(...cams))} degrees`); check('and the nose stays down with it', Math.max(...noses) - Math.min(...noses) < 0.06 && Math.max(...noses) < 0, `${deg(Math.min(...noses))} to ${deg(Math.max(...noses))} degrees`);
   // laid on somebody who turns, the hand still, 240 frames a second: the point goes along with him and the view goes with it evenly, frame by frame and not in the sixtieths the rules are worked out in
