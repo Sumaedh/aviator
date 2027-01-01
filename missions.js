@@ -117,7 +117,7 @@ const lv = id => EVENTS.flatMap(e => e.levels).find(l => l.id === id);
 const ch = (id, from, title, place, when, intro, radio, outro, [land, time = lv(from).time] = when.split(' ')) => ({ ...lv(from), id, title, par: null, time, story: { place, land, intro, radio, outro } });   // no par: a chapter is told, not raced
 // Chapter 9 has a set-up of its own: eight of the ten go for the airfield, you and Rook go up the fjord behind it (fjord.js) for the tunnel where their bombs are kept. Missile sites stand back from the rim: they see what flies above it.
 const SITES = [[-1300, -43320], [-3420, -40920], [6290, -38370], [4420, -41560], [990, -40870], [2440, -35950]], HALF = 11;   // HALF: the point of the way from which a pilot who is lost further on starts again
-const TEN = { start: 'air', at: [-11800, 90, -43200, PI / 2], from: HALF, throttle: 0.62, brief: 'Follow the fjord and stay below the ridges: whatever flies above them is seen and shot at. The bombs are for the doors at the foot of the last wall.',
+const TEN = { start: 'air', at: [-11800, 90, -43200, PI / 2], from: HALF, throttle: 0.4, brief: 'Follow the fjord and stay below the ridges: whatever flies above them is seen and shot at. The bombs are for the doors at the foot of the last wall.',
   setup(m, o) { const [x, z] = DOOR; m.wingmen(1); m.valley(o.from || 0);
     for (const [sx, sz] of SITES) m.ground('sam', sx, sz, null, { ridge: 2.5, set: true }); m.ground('aaa', x + 170, z - 420, null, { ridge: 1.5, range: 2000, spread: 0.032 });
     const door = m.ground('tunnel', x, z, 'door', { heading: 0, set: true }); if (m.bombs < 2) door.hp = door.maxHp = 170;                                                                            // one bomb is all some aircraft carry
