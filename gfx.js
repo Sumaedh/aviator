@@ -35,13 +35,13 @@ const SH = { x0: -22000, z0: -55000, nx: 384, nz: 705, cell: 115 }; let heights,
 AIR.uRelief.value.needsUpdate = AIR.uReliefN.value.needsUpdate = true;
 // The erosion bake: height change for physics and the vertex shader, normals and sky visibility for the land's shading. The game runs on the plain formula until both pictures are in.
 export function loadRelief(come) { coming = true; const shades = () => { coming = false; castShadows(AIR.uSunDir.value); }; return come.then(relief).then(shades, e => { shades(); throw e; }); }   // no shadows are worked out for the land before it has its final shape
-function relief({ w, h: tall, rise: D, shore, normals: b }) { const { nx, nz, unit } = RELIEF;
+function relief({ w, h: tall, rise: D, shore, fresh, normals }) { const { nx, nz, unit } = RELIEF;
   if (w !== nx || tall !== nz) throw new Error('relief.png is not the size terrain.js expects');
   const half = new Uint16Array(nx * nz), known = Uint16Array.from({ length: 65536 }, (_, i) => THREE.DataUtils.toHalfFloat((i - 32768) * unit));
   for (let i = 0; i < half.length; i++) half[i] = known[D[i] + 32768];
   const h = new THREE.DataTexture(half, nx, nz, THREE.RedFormat, THREE.HalfFloatType); h.magFilter = h.minFilter = THREE.LinearFilter; h.needsUpdate = true;
-  const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.onUpdate = () => b.close(); t.needsUpdate = true;
-  RELIEF.data = D; RELIEF.shore = shore; AIR.uRelief.value = h; AIR.uReliefN.value = t; AIR.uReliefOn.value = 1; heights = null;
+  const t = new THREE.DataTexture(normals, nx, nz); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.onUpdate = () => { t.image.data = null; }; t.needsUpdate = true;   // its fourth number: how far fresh water is
+  RELIEF.data = D; RELIEF.shore = shore; RELIEF.fresh = fresh; AIR.uRelief.value = h; AIR.uReliefN.value = t; AIR.uReliefOn.value = 1; heights = null;
 }
 // Where mist gathers: over ground that lies deep between hills. For every spot, the height it reaches up to there; far below ground where there is none.
 export function mistTops(heights, nx, nz) {

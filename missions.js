@@ -6,11 +6,11 @@ import { ACES, christen } from './aces.js';
 import { Run } from './endless.js';
 import { WAY, NOTCH, DOOR } from './fjord.js';
 import { Vector3 } from 'three';
-import { HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, surface, tilt } from './terrain.js';
+import { HOME, ENEMY_BASE, CARRIER, BRIDGE, terrainHeight, surface, tilt, fresh } from './terrain.js';
 
 const FLEET = { jet: { light: 'peregrine', heavy: 'condor', bomber: 'jetBomber', speed: 230 }, prop: { light: 'swift', heavy: 'marlin', bomber: 'propBomber', speed: 115 } };
 export const NAMES = ['Rook', 'Sabre', 'Moose', 'Ghost', 'Dutch', 'Echo', 'Hawk', 'Lancer', 'Pike', 'Raven', 'Tango', 'Flint'];
-function land(x, z) { let best = [x, z], least = 1e9; for (let r = 0; r < 4000 && least > 14; r += 150) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (terrainHeight(px, pz) < 5) continue; const t = tilt(px, pz, 90) + r / 100; if (t < least) { least = t; best = [px, pz]; } } return best; }   // the most level ground about, as near as may be: there is a whole site to build on it
+function land(x, z) { let best = [x, z], least = 1e9; for (let r = 0; r < 4000 && least > 14; r += 150) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (terrainHeight(px, pz) < 5 || fresh(px, pz) < 50) continue; const t = tilt(px, pz, 90) + r / 100; if (t < least) { least = t; best = [px, pz]; } } return best; }   // the most level ground about, as near as may be: there is a whole site to build on it
 const E = ENEMY_BASE, C = CARRIER, PI = Math.PI;
 // Where an air battle is fought: the leader's place and heading. Everyone else stands where the level says, counted from him.
 const PLACES = { peak: [10000, 1700, -13000, 0.55], west: [-9000, 1500, -12000, -0.7], fjord: [4000, 2200, -24500, 0], home: [0, 1500, -7000, PI], ship: [2200, 1500, -8500, 0.65] };

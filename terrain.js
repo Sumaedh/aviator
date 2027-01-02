@@ -97,14 +97,23 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 
 // Relief: an erosion simulation run offline (tools/terrain.py) carved valleys and gullies into the formula's hills. Its change in height is two bytes per
 // 24 m cell (assets/relief.png), added here and, as a texture, in the shader. Until the picture has loaded both sides add nothing, so they always agree.
-export const RELIEF = { x0: -22000, z0: -55000, cell: 24, nx: 1840, nz: 3380, unit: 0.05, data: null, shore: null };   // data: Int16Array of height change in `unit` metres; shore: how far the shore is, one byte a cell
+export const RELIEF = { x0: -22000, z0: -55000, cell: 24, nx: 1840, nz: 3380, unit: 0.05, data: null, shore: null, fresh: null, edge: 0 };   // data: Int16Array of height change in `unit` metres; shore, fresh: how far the sea's shore and the edge of a river or lake are, one byte a cell
 /** The sea with the bridge's two islands is the picture alone, over a flat bed: the formula's cones have an edge under water there, and an edge inside one of the picture's cells comes out as a ditch across the land. */
 export const ALONE = { x: -9088, z: -9592, w: 7008, d: 3504, bed: -40 };
 /** Metres inland (below nothing at sea), up to 254; a wild guess on the plain formula. */
 export function inland(x, z) { const R = RELIEF; if (!R.shore) return terrainHeight(x, z) * 12; const i = Math.floor((x - R.x0) / R.cell), j = Math.floor((z - R.z0) / R.cell); return i < 0 || j < 0 || i >= R.nx || j >= R.nz ? -254 : (R.shore[j * R.nx + i] - 128) * 2; }
+/** Metres from the edge of a river or a lake, below nothing in the water; the land lies level with its surface there (tools/rivers.py). */
+export function fresh(x, z) { const R = RELIEF; if (!R.fresh) return 64; const fx = (x - R.x0) / R.cell - 0.5, fz = (z - R.z0) / R.cell - 0.5, i = Math.floor(fx), j = Math.floor(fz); if (i < 0 || j < 0 || i >= R.nx - 1 || j >= R.nz - 1) return 64;
+  const u = fx - i, v = fz - j, k = j * R.nx + i, D = R.fresh; return (((D[k] * (1 - u) + D[k + 1] * u) * (1 - v) + (D[k + R.nx] * (1 - u) + D[k + R.nx + 1] * u) * v) - 128) * 0.5; }
 function carve(x, z) { const R = RELIEF, fx = (x - R.x0) / R.cell - 0.5, fz = (z - R.z0) / R.cell - 0.5, i = Math.floor(fx), j = Math.floor(fz); if (i < 0 || j < 0 || i >= R.nx - 1 || j >= R.nz - 1) return 0;
   const u = fx - i, v = fz - j, k = j * R.nx + i, D = R.data; return ((D[k] * (1 - u) + D[k + 1] * u) * (1 - v) + (D[k + R.nx] * (1 - u) + D[k + R.nx + 1] * u) * v) * R.unit; }
-export function terrainHeight(x, z) {
+/** Whether there is open water on a river or a lake: in winter they are frozen and bear, in the desert only the middle of the salt lakes is left (EDGE: how far in from the shore it begins). by widens it, for maps. */
+export const EDGE = { desert: -45, winter: -99 }, wet = (x, z, by = 0, edge = RELIEF.edge) => fresh(x, z) < edge + by;
+/** The height of the land. Where fresh water lies it is level from cell to cell of the relief: the formula has folds finer than those, and a lake came out in hills. */
+export function terrainHeight(x, z) { const w = fresh(x, z); if (w >= 14) return hills(x, z);
+  const R = RELIEF, fx = (x - R.x0) / R.cell - 0.5, fz = (z - R.z0) / R.cell - 0.5, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = smooth(2, 14, w), a = R.x0 + (i + 0.5) * R.cell, b = R.z0 + (j + 0.5) * R.cell, c = a + R.cell, d = b + R.cell;
+  return (k && hills(x, z) * k) + (1 - k) * ((hills(a, b) * (1 - u) + hills(c, b) * u) * (1 - v) + (hills(a, d) * (1 - u) + hills(c, d) * u) * v); }
+function hills(x, z) {
   if (RELIEF.data && x >= ALONE.x && x < ALONE.x + ALONE.w && z >= ALONE.z && z < ALONE.z + ALONE.d) return ALONE.bed + carve(x, z);
   if (RELIEF.data && x >= ISLE.x && x < ISLE.x + ISLE.w && z >= ISLE.z && z < ISLE.z + ISLE.d) return ISLE.bed + carve(x, z);
   let c = -9, shore = 0.1, relief = 1;
@@ -141,7 +150,7 @@ export function surface(x, z, y = Infinity) {
     if (x - B.x > 30 && x - B.x < 420 && Math.abs(z - B.z) < 700) return { h: B.elev, kind: 'runway' }; // taxiway and apron
   }
   const h = terrainHeight(x, z);
-  return h <= 0 ? { h: 0, kind: 'water' } : { h, kind: 'ground' };
+  return h <= 0 ? { h: 0, kind: 'water' } : { h, kind: wet(x, z) ? 'water' : 'ground' };
 }
 
 const vec = (a, n) => a.map(v => `vec${n}(${v.map(x => x.toFixed(1)).join(', ')})`).join(', ');
@@ -176,7 +185,7 @@ float tErosion(vec2 p) {
   return s;
 }
 float tRidge(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { float n = 1.0 - abs(2.0 * tNoise(p) - 1.0); s += a * n * n; p = p * 2.1 + vec2(31.3, 4.9); a *= 0.5; } return s / 0.9375; }
-float terrainH(vec2 p) {
+float hills(vec2 p) {
   vec2 al = p - vec2(${ALONE.x}.0, ${ALONE.z}.0); if (uReliefOn > 0.5 && min(al.x, al.y) >= 0.0 && al.x < ${ALONE.w}.0 && al.y < ${ALONE.d}.0) return ${ALONE.bed}.0 + textureLod(uRelief, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
   al = p - vec2(${ISLE.x}.0, ${ISLE.z}.0); if (uReliefOn > 0.5 && min(al.x, al.y) >= 0.0 && al.x < ${ISLE.w}.0 && al.y < ${ISLE.d}.0) return ${ISLE.bed}.0 + textureLod(uRelief, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
   float c = -9.0, shore = 0.1, relief = 1.0;
@@ -192,4 +201,9 @@ float terrainH(vec2 p) {
     h = mix(FLAT_B[i].x, h, smoothstep(0.0, FLAT_B[i].y, length(d)));
   }
   return h + textureLod(uRelief, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).r;
+}
+float terrainH(vec2 p) {   // level where fresh water lies, as in terrainHeight(); one place that asks for hills(), or the chip gets the whole formula five times over
+  float w = uReliefOn > 0.5 ? textureLod(uReliefN, (p - uReliefBox.xy) * uReliefBox.zw, 0.0).a * 127.5 - 64.0 : 64.0, k = smoothstep(2.0, 14.0, w), s = 0.0; vec2 c = (p - uReliefBox.xy) / ${RELIEF.cell}.0 - 0.5, f = fract(c); int n = k < 1.0 ? 5 : 1;
+  for (int i = 0; i < n; i++) { bool own = i == 4 || n == 1; vec2 b = vec2(i & 1, i >> 1 & 1), g = mix(1.0 - f, f, b); s += (own ? k : (1.0 - k) * g.x * g.y) * hills(own ? p : uReliefBox.xy + (floor(c) + 0.5 + b) * ${RELIEF.cell}.0); }
+  return s;
 }`;

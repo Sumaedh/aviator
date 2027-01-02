@@ -1,0 +1,21 @@
+// Rivers and lakes (tools/rivers.py): from every one the water can run down to the sea, or to a lake in a hollow, without climbing, it lies level between the cells of the relief, and nothing stands in it: no runway, no street, no temple, no ground target of any level.
+import './relief.mjs';
+import { Battle } from '../battle.js';
+import { EVENTS, STORY, SANDBOX, startMission } from '../missions.js';
+import { RELIEF as R, EDGE, terrainHeight, surface, fresh, wet, HOME, ENEMY_BASE, TOWN } from '../terrain.js';
+let bad = 0; const no = (what, ...more) => { bad++; if (bad < 20) console.log('BAD', what, ...more); }, at = k => [R.x0 + (k % R.nx + 0.5) * R.cell, R.z0 + ((k / R.nx | 0) + 0.5) * R.cell];
+const H = new Map(); for (let k = 0; k < R.fresh.length; k++) if (R.fresh[k] < 128) H.set(k, terrainHeight(...at(k)));
+// The sea climbs up every river, always by the lowest way left: how high it has to climb to reach a cell (need) must be no more than the cell's own height.
+const near = k => [-1, 1, -R.nx, R.nx, -R.nx - 1, -R.nx + 1, R.nx - 1, R.nx + 1].map(d => k + d), need = new Map(), steps = Array.from({ length: 2600 }, () => []), put = (k, n) => { if (n < (need.get(k) ?? 1e9) - 0.01) { need.set(k, n); steps[Math.max(0, Math.round(n))].push(k); } };
+for (const [k, h] of H) if (h <= 0.1 || near(k).some(q => terrainHeight(...at(q)) <= 0)) put(k, h);
+const climb = () => { for (const s of steps) { for (let i = 0; i < s.length; i++) for (const q of near(s[i])) if (H.has(q)) put(q, Math.max(need.get(s[i]), H.get(q))); s.length = 0; } }; climb();
+// What is left runs into a lake at the bottom of a hollow that nothing leaves: its lowest water must be a pool and not the end of a brook.
+for (const [k0] of H) { if (need.has(k0)) continue; const all = [k0], in_ = new Set(all); let low = k0; for (let i = 0; i < all.length; i++) { if (H.get(all[i]) < H.get(low)) low = all[i]; for (const q of near(all[i])) if (H.has(q) && !in_.has(q)) { in_.add(q); all.push(q); } } if (all.filter(k => H.get(k) < H.get(low) + 1.2).length > 7) { put(low, H.get(low)); climb(); } else { no('water that leads nowhere at', at(low), H.get(low), all.length, 'cells'); for (const k of all) need.set(k, H.get(k)); } }
+let worst = 0; for (const [k, h] of H) worst = Math.max(worst, need.get(k) - h); if (worst > 1.2) no('water would have to climb', worst.toFixed(1), 'm');
+// Level from cell to cell, and water for whoever falls into it, except where it is frozen or dried up.
+let n = 0, off = 0; for (const [k] of H) { if (k * 7919 % 13 || R.fresh[k] > 118) continue; const [x, z] = at(k), four = [0, 1, R.nx, R.nx + 1].map(d => terrainHeight(...at(k + d))), mid = terrainHeight(x + R.cell / 2, z + R.cell / 2); if (fresh(x + R.cell / 2, z + R.cell / 2) < 0) { n++; off = Math.max(off, Math.abs(mid - (four[0] + four[1] + four[2] + four[3]) / 4)); } if (four[0] > 0 && surface(x, z).kind !== 'water') no('no water at', x, z); } if (off > 0.05) no('not level:', off.toFixed(2), 'm');
+const lake = [1162, 8357]; for (const [land, want] of [['winter', 'ground'], ['desert', 'water']]) { R.edge = EDGE[land]; if (surface(...lake).kind !== want || surface(-2212, -3200).kind !== 'ground') no(land, surface(...lake).kind, surface(-2212, -3200).kind); } R.edge = 0;
+for (const B of [HOME, ENEMY_BASE]) for (let x = -700; x <= 700; x += 20) for (let z = -B.halfLen - 400; z <= B.halfLen + 400; z += 20) if (fresh(B.x + x, B.z + z) < 20) no('water on an airfield', B.x + x, B.z + z);
+for (let x = -60; x < 11 * 62 + 60; x += 20) for (let z = -60; z < 20 * 72 + 60; z += 20) if (fresh(TOWN.x + x, TOWN.z + z) < 20) no('water in the town', TOWN.x + x, TOWN.z + z);
+let t = 0; for (const ac of ['peregrine', 'swift']) for (const l of [...EVENTS.flatMap(e => e.levels), ...STORY, ...Object.values(SANDBOX)]) { if (!l.setup) continue; const B = new Battle(); B.era = ac === 'swift' ? 'prop' : 'jet'; startMission(l, B, ac, { start: l.start || 'air', enemies: 2, wingmen: 1, skill: 'veteran' }); for (const g of B.ground) { t++; if (fresh(g.pos.x, g.pos.z) < 12) no('a target in the water', l.id || l.title, g.kind, g.pos.x, g.pos.z); } }
+console.log(H.size, 'cells of water,', n, 'looked at between cells,', t, 'targets.', bad ? bad + ' wrong' : 'all passed'); process.exit(bad ? 1 : 0);

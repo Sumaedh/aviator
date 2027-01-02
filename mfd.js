@@ -1,7 +1,7 @@
 // The jets' live screens: stores and airframe on the left, radar on the right, a moving map between them, and the small ones round them. Everything shown is what the aircraft is doing.
 // One picture for all of them (where each lies: LIVE, the same list as in tools/pitjet.py). Each frame redraws one screen on a small canvas and copies it into that picture.
 import * as THREE from 'three';
-import { terrainHeight, HOME, CARRIER, ENEMY_BASE } from './terrain.js';
+import { terrainHeight, wet, HOME, CARRIER, ENEMY_BASE } from './terrain.js';
 
 const LIVE = { left: [0, 0, 320, 320], right: [320, 0, 320, 320], mid: [640, 0, 320, 384], rwr: [0, 320, 192, 192], att: [192, 320, 192, 192], eng: [384, 320, 208, 256], keys: [640, 384, 384, 88], warn: [640, 480, 128, 64], fire: [768, 480, 128, 64], gear: [896, 480, 64, 64] };
 const TURN = ['att', 'right', 'mid', 'att', 'left', 'rwr', 'att', 'right', 'mid', 'att', 'eng', 'lamps'];   // the standby horizon most often: it has to move smoothly
@@ -12,7 +12,7 @@ let world = null; export const watch = battle => { world = battle; };   // who e
 const MAP = { x0: -20000, z0: -58000, step: 100, w: 460, h: 680 }, idle = globalThis.requestIdleCallback || (f => setTimeout(f, 50, { timeRemaining: () => 4 })); let land = null;
 export function chart() { land = document.createElement('canvas'); land.width = MAP.w; land.height = MAP.h; const c = land.getContext('2d', { willReadFrequently: true }), strip = c.createImageData(MAP.w, 1), here = (HOME.z - MAP.z0) / MAP.step, todo = Array.from({ length: MAP.h }, (_, i) => i).sort((a, b) => Math.abs(a - here) - Math.abs(b - here)); c.fillStyle = '#0a1c28'; c.fillRect(0, 0, MAP.w, MAP.h);
   const row = () => { const y = todo.shift(), d = strip.data, z = MAP.z0 + (y + 0.5) * MAP.step; let was = terrainHeight(MAP.x0, z); for (let i = 0; i < MAP.w; i++) { const h = terrainHeight(MAP.x0 + (i + 0.5) * MAP.step, z), lit = Math.max(-0.4, Math.min(0.5, (h - was) * 0.006)), k = i * 4, t = Math.min(1, h / 1100); was = h;
-    const c = h <= 0 ? [12, 34, 48] : [(46 + 84 * t) * (1 + lit), (74 + 22 * t) * (1 + lit), (40 + 30 * t) * (1 + lit)]; d[k] = c[0]; d[k + 1] = c[1]; d[k + 2] = c[2]; d[k + 3] = 255; } c.putImageData(strip, 0, y); };
+    const c = h <= 0 || wet(MAP.x0 + (i + 0.5) * MAP.step, z, 50, 0) ? [12, 34, 48] : [(46 + 84 * t) * (1 + lit), (74 + 22 * t) * (1 + lit), (40 + 30 * t) * (1 + lit)]; d[k] = c[0]; d[k + 1] = c[1]; d[k + 2] = c[2]; d[k + 3] = 255; } c.putImageData(strip, 0, y); };
   const go = left => { do row(); while (todo.length && left.timeRemaining() > 3); if (todo.length) idle(go, { timeout: 250 }); }; idle(go); }
 
 const v = new THREE.Vector3(), q = new THREE.Quaternion(), pad = n => String(Math.round(n)).padStart(3, '0');

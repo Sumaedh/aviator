@@ -2,7 +2,7 @@
 // No drawing here. Things worth seeing or hearing are pushed to battle.events for the front end.
 import { Vector3, Quaternion } from 'three';
 import { SPECS, Aircraft, steer, muzzle, stopped, G, clamp, airDensity, station } from './sim.js';
-import { surface, terrainHeight, tilt } from './terrain.js';
+import { surface, terrainHeight, tilt, fresh, wet } from './terrain.js';
 import { SKY, cloudAt, veil } from './cloud.js';
 
 const MAXB = 3000;
@@ -74,7 +74,7 @@ export class Battle {
   reserve(key, team, o) { const ac = this.addAircraft(key, team, o); this.aircraft.pop(); ac.idx = -1; ac.waiting = true; ac.pos.set(0, -9000, 0); this.bench.push(ac); return ac; }
   join(ac) { ac.waiting = false; ac.idx = this.aircraft.push(ac) - 1; }
   addGround(kind, team, x, z, opts = {}) {
-    if (kind !== 'ship' && !opts.parent && !opts.set) { const size = kind === 'truck' || kind === 'aaa' ? 5 : 12, free = (px, pz) => terrainHeight(px, pz) > 3.5 && !this.ground.some(g => (g.pos.x - px) ** 2 + (g.pos.z - pz) ** 2 < size * size * 5); let least = free(x, z) ? tilt(x, z, size) : 1e9, bx = x, bz = z; for (let r = 15; r <= 150 && least > size * 0.16; r += 15) for (let a = 0; a < 6.28; a += 0.52) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, t = tilt(px, pz, size) + r / 60; if (t < least && free(px, pz)) { least = t; bx = px; bz = pz; } } x = bx; z = bz; }   // nobody builds on a slope: the most level spot close by
+    if (kind !== 'ship' && !opts.parent && !opts.set) { const size = kind === 'truck' || kind === 'aaa' ? 5 : 12, free = (px, pz) => terrainHeight(px, pz) > 3.5 && fresh(px, pz) > 20 && !this.ground.some(g => (g.pos.x - px) ** 2 + (g.pos.z - pz) ** 2 < size * size * 5); let least = free(x, z) ? tilt(x, z, size) : 1e9, bx = x, bz = z; for (let r = 15; r <= 150 && least > size * 0.16; r += 15) for (let a = 0; a < 6.28; a += 0.52) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, t = tilt(px, pz, size) + r / 60; if (t < least && free(px, pz)) { least = t; bx = px; bz = pz; } } x = bx; z = bz; }   // nobody builds on a slope: the most level spot close by
     const g = { kind, team, ...GROUND[kind], pos: new Vector3(x, 0, z), alive: true, t: Math.random() * 3, burst: 0, heading: 0, ...opts };
     g.maxHp = g.hp; g.base = Math.max(0, terrainHeight(x, z)); g.pos.y = g.base + (g.parent ? 12 : g.box ? g.box[1] * 0.4 : 2);
     this.ground.push(g); return g;
@@ -319,7 +319,7 @@ export class Battle {
       }
       if (!dead && P[o + 1] < 3000) {
         for (const g of this.ground) if (g.alive && g.team !== team && Math.abs(P[o] - g.pos.x) < 90 && Math.abs(P[o + 2] - g.pos.z) < 90 && gap(g, P[o], P[o + 1], P[o + 2]) === 0) { dead = true; this.hurtGround(g, B.dmg[i] * 0.6, this.aircraft[B.owner[i]]); this.events.push({ type: 'spark', pos: a.set(P[o], P[o + 1], P[o + 2]).clone() }); break; }
-        if (!dead && (i + (this.time * 60 | 0)) % 3 === 0) { const h = Math.max(0, terrainHeight(P[o], P[o + 2])); if (P[o + 1] < h) { dead = true; this.events.push({ type: 'puff', pos: a.set(P[o], h, P[o + 2]).clone(), water: h === 0 }); } }
+        if (!dead && (i + (this.time * 60 | 0)) % 3 === 0) { const h = Math.max(0, terrainHeight(P[o], P[o + 2])); if (P[o + 1] < h) { dead = true; this.events.push({ type: 'puff', pos: a.set(P[o], h, P[o + 2]).clone(), water: h === 0 || wet(P[o], P[o + 2]) }); } }
       }
       if (dead) { const l = --this.nb, lo = l * 3; P[o] = P[lo]; P[o + 1] = P[lo + 1]; P[o + 2] = P[lo + 2]; V[o] = V[lo]; V[o + 1] = V[lo + 1]; V[o + 2] = V[lo + 2]; B.life[i] = B.life[l]; B.dmg[i] = B.dmg[l]; B.team[i] = B.team[l]; B.owner[i] = B.owner[l]; B.born[i] = B.born[l]; B.glow[i] = B.glow[l]; }
       else { P[o] += V[o] * dt; P[o + 1] += V[o + 1] * dt; P[o + 2] += V[o + 2] * dt; }
@@ -362,7 +362,7 @@ export class Battle {
       if (hit) { if (W.splash && m.life > 0) this.splash(m, W); this.explode(m, W.splash ? W.splash * 0.6 : 9); }
     }
   }
-  explode(m, size) { m.alive = false; this.missiles.splice(this.missiles.indexOf(m), 1); this.events.push({ type: 'explosion', pos: m.pos.clone(), size, water: m.pos.y < 1.5 && terrainHeight(m.pos.x, m.pos.z) <= 0, ground: m.pos.y - terrainHeight(m.pos.x, m.pos.z) < 4 && terrainHeight(m.pos.x, m.pos.z) > 0 }); }
+  explode(m, size) { m.alive = false; this.missiles.splice(this.missiles.indexOf(m), 1); const h = terrainHeight(m.pos.x, m.pos.z), low = m.pos.y - Math.max(0, h) < 4, sea = h <= 0 ? m.pos.y < 1.5 : low && wet(m.pos.x, m.pos.z); this.events.push({ type: 'explosion', pos: m.pos.clone(), size, water: sea, ground: low && h > 0 && !sea }); }
   splash(m, W) {
     for (const g of this.ground) { if (!g.alive || g.team === m.team) continue; const dd = gap(g, m.pos.x, m.pos.y, m.pos.z); if (dd < W.splash) this.hurtGround(g, W.dmg * (1 - dd / W.splash), m.owner); }
     for (const ac of this.aircraft) if (ac.alive && ac.team !== m.team && ac.pos.distanceTo(m.pos) < W.splash * 0.6) this.hurt(ac, W.dmg * 0.5, m.owner, m.kind);

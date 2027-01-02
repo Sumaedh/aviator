@@ -20,7 +20,7 @@ import { createBridge } from './bridge.js'; import { FALLS_GLSL, BOIL_GLSL } fro
 import { ISLES, ISLES_GLSL, BASIN } from './isles.js';
 export { loadStock, hands, handed } from './stock.js';
 export { loadCrowd } from './crowd.js';
-import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, terrainHeight, inland, RELIEF, WAVES, dotPixels, DOTS_GLSL } from './terrain.js';
+import { TERRAIN_GLSL, TOWN, district, HOME, ENEMY_BASE, CARRIER, terrainHeight, inland, RELIEF, EDGE, WAVES, dotPixels, DOTS_GLSL } from './terrain.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const DOTS = { value: new THREE.DataTexture(dotPixels(), 512, 512) }; DOTS.value.needsUpdate = true;
@@ -92,6 +92,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         vec3 dpx = dFdx(vWp), dpy = dFdy(vWp); kC = 1.0 - smoothstep(12.0, 75.0, dCam); float kN = 1.0 - smoothstep(300.0, 1500.0, dCam), kF = smoothstep(4000.0, 14000.0, dCam);                  // which sizes of the ground photographs show at this distance
         float nBig = sFbm(vWp.xz / 1100.0), nMid = sFbm(vWp.xz / 95.0), nFine = mix(0.5, sNoise(vWp.xz / 6.0), nearK), damp = sNoise(vWp.xz / 430.0 + 31.7) * 0.6 + nBig * 0.4, moist = damp + (nMid - 0.5) * 0.55, head_ = openHead(frayed(vWp.xz)), hill_ = bareHill(vWp.xz), open_ = max(head_, hill_), soil_ = soil(vWp.xz); moist += 0.2 * head_ - 0.1 * hill_;   // greener in the hollows and by the woods: no field is one colour (grass.js has the same)
         vec3 dA = sNoiseD(vWp.xz / 46.0), dB = sNoiseD(vWp.xz / 9.0); dB.x = mix(0.5, dB.x, nearK);
+        float w0 = uReliefOn > 0.5 ? rl.a * 127.5 - 64.0 : 64.0, brink = w0 - nMid * 3.4 - nFine * 1.6, lake_ = smoothstep(-14.0, -19.0, w0), flood = 0.0; moist += 0.22 * (1.0 - smoothstep(12.0, 90.0, w0 + 30.0 * (nMid - 0.5)));   // metres to the edge of a river or a lake, less than nothing in the water (tools/rivers.py); greener beside it
         // Ground cover: lush where it is wet and low, dry and brown toward the heights, never one flat green.
         vec3 grass = mix(vec3(0.2, 0.17, 0.07), vec3(0.07, 0.12, 0.034), smoothstep(0.36, 0.6, moist));
         grass = mix(grass, vec3(0.135, 0.112, 0.066), smoothstep(420.0, 1150.0, h + dA.x * 220.0)) * (0.86 + 0.28 * nFine);
@@ -113,13 +114,14 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         float bluff = smoothstep(0.13, 0.36, abs(coast.x) / max(abs(coast.y), 5.0)) * (1.0 - smoothstep(90.0, 190.0, coast.y));   // near the sea and high above it: rock, not beach
         float trees = smoothstep(44.0, 104.0, coast.y + (nMid - 0.5) * 60.0) * smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0 - 5.0 * uTropic, 30.0 - 22.0 * uTropic, h) * (1.0 - 0.82 * uClimate.y) * (1.0 - open_) * (1.0 - onIsle.y);   // none on the lighthouse headland
         float lush = smoothstep(0.42, 0.55, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
+        float wood = trees; trees *= smoothstep(5.0, 15.0, brink + (dB.x - 0.5) * 8.0);
         if (trees < 0.99) { turf = gnd(vWp.xz, dpx.xz, dpy.xz, soil_ > 0.5 ? 9.0 : uClimate.y > 0.5 ? 3.0 : lush > 0.5 ? 0.0 : 1.0, kN, kF); if (soil_ > 0.5) turf = max(turf, vec3(0.8)); if (uClimate.y < 0.5 && soil_ < 0.5 && abs(lush - 0.5) < 0.49) turf = mix(turf, gnd(vWp.xz, dpx.xz, dpy.xz, lush > 0.5 ? 1.0 : 0.0, kN, kF), min(lush, 1.0 - lush)); grass *= turf; }
         if (trees > 0.01) forest *= gnd(vWp.xz, dpx.xz, dpy.xz, 6.0, kN, kF);                                                             // tree crowns from above
-        if (h < 12.0 + 12.0 * uTropic) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
+        if (h < 12.0 + 12.0 * uTropic || brink < 20.0) sand *= gnd(vWp.xz, dpx.xz, dpy.xz, 3.0, kN, kF);
         vec3 col = mix(grass, forest, trees);
         // Farmland on the low, level ground: fields of pasture, stubble, plough and crop, with hedges between them.
         vec4 B = BASES[abs(vWp.x - BASES[0].x) + abs(vWp.z - BASES[0].y) < abs(vWp.x - BASES[1].x) + abs(vWp.z - BASES[1].y) ? 0 : 1]; vec2 q = vWp.xz - B.xy; float L = B.z;                                         // the nearer airfield
-        float hedge_ = 0.0, farm = (abs(q.x) > 645.0 || abs(q.y) > L + 160.0 ? 1.0 : smoothstep(0.0, 2.0, lea(q, L))) * (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - open_) * smoothstep(900.0, 1000.0, distance(vWp.xz, vec2(${(HALX + 540).toFixed(1)}, ${(HALZ + 20).toFixed(1)})));   // none on Halcyon: a crest is level too, and a hedge ran along it
+        float hedge_ = 0.0, farm = (abs(q.x) > 645.0 || abs(q.y) > L + 160.0 ? 1.0 : smoothstep(0.0, 2.0, lea(q, L))) * (1.0 - smoothstep(0.012, 0.035, slope)) * smoothstep(9.0, 16.0, h) * (1.0 - smoothstep(140.0, 220.0, h)) * (1.0 - trees) * (1.0 - uClimate.y) * (1.0 - uTropic) * (1.0 - open_) * smoothstep(12.0, 20.0, w0) * smoothstep(900.0, 1000.0, distance(vWp.xz, vec2(${(HALX + 540).toFixed(1)}, ${(HALZ + 20).toFixed(1)})));   // none on Halcyon: a crest is level too, and a hedge ran along it
         if (farm > 0.01) { vec2 fp = acre(vWp.xz, nBig, damp), fi = floor(fp), ff = fract(fp);
           float fr = tHash(int(fi.x), int(fi.y)), edge = min(min(ff.x, 1.0 - ff.x) * 150.0, min(ff.y, 1.0 - ff.y) * 95.0); vec3 crop_ = crop(fr);
           vec2 fm = vec2(0.8 * vWp.x - 0.6 * vWp.z, 0.6 * vWp.x + 0.8 * vWp.z), fdx = vec2(0.8 * dpx.x - 0.6 * dpx.z, 0.6 * dpx.x + 0.8 * dpx.z), fdy = vec2(0.8 * dpy.x - 0.6 * dpy.z, 0.6 * dpy.x + 0.8 * dpy.z);
@@ -141,10 +143,28 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         snow *= mix(1.0, 0.8 + 0.2 * smoothstep(0.25, 0.7, nMid + dB.x * 0.3), uClimate.x) * (1.0 - 0.75 * hedge_ * uClimate.x * smoothstep(200.0, 700.0, dCam));                                                              // winter: wind-blown ground shows through the thin places
         if (snow > 0.01) col = mix(col, vec3(0.86, 0.89, 0.95) * mix(1.0, 0.88 + 0.1 * nFine, uClimate.x) * mix(vec3(1.0), gnd(vWp.xz, dpx.xz, dpy.xz, 4.0, kN, kF), 0.4), snow);
         col = mix(vec3(0.2, 0.3, 0.26), col, smoothstep(-5.0, 0.5, h));                                    // seabed
-        float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.35, 1.3, h + (nMid - 0.5) * 0.6);
-        if (wet > 0.0) { col *= 1.0 - 0.42 * wet;                                                                             // the beach is dark where the last waves have been, and the sheet of water that runs up it now has a rim of foam (the sea's shader has the same beat)
+        float paved = 0.0, rough = mix(mix(0.95, 0.86, cliff), 0.55, snow), wet = 1.0 - smoothstep(0.35, 1.3, h + (nMid - 0.5) * 0.6), glint_ = 1.0; vec2 ripple = vec2(0.0);
+        vec3 lie_ = cross(dFdx(vWp), dFdy(vWp)); float e_ = max(fwidth(w0) * 0.7, 0.35), fall_ = min(slope, 1.0 - abs(lie_.y) / max(length(lie_), 1e-6));
+        if (brink < 24.0) { float dry = uClimate.y, ice = uClimate.x, wide_ = smoothstep(0.3, 0.75, sNoise(vWp.xz / 190.0 + 5.1)), bar = (1.0 - smoothstep(0.5 + 6.0 * wide_, 3.0 + 7.0 * nMid + 12.0 * wide_, brink + (dB.x - 0.5) * 7.0)) * (1.0 - cliff) * (1.0 - snow), deep = smoothstep(0.0, -5.0, brink), run = smoothstep(0.0025, 0.02, fall_);   // stones and mud along the edge
+          float pebble = 0.75 + 0.5 * sNoise(vWp.xz * 1.7) * kN; col = mix(col, sand * mix(mix(vec3(0.4, 0.42, 0.44), vec3(0.8, 0.84, 0.88), dry), vec3(0.3, 0.27, 0.22), uTropic) * pebble, bar * (0.9 - 0.35 * smoothstep(0.4, 0.7, nFine) * (1.0 - dry)));
+          flood = smoothstep(e_, -e_, brink); wet = max(wet, (1.0 - smoothstep(0.0, 2.5, brink)) * 0.55 * (1.0 - dry) * (1.0 - snow));
+          if (flood > 0.0 && dry > 0.5) {                                                                     // the desert: beds of pale stones with the lines of the last flood in them, and lakes that have dried to a crust of salt
+            float line_ = sNoise(vWp.xz / vec2(3.1, 3.7) + 7.0 * sNoise(vWp.xz / 41.0)), crust = sNoise(vWp.xz / 2.3 + 3.0 * dB.yz) * kN + 0.5 * (1.0 - kN), salt = smoothstep(-16.0, -34.0, w0 + 14.0 * (nMid - 0.5) + 5.0 * (dB.x - 0.5));
+            col = mix(col, sand * mix(1.05, 1.35, line_), flood * deep * 0.7); col = mix(col, vec3(0.66, 0.62, 0.54) * (0.86 + 0.16 * nMid) * (1.0 - 0.28 * smoothstep(0.12, 0.0, abs(crust - 0.5)) * kN), flood * salt); rough = mix(rough, 0.75, salt);
+            brink = w0 + ${-EDGE.desert}.0 - 5.0 * nMid - 2.0 * nFine; deep = smoothstep(0.0, -14.0, brink); flood = brink < 1.0 ? smoothstep(e_, -e_, brink) : 0.0; run = 0.0; }   // and in the middle what is left of the lake
+          if (flood > 0.0 && ice > 0.5) {                                                                // winter: ice blown clear in places, snow on the rest; where it falls fast it stays open
+            float clear_ = smoothstep(0.42, 0.62, sNoise(vWp.xz / 31.0 + 3.0) * 0.6 + sNoise(vWp.xz / vec2(90.0, 17.0)) * 0.4 + 0.1 * (dB.x - 0.5)), crack = smoothstep(0.045, 0.0, abs(sNoise(vWp.xz / 19.0) - 0.5)) * kN, open = smoothstep(0.35, 0.8, run + 0.5 * (dB.x - 0.5)) * deep;
+            col = mix(col, mix(vec3(0.72, 0.77, 0.84) * (0.92 + 0.12 * nFine), mix(vec3(0.13, 0.2, 0.235), vec3(0.34, 0.43, 0.47), 0.6 * nFine + 0.7 * crack), clear_), flood); col = mix(col, vec3(0.012, 0.02, 0.022), open * flood); snow *= 1.0 - flood * max(clear_, open); rough = mix(rough, mix(0.6, mix(0.22, 0.1, open), max(clear_, open)), flood); wet *= 1.0 - flood; flood *= max(clear_, open); }
+          else if (flood > 0.0) {
+            vec3 body = mix(mix(vec3(0.016, 0.026, 0.017), mix(vec3(0.022, 0.085, 0.074), vec3(0.006, 0.036, 0.042), smoothstep(-3.0, -48.0, w0 + 16.0 * (nMid - 0.5))), smoothstep(260.0, 620.0, h)), vec3(0.075, 0.062, 0.03), uTropic * (1.0 - 0.6 * smoothstep(260.0, 620.0, h))); body = mix(body, vec3(0.02, 0.13, 0.125), dry);   // brown-green below, the colour of melted ice high up, mud in the tropics
+            float white = run * deep * smoothstep(0.66 - 0.5 * run, 0.9 - 0.45 * run, 0.55 * sNoise(vWp.xz * 0.55) + 0.45 * sNoise(vWp.xz * 1.3 + vec2(0.0, uTime * 1.9)) + 0.3 * smoothstep(1500.0, 4000.0, dCam));       // where it falls it breaks over stones
+            col = mix(col, mix(mix(mix(sand * 0.34, col * 0.6, dry) + body, body, deep), vec3(0.62, 0.66, 0.67), white), flood); wet = mix(wet, 0.0, flood); snow *= 1.0 - flood;
+            float live = mix(0.5, 1.6, max(run, 0.25 * (1.0 - lake_))), t_ = uTime; vec3 r1 = sNoiseD(vWp.xz / 7.0 + vec2(t_ * 0.33, t_ * 0.21)), r2 = sNoiseD(vWp.xz / 1.9 - vec2(t_ * 0.62, -t_ * 0.35)); ripple = (r1.yz * 0.05 * kN + r2.yz * 0.045 * kC) * live + vec2(r1.x - 0.5, r2.x - 0.5) * 0.03 * live;
+            float vis = sqrt(max(1.0 - skyVis, 0.0)), up = normalize(cameraPosition - vWp).y; vis = max(vis, wood * 11.0 / length(vec2(11.0, max(8.0, -2.0 * brink)))); glint_ = smoothstep(vis - 0.16, vis + 0.16, up + 0.1); col = mix(col, mix(vec3(0.05, 0.062, 0.034), vec3(0.085, 0.082, 0.072), smoothstep(700.0, 1300.0, h)), flood * (1.0 - white) * (1.0 - glint_) * (0.02 + 0.9 * pow(1.0 - clamp(up, 0.0, 1.0), 5.0))); glint_ = mix(0.15, 1.0, glint_) * (1.0 - 0.7 * white);   // low down it mirrors the hill or the wood behind it and not the sky
+            rough = mix(rough, mix(mix(0.05, 0.16, smoothstep(300.0, 6000.0, dCam)), 0.7, white), flood); } }
+        if (wet > 0.0 && flood < 0.5) { col *= 1.0 - 0.42 * wet;                                                                             // the beach is dark where the last waves have been, and the sheet of water that runs up it now has a rim of foam (the sea's shader has the same beat)
           float lag = sNoise(vWp.xz * 0.013), up = 0.1 + 0.34 * (0.5 + 0.5 * sin(6.2832 * (uTime * 0.085 + lag * 0.47))) * (1.0 - snow), lace = 0.6 * sNoise(vWp.xz * 1.3) + 0.4 * sNoise(vWp.xz * 4.1);
-          if (h < up) col = mix(col * 0.85, vec3(0.8), smoothstep(0.62, 0.36, lace + 2.6 * (up - h)) * (1.0 - smoothstep(300.0, 900.0, dCam)) * (1.0 - bluff)); }
+          if (h < up && w0 > 12.0) col = mix(col * 0.85, vec3(0.8), smoothstep(0.62, 0.36, lace + 2.6 * (up - h)) * (1.0 - smoothstep(300.0, 900.0, dCam)) * (1.0 - bluff)); }
         float spray_ = wetted(vWp) * (1.0 - smoothstep(0.4, 0.8, snow) * (1.0 - uClimate.x));                          // the waterfall (falls.js): black wet rock beside it, moss where there is a hold, ice in winter
         if (spray_ > 0.0) { float hold = smoothstep(0.42, 0.68, nMid * 0.5 + dB.x * 0.5) * (1.0 - smoothstep(0.55, 0.85, sheer)) * (1.0 - uClimate.x); col = mix(col, col * mix(0.24, 0.42, uClimate.x), spray_); col = mix(col, vec3(0.022, 0.05, 0.012) * (0.6 + 0.8 * nFine), hold * spray_ * 0.75);
           float ice = uClimate.x * smoothstep(0.45, 0.62, spray_ * 0.6 + sNoise(vec2(vWp.x + vWp.z, vWp.y * 0.16) * 0.11) * 0.55); col = mix(col, mix(vec3(0.34, 0.5, 0.56), vec3(0.74, 0.82, 0.86), sNoise(vec2(vWp.x + vWp.z, vWp.y * 0.1) * 0.35)), ice); trees *= 1.0 - spray_; snow *= 1.0 - spray_ * (1.0 - ice); wet = max(wet, spray_ * (0.3 + 0.25 * dB.x)); }
@@ -211,16 +231,17 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           else { vec3 wide = textureLod(uField, (q - vec2(${PLAN.x}.0, ${PLAN.z}.0)) / vec2(${PLAN.w}.0, ${PLAN.d}.0), 2.5).rgb; run = min(plan.b * 3.5, 1.0); heap = smoothstep(0.9, 0.62, wide.r + wide.g + r_ * 0.3); }
           film = max(blown(vWp.xz, (town && paved < 0.5 ? 1.0 : 0.62) - 0.45 * run - 0.62 * foot + 0.3 * uFlakes, px), heap) * cold * (town ? 1.0 : smoothstep(0.05, 0.5, paved));
           col = mix(col, mix(vec3(0.8, 0.83, 0.88), vec3(0.4, 0.39, 0.38), min(run * (1.0 - run) * 2.4 * step(0.5, paved) + step_ * 0.55 + foot * 0.3, 1.0)) * (0.92 + 0.16 * nFine), film * 0.94); rough = mix(rough, 0.75, film); }
-        if (uWet > 0.0) { col *= 1.0 - uWet * mix(0.22, 0.5, paved) * (1.0 - snow); rough = mix(rough, mix(0.6, mix(0.34, 0.05, puddle(vWp.xz)), paved), uWet * (1.0 - snow)); }                            // wet ground is darker, and wet tarmac shines
+        if (uWet > 0.0) { float u_ = uWet * (1.0 - snow) * (1.0 - flood); col *= 1.0 - u_ * mix(0.22, 0.5, paved); rough = mix(rough, mix(0.6, mix(0.34, 0.05, puddle(vWp.xz)), paved), u_); }                            // wet ground is darker, and wet tarmac shines
         diffuseColor.rgb = col * (0.42 + 0.58 * cloudShadow(vWp)) * (0.4 + 0.6 * skyVis);                                         // cloud shadows drift over the land`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(rough, 0.25, wet * 0.8);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(rough, 0.25, wet * 0.8 * (1.0 - flood));`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
- float dull = (1.0 - paved) * (1.0 - snow) * (1.0 - uWet) * (1.0 - wet); material.specularColor *= 1.0 - 0.7 * dull; material.specularF90 = mix(1.0, 0.1, dull);`)   // grass and soil trap light between them: without this a field looked at against a low sun shone like water
+ float dull = (1.0 - paved) * (1.0 - snow) * (1.0 - uWet) * (1.0 - wet) * (1.0 - flood); material.specularColor *= 1.0 - 0.7 * dull; material.specularF90 = mix(1.0, 0.1, dull); if (flood > 0.0) { material.specularColor *= mix(1.0, 0.5 * glint_, flood); material.specularF90 *= mix(1.0, glint_, flood); }`)   // grass and soil trap light between them: without this a field looked at against a low sun shone like water
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = clamp(1.0 - dCam / 9000.0, 0.0, 1.0);
         vec2 bump = dA.yz * ((0.12 + 0.3 * trees) * (1.0 - smoothstep(300.0, 2600.0, dCam))) + dB.yz * 0.4 * near * nearK * (trees + 0.2); bump *= 1.0 - hew;
         if (snow + film > 0.0 && uClimate.x + uFlakes > 0.0 && kN > 0.0) { vec2 wd = vec2(0.94, 0.34); vec3 rp = sNoiseD(vec2(dot(vWp.xz, wd) * 1.1, dot(vWp.xz, vec2(-wd.y, wd.x)) * 0.35)), lp = sNoiseD(vWp.xz * 0.31 + 5.0);                 // ripples across the wind, and soft hummocks
           bump = mix(bump, (vec2(wd.x * rp.y - wd.y * rp.z * 0.3, wd.y * rp.y + wd.x * rp.z * 0.3) * 0.16 * kC + lp.yz * 0.13) * kN * max(1.0 - paved * 0.6, 0.0) + bump * 0.3, max(snow * (1.0 - paved), film)); }
+        if (flood > 0.0) { nGeo = normalize(mix(nGeo, normalize(vec3(nGeo.x * 0.3 - ripple.x, 1.0, nGeo.z * 0.3 - ripple.y)), flood)); bump *= 1.0 - flood; rough_ *= 1.0 - flood; }   // water lies level, whatever the land's own picture says
         normal = normalize(mat3(viewMatrix) * normalize(nGeo - (vec3(bump.x, 0.0, bump.y) * (1.0 - snow * 0.35) + rough_ * (1.0 - snow * 0.6)) * (1.0 - 0.94 * paved * uWet)));`);
   }, grid ? 'terrain' : 'terrain-formula');
 }
@@ -377,6 +398,6 @@ export function createWorld(scene, renderer) {
     get falls() { return falls; }, pour() { falls = createFalls(scene, DOTS, CLIMATE); },
     /** Once the stock has loaded: the town, the airbases and their vehicles are put up. */
     furnish() { traffic = buildTown(stock, crowd); buildStation(stock, HOME, 'home', crowd); buildStation(stock, ENEMY_BASE, 'enemy', crowd); farewell = seeOff(crowd); carrier.furnish(stock, crowd); boats = createBoats(stock); stock.weld(); targets(ground, way); trees.grow(land, true); }, forest: () => trees.ready(),
-    climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; chill = c.mix[0] || c.mix[2] || c.mix[3] * 0.6; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };
+    climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; RELIEF.edge = EDGE[name] || 0; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; chill = c.mix[0] || c.mix[2] || c.mix[3] * 0.6; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };
 }
 export { MATS, box, cyl, fuse };

@@ -2,7 +2,7 @@
 // The middle of town is flats and offices wall to wall, then houses with gardens, and works and tank yards on the airfield side.
 import * as THREE from 'three';
 import { air } from './gfx.js';
-import { HOME, ENEMY_BASE, TOWN, LAMP, LANES, built, lampAt, lane as road, district, terrainHeight, sfbm } from './terrain.js';
+import { HOME, ENEMY_BASE, TOWN, LAMP, LANES, built, lampAt, lane as road, district, terrainHeight, fresh, sfbm } from './terrain.js';
 import { SIZE, SHAPES } from './stock.js';
 import { STANDS, HANGARS, SHELTERS, PATH, ground } from './field.js';
 import { facing, beat, round } from './crowd.js';
@@ -25,7 +25,7 @@ export const clear = (x, z, m) => road(x, z) > m + 4 && track(x, z) > m + 4 && !
 export function planting() { const out = []; for (const [key, p] of plans) { const [k, r] = key.split(',').map(Number), X = TOWN.x + (k + 0.5) * TOWN.px, Z = TOWN.z + (r + 0.5) * TOWN.pz; let n = k * 311 + r * 97;
     if (p.type < 2) for (const s of [-1, 1]) for (let i = 0; i < 5; i++) if (rnd(++n) < (p.type ? 0.5 : 0.6)) out.push([X + s * (TOWN.px / 2 - 5.2), Z + (i - 2) * 11.6 + 3, 0.42 + 0.2 * rnd(n + 0.5), 1]);
     for (let i = 0; i < [5, 16, 3, 34, 16][p.type]; i++) { const x = X + (rnd(++n) - 0.5) * 2 * (HALF[0] - 2), z = Z + (rnd(++n) - 0.5) * 2 * (HALF[1] - 2), s = 0.45 + 0.6 * rnd(++n) ** 2; if (free(p, x, z, 1.5 + 3 * s)) out.push([x, z, s]); } }
-  for (const [i, h] of outside.entries()) for (let k = 0; k < 9; k++) { const n = 9000 + i * 11 + k, a = rnd(n) * 6.283, d = h[2] + h[3] + 1 + 15 * rnd(n + 0.3), x = h[0] + Math.sin(a) * d, z = h[1] + Math.cos(a) * d, s = 0.5 + 0.7 * rnd(n + 0.6) ** 2; if (!h.bare && road(x, z) > 7 && track(x, z) > 7 && free(outside, x, z, 1.5 + 3 * s) && terrainHeight(x, z) > 4) out.push([x, z, s]); }
+  for (const [i, h] of outside.entries()) for (let k = 0; k < 9; k++) { const n = 9000 + i * 11 + k, a = rnd(n) * 6.283, d = h[2] + h[3] + 1 + 15 * rnd(n + 0.3), x = h[0] + Math.sin(a) * d, z = h[1] + Math.cos(a) * d, s = 0.5 + 0.7 * rnd(n + 0.6) ** 2; if (!h.bare && road(x, z) > 7 && track(x, z) > 7 && free(outside, x, z, 1.5 + 3 * s) && terrainHeight(x, z) > 4 && fresh(x, z) > 12) out.push([x, z, s]); }
   for (const B of [HOME, ENEMY_BASE]) for (let i = 0; i < 300; i++) { const home = i < 150, x = home ? 282 + 312 * rnd(i) : 440 + 152 * rnd(i), z = home ? 250 + 440 * rnd(i + 0.4) : -700 + 940 * rnd(i + 0.4), s = 0.4 + 0.5 * rnd(i + 0.7); if (free(lots, x, z, 1.5 + 4 * s) && ![[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => ground(x + a, z + b))) out.push([B.x + x, B.z + z, s]); }   // the airbases' own: between the buildings and along the fence, never on the field
   return [...out, ...groves]; }
 
@@ -96,7 +96,7 @@ export function buildTown(S, F) { const cell = (k, r) => 'town' + Math.min(2, k 
     for (const s of [-1, 1]) if (busy) S.place('signal_arm', x + s * 3.2, y, z + s * 6.2, s > 0 ? 0 : Math.PI); else S.place('stop', x + s * 5.4, y, z + s * 6.2, s > 0 ? 0 : Math.PI); }
 
   // Outside: cottages along the lanes, each in its garden with its front to the road; farms in the fields, a house with its barns round a yard.
-  const stand = (name, x, z, turn, strip, c) => { const [w, , d] = SIZE[name], q = turn & 1, hw = (q ? d : w) / 2, hd = (q ? w : d) / 2, hs = [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].map(([a, b]) => terrainHeight(x + a, z + b)); if (Math.min(...hs) < 4 || Math.max(...hs) - Math.min(...hs) > 1.8 || block(x, z) || !free(outside, x, z, Math.max(hw, hd) + 1)) return false;
+  const stand = (name, x, z, turn, strip, c) => { const [w, , d] = SIZE[name], q = turn & 1, hw = (q ? d : w) / 2, hd = (q ? w : d) / 2, hs = [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].map(([a, b]) => terrainHeight(x + a, z + b)); if (Math.min(...hs) < 4 || Math.max(...hs) - Math.min(...hs) > 1.8 || fresh(x, z) < Math.max(hw, hd) + 16 || block(x, z) || !free(outside, x, z, Math.max(hw, hd) + 1)) return false;
     outside.push([x, z, hw, hd]); S.place(name, x, Math.max(...hs) + 0.1, z, turn * Math.PI / 2, { strip, c }); return true; };
   LANES.forEach(([x0, z0, x1, z1], i) => { const wide = x1 > x0, len = wide ? x1 - x0 : z1 - z0; let n = 7000 + i * 90; for (const s of [-1, 1]) for (let at = (i ? 22 : 170) + 14 * rnd(++n); at < len - 22; at += 27 + 24 * rnd(++n)) { const name = pick(HOUSES, rnd(++n)), off = s * (11 + 5 * rnd(++n) + SIZE[name][2] / 2);
     stand(name, TOWN.x + x0 + (wide ? at : off), TOWN.z + z0 + (wide ? off : at), wide ? (s < 0 ? 0 : 2) : s < 0 ? 1 : 3, 'lane' + i, pick(SIDING, rnd(++n))); } });

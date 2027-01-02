@@ -21,7 +21,7 @@ import { ACTS, LOOK } from './acts.js';
 import { SITE as SKERRY } from './skerry.js';
 import { EVENTS, SANDBOX, STORY, NAMES, BARKS, BARK_IN, startMission, updateMission, medalFor, spawnPoint, arm, spent, worn, marker } from './missions.js';
 import { createBots } from './bots.js';
-import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
+import { HOME, CARRIER, ENEMY_BASE, terrainHeight, wet, EDGE } from './terrain.js';
 import { STANDS } from './field.js';
 import { SPOTS } from './carrier.js';
 import { joinRoom } from './net.js';
@@ -624,7 +624,7 @@ const MAP = { x0: -16000, x1: 22000, z0: -54000, z1: 6000 }; let mapBg = null; c
 function drawMap(def) { // the level from above: north is up, sea dark, land by height; gates amber, targets and bandits red, you green
   const cv = $('map'), x = cv.getContext('2d'), W = cv.width, H = cv.height, X = wx => (wx - MAP.x0) / (MAP.x1 - MAP.x0) * W, Y = wz => (wz - MAP.z0) / (MAP.z1 - MAP.z0) * H;
   const L = land();
-  if (mapBg?.land !== L) { mapBg = x.createImageData(W, H); mapBg.land = L; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const h = terrainHeight(MAP.x0 + (i + 0.5) / W * (MAP.x1 - MAP.x0), MAP.z0 + (j + 0.5) / H * (MAP.z1 - MAP.z0));
+  if (mapBg?.land !== L) { mapBg = x.createImageData(W, H); mapBg.land = L; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const wx = MAP.x0 + (i + 0.5) / W * (MAP.x1 - MAP.x0), wz = MAP.z0 + (j + 0.5) / H * (MAP.z1 - MAP.z0), h = wet(wx, wz, 50, EDGE[L] || 0) ? 0 : terrainHeight(wx, wz);
     mapBg.data.set([...shade(h, L), 255], (j * W + i) * 4); } }
   x.putImageData(mapBg, 0, 0);
   x.fillStyle = 'rgba(134, 239, 176, 0.75)'; x.strokeStyle = 'rgba(134, 239, 176, 0.13)'; x.lineWidth = 1; x.beginPath(); for (let k = MAP.x0 + 6000; k < MAP.x1; k += 10000) { x.moveTo(X(k), 0); x.lineTo(X(k), H); } for (let k = MAP.z0 + 4000; k < MAP.z1; k += 10000) { x.moveTo(0, Y(k)); x.lineTo(W, Y(k)); } x.stroke();   // a line every 10 km

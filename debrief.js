@@ -1,5 +1,5 @@
 // Your flight, drawn on the map once it is over: where everybody flew, who went down where and by whom, and where you were hit. Record() listens while you fly; replay() draws it on the result card.
-import { HOME, CARRIER, ENEMY_BASE, terrainHeight } from './terrain.js';
+import { HOME, CARRIER, ENEMY_BASE, terrainHeight, wet } from './terrain.js';
 const MOST = 800, COL = { me: '#86efb0', us: '#7cc4ff', them: '#ff5a48' }, WITH = { guns: ' with guns', missile: ' with a missile' }, UNIT = { aaa: 'a flak gun', sam: 'a missile site', truck: 'a truck', fuel: 'a fuel store', radar: 'a radar', hangar: 'a hangar', bunker: 'a bunker', ship: 'a ship', tunnel: 'the tunnel doors' };
 // What the land looks like from above, by height: for this map and the one in the menu.
 const LAND = { autumn: [122, 78, 40], winter: [150, 162, 176], spring: [78, 116, 52], desert: [142, 106, 66], tropic: [36, 98, 54] }, HIGH = { tropic: [30, 30, 20], winter: [70, 66, 60] };
@@ -54,7 +54,7 @@ export function replay(box, rec, land) {
   box.innerHTML = '<canvas width="960" height="720" role="img" aria-label="Your flight from above"></canvas><div class="reel"><button class="chip" aria-label="Play the flight again">Play</button><input type="range" min="0" max="1000" value="0" aria-label="Moment of the flight"></div><p class="label"></p>';
   const cv = box.querySelector('canvas'), x = cv.getContext('2d'), [play, bar, say] = box.querySelectorAll('button, input, p'), W = cv.width, H = cv.height, F = frame(rec, W / H), X = a => (a - F.x) / F.w * W, Y = a => (a - F.z) / F.h * H, end = rec.t, pace = end / Math.min(24, Math.max(9, end / 10));
   const gw = 240, gh = 180, bg = document.createElement('canvas'); bg.width = gw; bg.height = gh; const B = bg.getContext('2d'), row = B.createImageData(gw, 1); let j = 0, t = 0, last = 0, on = true;
-  const ground = n => { for (; n-- && j < gh; j++) { for (let i = 0; i < gw; i++) row.data.set([...shade(terrainHeight(F.x + (i + 0.5) / gw * F.w, F.z + (j + 0.5) / gh * F.h), land), 255], i * 4); B.putImageData(row, 0, j); } };   // a few lines a picture: the heights of the whole map at once would hold the page for 0.2 s
+  const ground = n => { for (; n-- && j < gh; j++) { for (let i = 0; i < gw; i++) { const x = F.x + (i + 0.5) / gw * F.w, z = F.z + (j + 0.5) / gh * F.h; row.data.set([...shade(wet(x, z, F.w / gw / 2) ? 0 : terrainHeight(x, z), land), 255], i * 4); } B.putImageData(row, 0, j); } };   // a few lines a picture: the heights of the whole map at once would hold the page for 0.2 s
   const text = (s, a, b, col) => { x.font = '700 20px "B612 Mono", monospace'; x.lineWidth = 5; x.strokeStyle = 'rgba(4, 12, 12, .8)'; x.strokeText(s, a, b); x.fillStyle = col; x.fillText(s, a, b); };
   const draw = () => {
     x.imageSmoothingEnabled = true; x.fillStyle = '#0a1b22'; x.fillRect(0, 0, W, H); x.globalAlpha = 0.72; x.drawImage(bg, 0, 0, W, H); x.globalAlpha = 1;
