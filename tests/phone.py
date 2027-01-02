@@ -18,7 +18,7 @@ try:
             touch = lambda kind, pts: (cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': x, 'y': y, 'id': i} for i, x, y in pts]}), pg.wait_for_timeout(200))  # the page hears a finger at its next frame: wait for it before stepping the game
             st = lambda: pg.evaluate("(() => { const p = __player(), f = p.pos.clone(); p.forward(f); return { x: +__pad.x.toFixed(2), y: +__pad.y.toFixed(2), thr: __pad.thr, hdg: Math.round((Math.atan2(f.x, -f.z) * 57.3 + 360) % 360), kt: Math.round(p.ias * 1.944), agl: Math.round(p.agl), ground: p.onGround, weapon: p.weapon, alive: p.alive }; })()")
             turned = lambda a, b: abs((b - a + 540) % 360 - 180)
-            pg.evaluate("document.querySelector('#nav [data-tab=free]').click()"); pg.evaluate(f"__save.aircraft = '{AC}'"); fb = box('#fly'); pg.touchscreen.tap(fb['x'], fb['y']); pg.wait_for_timeout(300)
+            pg.evaluate("document.querySelector('#nav [data-tab=free]').click()"); pg.evaluate(f"__save.aircraft = '{AC}'; __save.thumbs = 'full'"); fb = box('#fly'); pg.touchscreen.tap(fb['x'], fb['y']); pg.wait_for_timeout(300)
             check('Fly button starts the flight and shows the controls', pg.evaluate("document.body.classList.contains('flying') && !document.getElementById('pad').hidden && !document.getElementById('zone').hidden"))
             check('nothing covers the screen when the phone is upright', pg.evaluate("document.elementFromPoint(innerWidth * 0.25, innerHeight * 0.5).id") == 'zone')
             s, t, w, btns = box('#stick'), box('#thr'), box('#pad [data-key=KeyR]'), box('#btns'); check('stick and buttons do not overlap', s['r'] < btns['l'] or s['t'] > btns['b'], f"stick right edge {round(s['r'])}, buttons left edge {round(btns['l'])}")
@@ -37,6 +37,17 @@ try:
             touch('touchEnd', []); pg.wait_for_timeout(100); a = st(); check('letting go centres the stick', a['x'] == 0 and a['y'] == 0, a)
             before = a['weapon']; pg.touchscreen.tap(w['x'], w['y']); pg.evaluate('__adv(0.1, false)'); a = st(); label = pg.evaluate("document.querySelector('#pad [data-key=KeyR]').textContent")
             check('Weapon button changes the weapon and names it', a['weapon'] != before and label == {'aam': 'Missiles', 'rocket': 'Rockets', 'bomb': 'Bombs'}[a['weapon']], f"{before} -> {a['weapon']}, button reads {label}")
+            # the easy thumbs, what a phone gets by itself: Take off, one thumb, three buttons, More, Land
+            pg.evaluate("__save.thumbs = 'easy'; __fly({ tab: 'free', sub: 'free', aircraft: '%s', start: 'runway' })" % AC); pg.evaluate('__adv(0.5, false)'); seen = lambda: pg.evaluate("[...document.querySelectorAll('#pad button')].filter(b => b.getClientRects().length).map(b => b.innerText.replace(/\\s+/g, ' '))")
+            check('on the runway there is one button to press', [t for t in seen() if t not in ('Pause', 'More')] == ['Take off'], seen()); g = box('#ezGo'); pg.touchscreen.tap(g['x'], g['y']); pg.evaluate('__adv(1, false)'); n = 0
+            while st()['agl'] < 90 and n < 40: pg.evaluate('__adv(1, false)'); n += 1
+            a = st(); check('Take off takes off without a thumb on the stick', a['alive'] and a['agl'] >= 90, a); pg.evaluate('__adv(4, false)'); h0 = st()['hdg']
+            touch('touchStart', [(1, fx, fy)]); touch('touchMove', [(1, fx + 60, fy)]); pg.evaluate('__adv(4, false)'); a = st(); check('one thumb turns it', a['alive'] and turned(h0, a['hdg']) > 25, f"{turned(h0, a['hdg'])} degrees in 4 s"); touch('touchEnd', [])
+            s, parts = box('#stick'), [box(k) for k in ('#ezFire', '#ezTarget') + (('#ezFlare',) if pg.evaluate('!!__player().spec.flares') else ())]; over = lambda a, b: (a['x'] - b['x']) ** 2 + (a['y'] - b['y']) ** 2 < ((a['w'] + b['w']) / 2) ** 2
+            check('stick and round buttons do not overlap', not any(over(a, b) for i, a in enumerate([s] + parts) for b in parts[i:]) and all(q['r'] <= W and q['b'] <= H and q['w'] >= 60 for q in parts))
+            m = box('#padTop [data-key=More]'); pg.touchscreen.tap(m['x'], m['y']); pg.evaluate('__adv(0.1, false)'); q = box('#btns [data-key=Land]'); pg.touchscreen.tap(q['x'], q['y']); pg.evaluate('__adv(0.1, false)'); check('More holds Land, and closes when it is pressed', pg.evaluate("__player().ez.home === 'field' && !document.getElementById('pad').classList.contains('more')")); n = 0
+            while not (st()['ground'] and st()['kt'] < 20) and st()['alive'] and n < 50: pg.evaluate('__adv(5, false)'); n += 1
+            a = st(); check('and then it lands by itself', a['alive'] and a['ground'] and a['kt'] < 20, a)
             pg.evaluate('__jpg()'); pg.screenshot(path=f'{ROOT}/phone_{W}.png'); check('no errors or warnings', not logs, logs[:5]); ctx.close()
         b.close()
 finally: srv.terminate()
