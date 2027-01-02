@@ -6,7 +6,7 @@ const [A, B] = FALL.way, step = (a, b, x) => { x = Math.min(1, Math.max(0, (x - 
 export const at = (s, t) => [FALL.x + A * s - B * t, FALL.z + B * s + A * t];
 /** Where the middle of the stream runs, metres right of the line. Written again in falls.py and below. */
 export const bend = s => -9 * Math.sin(s / 61) * step(400, 470, s);
-export const FOOT = at(322, 0), NIGHT = 1.4;   // NIGHT: by moonlight white water is what an eye sees first; that much more of the moon's light is given to it (cataract.js, and its mirror picture in the sea)
+export const FOOT = at(322, 0), NIGHT = 2.2;   // NIGHT: by moonlight white water is what an eye sees first; that much more of the moon's light is given to it (cataract.js, and its mirror picture in the sea)
 /** No tree grows in the water, in its spray or on the cove's edge. */
 export function spray(x, z) { const dx = x - FALL.x, dz = z - FALL.z, s = dx * A + dz * B, t = dz * A - dx * B; return s > -60 && s < 1090 && Math.abs(t - bend(s)) < (s < 420 ? 128 : 24); }
 // For the land: how wet the rock is, and how much of it is under ice in winter. For the sea: the water that boils where it lands. px: metres to a point of the picture
