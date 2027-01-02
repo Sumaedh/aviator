@@ -10,6 +10,7 @@ const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftsha
 try {
   const ctx = await b.newContext({ viewport: { width: 320, height: 200 } }), p = await ctx.newPage(), logs = []; p.setDefaultTimeout(120000); p.on('pageerror', e => logs.push(e.message));
   await ctx.route('https://cdn.jsdelivr.net/npm/three@0.181.0/**', r => r.fulfill({ path: path.join(three, r.request().url().split('three@0.181.0/')[1].split('?')[0]), contentType: 'text/javascript' }));
+  await p.addInitScript(() => { window.__half = []; const P = WebGL2RenderingContext.prototype, hand = P.shaderSource; P.shaderSource = function (x, text) { if (/precision mediump (float|int)/.test(text)) window.__half.push(/#define SHADER_NAME (\w+)/.exec(text)?.[1] || 'no name'); return hand.call(this, x, text); }; });   // what reaches the chip: three.js throws the programs' text away once they are linked
   await p.goto(`http://127.0.0.1:${srv.address().port}/?test=1&quality=0`, { waitUntil: 'domcontentloaded' }); await p.waitForFunction("window.__ready && document.getElementById('loading').classList.contains('done')");
   const r = await p.evaluate(() => { __save.shake = 1; __fly({ tab: 'free', sub: 'free', aircraft: 'peregrine', start: 'air', enemies: 0, wingmen: 0, time: 'day' }); __battle.hurt = () => {};
     const P = __player(), cam = __three.camera, F = __three.stage.lens.uFocus.value, v = cam.position.clone(), go = n => { for (let i = 0; i < n; i++) __tick(1 / 60); }, back = () => v.copy(cam.position).sub(P.pos).length(), out = {};
@@ -23,7 +24,7 @@ try {
   check('and keeps it in the picture', r.fly[3] < 0.3, `${Math.round(r.fly[3] * 100)}% of the picture's height off its middle`);
   check('a view that sets no focus has none left over', r.spot === 0);
   check('the camera hangs back when the aircraft leaps', r.leap > 0.3 && r.leap < 5, `${r.leap.toFixed(2)} m`); check('and then stands still again', Math.abs(r.rest) < 0.15, `${r.rest.toFixed(2)} m`);
-  const half = await p.evaluate(() => { const R = __three.stage.renderer, gl = R.getContext(); return R.info.programs.filter(x => [x.vertexShader, x.fragmentShader].some(s => /precision mediump (float|int)/.test(gl.getShaderSource(s)))).map(x => x.name || 'no name'); });
+  const half = await p.evaluate('window.__half');
   check('no program asks for half precision: phones and Safari take it at its word, and three.js works out the light of the sky that way', !half.length, half.join());
   check('nothing thrown', !logs.length, logs.join(' | '));
 } finally { await b.close(); srv.close(); }
