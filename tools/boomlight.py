@@ -40,7 +40,7 @@ else:
     for i, f in enumerate(files):
         z = np.load(f); h = float(z['h']); s = 1 - np.exp(-z['soot'].astype('f4').sum(1) * h * LOOK['thick']) > 0.04; k, x = np.nonzero(s); n = s.shape[1]
         if not len(k): k, x = np.array([0]), np.array([n // 2])
-        up = (k + 0.5) * h
+        up = (k + 0.5) * h + (float(z['low']) if 'low' in z.files else 0)
         if (i == 0 and name == 'burst') or name == 'billow': mid = float(up.mean())   # a puff is followed as it climbs: the game moves it
         mids.append(mid)
         wide.append(max(1, 2 * np.abs((x + 0.5 - n / 2) * h).max(), 2 * np.abs(up - mid).max() if mid else up.max() * W / H) * 1.06)
@@ -53,7 +53,7 @@ for f in files[first::step]:
     if burns: grid(np.clip(heat - LOOK['cold'], 0, 3) ** 2.5 * LOOK['glow'], vdb + '_f.vdb')
     for o, k in ((smoke, 's'), (fire, 'f')):
         if k == 'f' and not burns: continue
-        o.data.filepath = ''; o.data.filepath = f'{vdb}_{k}.vdb'; o.data.grids.load(); g = max(nx, ny, nz); o.scale = (h * g,) * 3; o.location = (-nx * h / 2, -ny * h / 2, 0)   # mantaflow's file measures the longest side as 1
+        o.data.filepath = ''; o.data.filepath = f'{vdb}_{k}.vdb'; o.data.grids.load(); g = max(nx, ny, nz); o.scale = (h * g,) * 3; o.location = (-nx * h / 2, -ny * h / 2, float(z['low']) if 'low' in z.files else 0)   # mantaflow's file measures the longest side as 1
     w = wide[files.index(f)]; cam.location = (0, -60, mids[files.index(f)] if name == 'billow' else mid or w * H / W / 2); cam.data.ortho_scale = w * max(1, H / W); cam.data.clip_end = 200
     A, B = shot((0, 1, 2), False), shot((3, 4, 5), False); E = shot((), True) if burns else A * 0
     np.save(dst, np.concatenate([A[..., :3], B[..., :3], np.maximum(A, B)[..., 3:], E[..., :1]], 2).astype('f2'))

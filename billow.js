@@ -22,7 +22,7 @@ const FRAG = `precision highp sampler2DArray; uniform sampler2DArray uPages; var
     vec3 A = a.rgb * a.rgb * 0.4545, B = b.rgb * b.rgb * 0.4545, s = vec3(dot(uSunDir, vR), dot(uSunDir, vT), dot(uSunDir, vN)), w = s * s;
     float sun = w.x * (s.x > 0.0 ? A.x : B.x) + w.y * (s.y > 0.0 ? A.y : B.y) + w.z * (s.z > 0.0 ? B.z : A.z);
     vec3 round_ = uHaze * (A.x + B.x + A.z + B.z) * 0.6 + mix(uHaze, uZenith, 0.65) * A.y + (uSunCol * max(uSunDir.y, 0.0) * 0.3 + uZenith) * 0.2 * B.y, c = vC.rgb * (uSunCol * sun * 2.0 * sunlit(vWp) + round_);
-    float e = pow(b.a * b.a, vC.a < 0.0 ? 1.5 : 2.8) * 1.35 * vB.w * (1.0 - vGlow); if (vC.a > 0.0) e *= smoothstep(0.02, 0.5, e); vec3 fire = e * mix(mix(vec3(1.0, 0.16, 0.014), vec3(1.0, 0.31, 0.036), smoothstep(0.0, 0.7, e)), vec3(1.0, 0.62, 0.24), smoothstep(0.7, 5.0, e)) + vGlow * vB.w * B.y * vec3(1.0, 0.27, 0.04);
+    float e = (vC.a < 0.0 ? pow(b.a * b.a, 1.5) * 1.35 : pow(b.a * b.a, 2.8) * 2.5 / (1.0 + vB.w / 1.5)) * vB.w * (1.0 - vGlow); if (vC.a > 0.0) e *= smoothstep(0.02, 0.5, e); vec3 fire = e * mix(mix(vec3(1.0, 0.09, 0.006), vec3(1.0, 0.27, 0.02), smoothstep(0.0, 1.0, e)), vec3(1.0, 0.55, 0.13), smoothstep(0.9, 6.0, e)) + vGlow * vB.w * B.y * vec3(1.0, 0.27, 0.04);
     float k = abs(vC.a) * smoothstep(-0.13, 0.08, vLow); if (vSoft > 0.0) k *= 1.0 - smoothstep(0.1, 0.5, length(vU - 0.5)); if (vC.a < 0.0) { k *= smoothstep(0.0, 0.2, min(vU.x, 1.0 - vU.x)) * smoothstep(0.0, 0.14, vU.y); a.a *= 0.4; c *= 0.4; }   // a flame: its own soot reaches the edge of the page and showed it as a box
     c = applyAir(c / max(a.a, 0.004), vWp) * a.a; gl_FragColor = vec4(min((c + fire) * k, vec3(60.0)), a.a * k); }`;
 

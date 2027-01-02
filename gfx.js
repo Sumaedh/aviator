@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createPost, cloudVolume, MOVERS } from './post.js';
-import { SKY, cloudAt } from './cloud.js'; import { POCKET } from './pocket.js';
+import { SKY, cloudAt, veil as cloudy } from './cloud.js'; import { POCKET } from './pocket.js';
 import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, TOWN_GLSL, LAMP, built } from './terrain.js';
 import { POSTS } from './isles.js'; import { FIRES, X as HX, Z as HZ } from './halcyon.js';
 import { createWeather } from './weather.js'; import { createStorm } from './storm.js'; import { OPEN_GLSL, ACROSS, DOWN, LAYERS } from './skylight.js';
@@ -262,7 +262,7 @@ function dust() { const c = Object.assign(document.createElement('canvas'), { wi
   for (let k = 0; k < 3; k++) { const px = 70 + 370 * r(), py = 40 + 170 * r(), R = 40 + 50 * r(), a = r() * 6.3; for (let i = 0; i < 26; i++) { x.strokeStyle = `rgba(255,255,255,${0.012 + 0.03 * r()})`; x.lineWidth = 1 + 2 * r(); x.beginPath(); x.arc(px, py, R + (i - 13) * 1.7, a + 0.3 * r(), a + 1.1 + 0.5 * r()); x.stroke(); } }
   return new THREE.CanvasTexture(c); }
 const LENS_FRAG = `
-layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uFlow, uIce, uBolt, uOwn, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; uniform vec4 uDim; uniform vec2 uFocus; uniform sampler2D uFrost, uDust; varying vec2 vUv;
+layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uFlow, uIce, uBolt, uOwn, uHeat, uHeatR, uExposure, uEye; uniform vec2 uSunUv, uHeatA, uHeatB; uniform vec4 uDim; uniform vec2 uFocus; uniform sampler2D uFrost, uDust; varying vec2 vUv;
 //DEPTH
 #include <tonemapping_pars_fragment>
 vec3 film(vec3 c) { c = clamp(AgXToneMapping(c * 1.35), 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -311,15 +311,15 @@ void main() {
   col *= 1.0 - 0.45 * clamp(rim, -1.0, 1.0) + 0.7 * min(glint, 1.0);
   if (ice > 0.0) { vec3 b = vec3(0.0); for (int i = 0; i < 6; i++) { float w = float(i) * 1.047 + crys * 3.0; b += min(texture2D(tDiffuse, clamp(uv + vec2(cos(w), sin(w)) * vec2(1.0 / uAspect, 1.0) * 0.03, 0.0, 1.0)).rgb, 4.0); } b /= 6.0; col = mix(col, mix(b, vec3(dot(b, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.96, 1.0, 1.05), 0.6) * (1.05 + 0.9 * crys) + dot(b, vec3(0.1)), ice * clamp(0.62 + 0.55 * crys, 0.0, 1.0)); }   // ice scatters: what is behind it is a glow
   float dust = texture2D(uDust, vUv).r; col += texture2D(tBloom, uv).rgb * (0.05 + 0.1 * dust); if (uDim.x > 0.0) { float L = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, L * uDim.w * vec3(0.9, 1.0, 1.22), uDim.x * (1.0 - smoothstep(uDim.y, uDim.z, col.r))); }   // dust and finger marks on the front glass show where light falls on them. After dark an eye sees shapes and no colour: what only the moon lights turns grey and blue, what a lamp lights keeps its own
-  col = film(col);
+  col = film(col * uEye);
   // The sun in the lens: a glow, a streak across the frame and faint reflections inside the glass. It dims when something covers the sun.
   if (uSunVis > 0.0) {
     float seen = uSunVis * smoothstep(0.55, 0.95, dot(film(texture2D(tDiffuse, clamp(uSunUv, 0.0, 1.0)).rgb), vec3(0.3333)));
     vec2 sd = (vUv - uSunUv) * vec2(uAspect, 1.0); float d = length(sd);
     vec3 glare = vec3(1.0, 0.82, 0.58) * 0.022 / (d * d * 9.0 + 0.012) + vec3(1.0, 0.66, 0.36) * pow(max(1.0 - abs(sd.y) * 26.0, 0.0), 3.0) * 0.06 / (abs(sd.x) * 2.5 + 0.25);
     for (int i = 0; i < 3; i++) { float k = 0.45 + float(i) * 0.42; vec2 g = (vUv - (0.5 + (0.5 - uSunUv) * k)) * vec2(uAspect, 1.0); float rr = 0.035 + float(i) * 0.03; glare += vec3(0.5, 0.8, 1.0 - float(i) * 0.3) * 0.045 * smoothstep(rr, rr * 0.82, length(g)) * smoothstep(rr * 0.45, rr * 0.8, length(g)); }
-    col += texture2D(tBeam, vUv).rgb * vec3(1.0, 0.86, 0.66) * 1.9 * uSunVis * smoothstep(1.1, 0.15, d);   // sun shafts: see SHAFT in post.js
-    col += (glare + vec3(1.0, 0.84, 0.62) * dust * 0.16 / (d * d * 5.0 + 0.3)) * seen;
+    col += texture2D(tBeam, vUv).rgb * vec3(1.0, 0.86, 0.66) * 1.9 * uSunVis * uEye * smoothstep(1.1, 0.15, d);   // sun shafts: see SHAFT in post.js
+    col += (glare + vec3(1.0, 0.84, 0.62) * dust * 0.16 / (d * d * 5.0 + 0.3)) * seen * uEye;
   }
   col = clamp(col + vec3(0.75, 0.82, 1.0) * uBolt, 0.0, 1.0);   // the contrast curve below turns anything brighter than white black: the sun's glare must stop at white
   // Grade: a little more contrast, warm highlights, cool shadows.
@@ -398,7 +398,7 @@ export function createStage(canvas) {
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
     sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; cast(span); } };
-  const lensU = { uT: { value: 0 }, uDim: { value: new THREE.Vector4(0, 0, 0.045, 1.7) }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uFringe: { value: 0.0016 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uDust: { value: dust() }, uFocus: { value: new THREE.Vector2() }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
+  const lensU = { uT: { value: 0 }, uDim: { value: new THREE.Vector4(0, 0, 0.045, 1.7) }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uFringe: { value: 0.0016 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uEye: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uDust: { value: dust() }, uFocus: { value: new THREE.Vector2() }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
@@ -492,12 +492,16 @@ export function createStage(canvas) {
   function bare(root) { const undo = [], set = (o, k, v) => { const was = o[k]; if (was === v) return; o[k] = v; undo.push(() => { o[k] = was; }); }; camera.layers.enable(1); undo.push(() => camera.layers.disable(1));
     root.traverse(o => { if (o.isLight) return; set(o, 'visible', true); if (!o.material) return; set(o, 'frustumCulled', false); if (o.isInstancedMesh && !o.count) set(o, 'count', 1); const g = o.geometry; if (g.drawRange.count === 0) set(g.drawRange, 'count', 3); if (g.instanceCount === 0) set(g, 'instanceCount', 1); });
     return undo; }
+  let glareT = 0, sunward = 0; const farSun = new THREE.Vector3();
   function render(dt, focus, movers = []) {
     SKY.t = AIR.uTime.value += dt; AIR.uDrift.value.set(SKY.x + SKY.late * 11, SKY.z + SKY.late * 5); lens.uT.value = (lens.uT.value + dt) % 100;
     sky.position.copy(camera.position);
     camera.updateMatrixWorld(); sunScreen.copy(camera.position).addScaledVector(AIR.uSunDir.value, 1e5).project(camera); lens.uAspect.value = camera.aspect; // matrices first: the camera has just been moved
     const inFront = sunScreen.z < 1 && Math.abs(sunScreen.x) < 1.4 && Math.abs(sunScreen.y) < 1.4;
     lens.uSunVis.value += ((inFront ? Math.min(1, time.sun / 5) * (1 - 0.6 * Math.max(0, time.cover - 0.45) / 0.25) : 0) - lens.uSunVis.value) * (dt ? Math.min(1, dt * 6) : 1); if (inFront) lens.uSunUv.value.set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5); // a still frame (dt 0) shows the glare a moving one would have settled to
+    // Looking into the sun the eye stops down: the sun is a disc again, ridges and aircraft before it are dark shapes, and the sky keeps its colour. Whether the sun is hidden is looked up four times a second.
+    if (!time.moon && (dt === 0 || (glareT -= dt) < 0)) { glareT = 0.25; sunward = 0; if (inFront && !stage.room) { const c = camera.position, d = AIR.uSunDir.value; let clear = time.elev > 0 ? 1 : 0; for (let t = 60; clear && t < 16000; t *= 1.18) if (terrainHeight(c.x + d.x * t, c.z + d.z * t) > c.y + d.y * t) clear = 0; sunward = clear * (1 - cloudy(c, farSun.copy(c).addScaledVector(d, 9000))) * (1 - 0.8 * (time.grey || 0)); } }
+    const stop = 1 - (time.elev < 20 ? 0.56 : 0.34) * (pit.on ? 0.6 : 1) * (inFront && !time.moon && !stage.room ? sunward * (1 - THREE.MathUtils.smoothstep(Math.hypot(sunScreen.x, sunScreen.y), 0.45, 1.3)) : 0); lens.uEye.value += (stop - lens.uEye.value) * (dt ? Math.min(1, dt * (stop < lens.uEye.value ? 3 : 1.6)) : 1);
     const mist = cloudAt(camera.position.x, camera.position.y, camera.position.z), damp = Math.max(falling === 'rain' && camera.position.y < 1900 ? 1 : 0, Math.min(1, mist * 1.6), stage.spray || 0) * (pit.on ? 1 : 0.6), was = lens.uDrops.value; lens.uDrops.value = Math.max(0, was + Math.min(Math.max(damp - was, dt ? -dt * 0.4 : -1), dt ? dt * 1.6 : 1));
     weather.update(dt, camera, falling, drawnH, mist); lens.uFlow.value = (lens.uFlow.value + dt * Math.min(1.8, weather.speed / 130)) % 4096; lens.uIce.value = stage.ice;
     lens.uBolt.value = storm.tick(dt, camera, time.bolts || 0, time.exposure, stage.onThunder);
