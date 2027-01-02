@@ -171,7 +171,9 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   #endif
   #ifdef STANDARD
     vec3 up_ = inverseTransformDirection(normal, viewMatrix);
-    if (uLamps + uBeamD.w > 0.0) gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_) + flash(vFogWorld, up_));
+    if (uLamps + uBeamD.w > 0.0) {
+      if (uNight > 0.0) { float l_ = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(gl_FragColor.rgb, l_ * vec3(0.84, 1.0, 1.35), 0.85 * uNight * (1.0 - smoothstep(0.06, 0.25, l_))); }   // the moon shows no colours: here, before any lamp is added, it is known what she alone lights (the lens pass can only go by how bright a point is, and left beaches and fields orange)
+      gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_) + flash(vFogWorld, up_)); }
     #ifdef FLOOR   // only what is a runway or a deck, or lies on one
       if (uWet > 0.0 && uReflectOn > 0.0 && uMirrorY > 0.5 && up_.y > 0.9 && abs(vFogWorld.y - uMirrorY) < 0.35 && roughnessFactor < 0.45) {   // wet tarmac or deck: what stands on it, mirrored: sharp in the puddles, drawn out toward the eye where it is only damp
         vec3 e_ = cameraPosition - vFogWorld; float far_ = length(e_), pud_ = puddle(vFogWorld.xz), f_ = 0.02 + 0.98 * pow(1.0 - max(e_.y / far_, 0.0), 5.0); vec2 rp_ = far_ < 45.0 && uRainOn > 0.0 ? rings(vFogWorld.xz) * uRainOn * (1.0 - far_ / 45.0) * mix(0.3, 1.0, pud_) : vec2(0.0);
@@ -308,7 +310,7 @@ void main() {
       col /= W; } }
   col *= 1.0 - 0.45 * clamp(rim, -1.0, 1.0) + 0.7 * min(glint, 1.0);
   if (ice > 0.0) { vec3 b = vec3(0.0); for (int i = 0; i < 6; i++) { float w = float(i) * 1.047 + crys * 3.0; b += min(texture2D(tDiffuse, clamp(uv + vec2(cos(w), sin(w)) * vec2(1.0 / uAspect, 1.0) * 0.03, 0.0, 1.0)).rgb, 4.0); } b /= 6.0; col = mix(col, mix(b, vec3(dot(b, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.96, 1.0, 1.05), 0.6) * (1.05 + 0.9 * crys) + dot(b, vec3(0.1)), ice * clamp(0.62 + 0.55 * crys, 0.0, 1.0)); }   // ice scatters: what is behind it is a glow
-  float dust = texture2D(uDust, vUv).r; col += texture2D(tBloom, uv).rgb * (0.05 + 0.1 * dust); if (uDim.x > 0.0) { float L = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, L * uDim.w * vec3(0.72, 1.0, 1.75), uDim.x * (1.0 - smoothstep(uDim.y, uDim.z, col.r))); }   // dust and finger marks on the front glass show where light falls on them. After dark an eye sees shapes and no colour: what only the moon lights turns grey and blue, what a lamp lights keeps its own
+  float dust = texture2D(uDust, vUv).r; col += texture2D(tBloom, uv).rgb * (0.05 + 0.1 * dust); if (uDim.x > 0.0) { float L = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, L * uDim.w * vec3(0.8, 1.0, 1.5), uDim.x * (1.0 - smoothstep(uDim.y, uDim.z, col.r))); }   // dust and finger marks on the front glass show where light falls on them. After dark an eye sees shapes and no colour: what only the moon lights turns grey and blue, what a lamp lights keeps its own
   col = film(col);
   // The sun in the lens: a glow, a streak across the frame and faint reflections inside the glass. It dims when something covers the sun.
   if (uSunVis > 0.0) {
