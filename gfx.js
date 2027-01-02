@@ -330,7 +330,7 @@ void main() {
   col *= 1.0 - uVig * r2 * 1.7;
   // High g: vision greys and tunnels; negative g: red. Hits flash.
   float tunnel = smoothstep(0.75 - uG * 0.7, 0.95 - uG * 0.5, sqrt(r2) * 1.6) * step(0.001, uG);
-  col = mix(col, vec3(dot(col, vec3(0.33))) * 0.75, uG * 0.6) * (1.0 - tunnel * 0.7);
+  col = mix(col, vec3(dot(col, vec3(0.33))) * 0.75, uG * 0.6) * (1.0 - tunnel * min(1.0, uG * 2.0) * 0.7);
   col = mix(col, vec3(0.5, 0.02, 0.0), uRed * 0.6) + vec3(1.0, 0.35, 0.1) * uFlash * (0.25 + r2);
   float hot = texelFetch(tDiffuse, ivec2(uv * uSize), 0).a; if (uOwn < 1.0) hot = max(hot, self);   // with several samples a pixel two of those numbers may have been averaged into a third: then it says only that something moves
   gl_FragColor = vec4(col, hot < 2.0 ? min(hot * 1.6, 0.85) : uOwn > 0.0 ? 0.0 : smoothstep(0.3, 1.5, length(own(hot) * uSize)));
