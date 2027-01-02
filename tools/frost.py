@@ -4,7 +4,7 @@ import sys, numpy as np
 from numba import njit, prange
 from scipy.ndimage import distance_transform_edt
 from PIL import Image
-W, H, STEPS = 1536, 864, 8200
+W, H, STEPS = 2304, 1296, 9000
 
 @njit(parallel=True, fastmath=True)
 def grow(p, T, way, came, steps, seed):
@@ -31,8 +31,8 @@ def grow(p, T, way, came, steps, seed):
 HEAT = 1.75
 if __name__ == '__main__':
     rng = np.random.default_rng(9); p = np.zeros((H, W)); T = np.zeros((H, W)); came = np.zeros((3, H, W)); came[0] = STEPS + 1e6; yy, xx = np.mgrid[:H, :W]; way = np.zeros((H, W)); near = np.full((H, W), 1e9)
-    for t in rng.uniform(0, 2 * (W + H), 64):   # where it starts is left to chance, and so is which way each crystal lies
+    for t in rng.uniform(0, 2 * (W + H), 150):   # where it starts is left to chance, and so is which way each crystal lies
         x, y = (t, 6) if t < W else (W - 7, t - W) if t < W + H else (2 * W + H - t, H - 7) if t < 2 * W + H else (6, 2 * (W + H) - t); d = np.hypot(xx - x, yy - y); m = d < near; near[m] = d[m]; way[m] = rng.uniform(0, np.pi / 3); m = d < rng.uniform(2, 5); p[m] = 1; came[0][m] = 0
     grow(p, T, way, came, STEPS, 5); t = came[0]; ice = t < STEPS; print('frozen', ice.mean(), 'middle', ice[H // 3:-H // 3, W // 3:-W // 3].mean())
-    thick = np.clip(distance_transform_edt(ice) / 5, 0, 1); red = np.where(ice, t / STEPS * 0.94, 1); a = (np.dstack([red, thick, 0 * red])[6:-6, 6:-6] * 255 + 0.5).astype('u1')
-    Image.fromarray(a).resize((1024, 576), Image.LANCZOS).save(sys.argv[1], quality=88, method=6)
+    thick = np.clip(distance_transform_edt(ice) / 7, 0, 1) ** 0.7; red = np.where(ice, t / STEPS * 0.94, 1); a = (np.dstack([red, thick, 0 * red])[6:-6, 6:-6] * 255 + 0.5).astype('u1')
+    Image.fromarray(a).resize((1536, 864), Image.LANCZOS).save(sys.argv[1], quality=84, method=6)

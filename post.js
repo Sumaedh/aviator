@@ -65,12 +65,12 @@ void main() {
     if (i >= uSteps * 5 / 2 || T < 0.02 || t > t0 + span) break;
     vec3 p = cameraPosition + rd * t; float s = span / (N * N) + 2.0 / N * sqrt(span * (t - t0));
     if (in_ < 0.5) { float e = cloudAt(p, -1.0); if (e > 0.08) { t = max(t - s, seen); in_ = 6.0; } else t += e > -0.3 ? s * 0.4 : s; continue; }   // near cloud the strides are shorter: a small one was met by one ray and stepped over by the next, and came out as bars and dots
-    float dt = max(s * 0.2, 45.0), d = cloudAt(p, t < 16000.0 ? 1.0 : 0.0); seen = t += dt;
+    float close = 1.0 - smoothstep(500.0, 4000.0, t), dt = max(s * 0.2, in_ == 4.0 ? 45.0 - 23.0 * close : 45.0), d = cloudAt(p, t < 16000.0 ? 1.0 + close : 0.0), knob = knob_; seen = t += dt;
     if (d > 0.004) { in_ = 4.0;   // the heaviest clouds reach the floor of the layer: they thin out over its last 90 m, or from close below they end in a straight, stepped line
-      float h = (p.y - CLOUD_LO) / (CLOUD_HI - CLOUD_LO); d *= smoothstep(0.0, 0.045, h); float od = cloudAt(p + uSunDir * 110.0, t < 9000.0 ? 1.0 : 0.0) * 1.3 + cloudAt(p + uSunDir * 420.0, 0.0) * 3.4, low = 1.0 - 0.7 * smoothstep(0.05, 0.4, h);
+      float h = (p.y - CLOUD_LO) / (CLOUD_HI - CLOUD_LO); d *= smoothstep(0.0, 0.045, h); float od = cloudAt(p + uSunDir * (110.0 - 60.0 * close), t < 9000.0 ? 1.0 + close : 0.0) * 1.3 + cloudAt(p + uSunDir * 420.0, 0.0) * 3.4, low = 1.0 - 0.7 * smoothstep(0.05, 0.4, h);
       vec2 lq = p.xz + uDrift + uTime * vec2(11.0, 5.0); float lid = textureLod(uVol, vec3(lq * 0.00013, 0.62), 0.0).r * 0.55 + textureLod(uVol, vec3(lq * 0.0007, p.y * 0.0005 + 0.17), 0.0).r * 0.45 + (textureLod(uVol, vec3(lq * 0.0034, p.y * 0.003 + 0.44), 0.0).r - 0.45) * 0.4;   // how much cloud lies overhead: the underside of a big cloud is light and dark in patches, not one grey
-      float light = exp(-od * 1.5) * 0.75 + exp(-od * 0.38) * 0.32, powder = 1.0 - 0.55 * exp(-d * 5.0) * (1.0 - max(mu, 0.0));   // once straight through, once after bouncing about inside
-      vec3 c = mix(uSunCol, vec3(dot(uSunCol, vec3(0.3, 0.6, 0.1))), 0.5 * smoothstep(0.25, 0.6, uSunDir.y)) * light * powder * (0.35 + 0.65 * hg) * 1.1 + mix(uHaze * 0.5, uZenith * 0.95 + uHaze * 0.3, h) * (0.55 + 0.45 * h) * (0.6 + 0.6 * exp(-od * 0.6)) * mix(1.0, mix(1.75, 0.35, smoothstep(0.22, 0.66, lid)), low);
+      float light = exp(-od * 1.5) * 0.75 + exp(-od * 0.38) * 0.32, powder = 1.0 - 0.55 * exp(-d * 5.0) * (1.0 - max(mu, 0.0)), face = exp2((knob - 0.58) * 3.4 * (1.0 - smoothstep(6000.0, 16000.0, t)));   // once straight through, once after bouncing about inside. face: a crevice gets little light from anywhere, a knob much; from above, with the sun behind you, nothing else shows a cloud's shape
+      vec3 c = mix(uSunCol, vec3(dot(uSunCol, vec3(0.3, 0.6, 0.1))), 0.28 + 0.52 * smoothstep(0.2, 0.6, uSunDir.y)) * light * powder * (0.35 + 0.65 * hg) * 1.1 + mix(uHaze * 0.5, uZenith * 0.95 + uHaze * 0.3, h) * (0.55 + 0.45 * h) * (0.6 + 0.6 * exp(-od * 0.6)) * mix(1.0, mix(1.75, 0.35, smoothstep(0.22, 0.66, lid)), low); c *= face;
       float a = 1.0 - exp(-d * (0.35 + d) * dt * 0.022); acc += T * a * c; tm += T * a * (t - dt); T *= 1.0 - a;
     } else in_ -= 1.0;
   }
