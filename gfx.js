@@ -356,6 +356,8 @@ export function pacer(least = 0.3) { let avg = 1 / 60, wait = 0, calm = 0, patie
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); renderer.debug.checkShaderErrors = /[?&]test/.test(location.search);   // asking after errors waits for the driver, once for every program
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // three.js blurs the sky's picture in half precision (PMREMGenerator), with sums and bit shifts that need the whole. Chips that take it at its word (phones, Safari, OpenGL) got the sky's light from the wrong side, and under a high sun not a number: black aircraft by day in the desert and the tropics.
+  { const gl = renderer.getContext(), hand = gl.shaderSource; gl.shaderSource = (s, text) => hand.call(gl, s, text.replace(/precision mediump (float|int);/g, 'precision highp $1;')); }
   { const g = renderer.getContext().getExtension('WEBGL_provoking_vertex'); g?.provokingVertexWEBGL(g.FIRST_VERTEX_CONVENTION_WEBGL); }   // a flat varying takes its value from a triangle's first corner, as Direct3D does it. WebGL's rule is the last one, and for that the browser puts a geometry shader in front of every such material: a second of waiting each at the first draw, and slower ever after
   // Shaders are translated by the graphics driver, a third of a second each on Intel graphics under Windows. three.js waits for each one where it is first used: on a first visit the page stood still for half a minute.
   // Handed over together the driver does them side by side in the background. So while `stage.eager` is on, whatever needs a program that is not done yet is left out of the picture until it is.

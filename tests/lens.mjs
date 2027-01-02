@@ -1,4 +1,4 @@
-// The lens and whoever holds the camera: flying from behind or from the seat nothing is out of focus; the fly-by view is focused on the aircraft and keeps it in the picture; a view that sets no focus has none left over from the last one; the chase camera hangs back when the aircraft leaps and then stands still again.
+// The lens and whoever holds the camera: flying from behind or from the seat nothing is out of focus; the fly-by view is focused on the aircraft and keeps it in the picture; a view that sets no focus has none left over from the last one; the chase camera hangs back when the aircraft leaps and then stands still again. No program works in half precision.
 // Needs Playwright and three.js: usage, from a folder with both in node_modules:  node <repository>/tests/lens.mjs   (under a minute)   ("all passed")
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
 const need = createRequire(process.cwd() + '/'), { chromium } = need('playwright'), three = path.join(path.dirname(need.resolve('three')), '..'), root = process.env.ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), bad = [];
@@ -23,6 +23,8 @@ try {
   check('and keeps it in the picture', r.fly[3] < 0.3, `${Math.round(r.fly[3] * 100)}% of the picture's height off its middle`);
   check('a view that sets no focus has none left over', r.spot === 0);
   check('the camera hangs back when the aircraft leaps', r.leap > 0.3 && r.leap < 5, `${r.leap.toFixed(2)} m`); check('and then stands still again', Math.abs(r.rest) < 0.15, `${r.rest.toFixed(2)} m`);
+  const half = await p.evaluate(() => { const R = __three.stage.renderer, gl = R.getContext(); return R.info.programs.filter(x => [x.vertexShader, x.fragmentShader].some(s => /precision mediump (float|int)/.test(gl.getShaderSource(s)))).map(x => x.name || 'no name'); });
+  check('no program asks for half precision: phones and Safari take it at its word, and three.js works out the light of the sky that way', !half.length, half.join());
   check('nothing thrown', !logs.length, logs.join(' | '));
 } finally { await b.close(); srv.close(); }
 console.log(bad.length ? `FAILED: ${bad.join('; ')}` : 'all passed'); process.exitCode = bad.length ? 1 : 0;
