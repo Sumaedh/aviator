@@ -28,6 +28,15 @@ Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is d
 | `fonts/b612mono-*.woff2` | B612 Mono (clock, key caps, head-up display) | Airbus / Intactile / PolarSys, from `@fontsource/b612-mono` | SIL Open Font License 1.1 |
 | `fonts/hand-old.woff2` | La Belle Aurore (the father's handwriting), cut down to the letters used | Kimberly Geswein, from Google Fonts | SIL Open Font License 1.1 |
 | `fonts/hand-young.woff2` | Nothing You Could Do (the son's handwriting), cut down to the letters used | Kimberly Geswein, from Google Fonts | SIL Open Font License 1.1 |
+| `fonts/hand-nell.woff2` | Cedarville Cursive (Nell's handwriting in the keeper's log), cut down to the letters used | Kimberly Geswein, from Google Fonts | SIL Open Font License 1.1 |
+| `fonts/hand-corrie.woff2` | Covered By Your Grace (Corrie's handwriting in the keeper's log), cut down to the letters used | Kimberly Geswein, from Google Fonts | SIL Open Font License 1.1 |
+| `fonts/hand-ines.woff2` | Shadows Into Light Two (Ines's handwriting in the keeper's log), cut down to the letters used | Kimberly Geswein, from Google Fonts | SIL Open Font License 1.1 |
+| `fonts/hand-tully.woff2` | Just Me Again Down Here (Tully's handwriting in the keeper's log), cut down to the letters used | Kimberly Geswein, from Google Fonts | SIL Open Font License 1.1 |
+| `fonts/hand-rook.woff2` | Reenie Beanie (Rook's handwriting in the keeper's log), cut down to the letters used | James Grieshaber, from Google Fonts | SIL Open Font License 1.1 |
+| `fonts/hand-pike.woff2` | Nanum Pen Script (Pike's handwriting in the keeper's log), cut down to the letters used | Sandoll Communication, from Google Fonts | SIL Open Font License 1.1 |
+| `fonts/hand-sabre.woff2` | Square Peg (Sabre's handwriting in the keeper's log), cut down to the letters used | Robert Leuschke, from Google Fonts | SIL Open Font License 1.1 |
+| `fonts/hand-irena.woff2` | Licorice (Irena's handwriting in the keeper's log), cut down to the letters used | Robert Leuschke, from Google Fonts | SIL Open Font License 1.1 |
+| `fonts/hand-hale.woff2` | Homemade Apple (Hale's handwriting in the keeper's log), cut down to the letters used | Font Diner, from Google Fonts | Apache License 2.0 |
 | `relief.png`, `relief_n.webp` | Erosion bake of the game's own terrain | Made with `tools/terrain.py` | Own work |
 
 ## Models from Sketchfab (all CC BY 4.0)

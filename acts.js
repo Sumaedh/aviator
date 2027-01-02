@@ -298,11 +298,119 @@ ACTS.push(
       ['crowd', 'The light.', { cam: [[1.6, 1.7, -2.3], [1.5, 1.45, -0.2], 56], all: ['pike', 'ned', 'gil', 'jo', 'may', 'corrie', 'sabre', 'bess', 'rook'], toast: ['pike', 'ned', 'gil', 'jo', 'may', 'corrie', 'pilot', 'sabre', 'hale'], feel: { pilot: 'hurt', corrie: 'hurt', sabre: 'sad', bess: 'sad', pike: 'sad', rook: 'sad' } }],
       ['corrie', 'He’d only have drunk half of it.', { tune: 'lit', as: 'warm', cam: [[1.05, 1.52, -1.95], [0.45, 1.52, -0.85], 28], look: { corrie: 'pilot' }, feel: { pilot: 'warm' } }],
       [null, '', { cam: [[2.4, 1.36, -0.6], [2.785, 1.14, -1.3], 32], to: [[2.52, 1.3, -0.8], [2.785, 1.14, -1.3], 26], secs: 5 }]] });
-// Looking round the house between flights: one place after another, and what he thinks there, by how far the story has come (from: chapters finished; the last that fits is used). Not spoken.
+// Looking round the house between flights: one place after another, and what he thinks there, by how far the story has come and what was answered (from: chapters finished; when: save.tale; the last that fits is used). Not spoken.
 export const LOOK = [
-  ['table', [[0, 'The table. There were always four chairs, and there are still four chairs.'], [8, 'The table. Tully has left a ring of oil on it, and Nell has not scrubbed it off.'], [11, 'The table. We ran out of plates.']]],
-  ['mantel', [[0, 'The mantel. Us, before. And him, on the gallery, with his back to the camera because he was looking at the sea. The letter leans where she left it.'], [11, 'The mantel. The letter is not there now. I keep it in the logbook.']]],
-  ['rocker', [[0, 'His chair. Nobody has said not to sit in it. Nobody has sat in it.'], [11, 'His chair. It creaks on the left side. He never told anyone.']]],
-  [[[0.9, 1.5, 0.4], [3.2, 1.6, -0.04], 15], [[0, 'Me, at seven, with the kite he built. And his boat, the Patience. Corrie keeps her tarred.']]],
-  [[[-0.6, 1.4, 1.0], [-1.35, 1.1, 2.57], 44], [[0, 'The wireless. He logged every ship that passed. The last entry is the ninth of February, and it is not in his handwriting.'], [4, 'The wireless. Nell has it tuned to our frequency. She says it came like that.'], [11, 'The wireless. It is tuned to dance music. It crackles.']]],
+  ['table', [[0, 'The table. There were always four chairs, and there are still four chairs.'], [5, 'The table. I promised her one Sunday at it. She laid it for two, and then she put a plate back.', t => t.h4 !== 1], [5, 'The table. I told her when I could, and no sooner. She laid it for two all the same.', t => t.h4 === 1], [8, 'The table. Tully has left a ring of oil on it, and Nell has not scrubbed it off.'], [11, 'The table. We ran out of plates.']]],
+  ['mantel', [[0, 'The mantel. Us, before. And him, on the gallery, with his back to the camera because he was looking at the sea. The letter leans where she left it.'], [2, 'The mantel. I told her I never heard the end of what he said. She looked at the letter when I said it, and not at me.', t => t.h2 === 1], [2, 'The mantel. She asked me how his saying ends, and I said she knew. The letter leans there as if it had heard me.', t => t.h2 !== 1], [11, 'The mantel. The letter is not there now. I keep it in the logbook.']]],
+  ['rocker', [[0, 'His chair. Nobody has said not to sit in it. Nobody has sat in it.'], [9, 'His chair. I offered it to Hale. He has walked through flak, and he would not sit down in that.'], [11, 'His chair. It creaks on the left side. He never told anyone.']]],
+  [[[0.9, 1.5, 0.4], [3.2, 1.6, -0.04], 15], [[0, 'Me, at seven, with the kite he built. And his boat, the Patience. Corrie keeps her tarred.'], [10, 'Me, at seven, with the kite he built. I had forgotten that he let me hold the string.']]],
+  [[[-0.6, 1.4, 1.0], [-1.35, 1.1, 2.57], 44], [[0, 'The wireless. He logged every ship that passed. The last entry is the ninth of February, and it is not in his handwriting.'], [1, 'The wireless, and the log. The last page is not the ninth of February any more. She has started it again, and she has not said so.'], [4, 'The wireless. Nell has it tuned to our frequency. She says it came like that.'],
+    [10, 'The wireless. There is a second mark on the dial, in pencil, where the Magpie used to talk. She has not rubbed it out.', t => !t.mercy], [10, 'The wireless. There is a second mark on the dial now, in pencil. It is their channel. She listens for him as well.', t => t.mercy === 1], [11, 'The wireless. It is tuned to dance music. It crackles.']]],
   ['glass', [[0, 'The window. On a clear day you can see the runway from here. He must have watched me learn.'], [7, 'The boards let in the cold, and a line of light at four o\'clock.'], [10, 'New glass. You can see the runway from here, and from the runway, at night, you can see this.']]]];
+// The keeper's log on the shelf by the wireless, one page a chapter; main.js draws it (openLog). Nell keeps it, whoever comes to the house writes in it, and what it says follows save.tale: what was answered, and how each chapter was flown.
+// A page: date, the weather in the printed boxes, what went up and came down, a mark on the paper, and its lines: [whose hand, words, when, kept: 'card' is a card stuck in, 'late' what he wrote in the margin once he had found the book (after chapter 11)].
+// `t` is save.tale with hp (per cent left at the end of this chapter, none for one flown before release 95) and prop (1: in a propeller fighter).
+const late = (words, when = () => true) => ['pilot', words, t => t.done >= 11 && when(t), 'late'];
+export const LOG = [
+  { day: '8 February', sky: ['NW 7', '984, falling', 'Poor'], mark: 'tea', up: '', down: '', lines: [
+    ['dad', 'Ferry not sailed. Two trawlers in under the head, 16.20. Lit at 16.45. Mantle singing a little. Trim it tomorrow.'],
+    ['nell', '9 February. Ten past four this morning.'],
+    ['nell', 'He had filled the lamp for the night to come. I let it burn until it was empty, and then I didn’t know how to light it again.'],
+    ['nell', 'I’m only writing this because he’d want the page finished.'],
+    late('I was four hundred miles away, asleep. I looked it up in my own logbook. That’s what it says: nil.')] },
+  { day: '20 April', sky: ['W 3', '1011, steady', 'Good'], up: 1, down: 1, lines: [
+    ['nell', 'I said I was done with this book. 04.50, off the night ferry, one passenger with a kit bag.'],
+    ['corrie', 'No charge. C.'],
+    ['nell', 'He is staying as long as they need him at the field. I’ve put him down under weather.', t => t.h1 !== 1],
+    ['nell', 'He says longer than last time. I’ve written it here so that he can be held to it.', t => t.h1 === 1],
+    ['nell', 'He hung his coat on the second hook. Dad’s is still on the first. Neither of us said anything.'],
+    ['nell', '07.05. One aeroplane over the house, low. It set every cup in the kitchen ringing.', t => t.prop !== 1],
+    ['nell', '07.05. One aeroplane over the house, low. It sounds like Corrie’s boat with a temper.', t => t.prop === 1],
+    late('I saw somebody by the wall. I thought you had your back to me.')] },
+  { day: '22 April', sky: ['NW 4', '1008', 'Very good to the north'], up: 3, down: 3, lines: [
+    ['nell', 'Two ships past the north cape that aren’t in the tables. Grey. No flag, no lights. I rang the field. The girl on the telephone thanked me in the way people do when they know already.'],
+    ['nell', 'I asked him how Dad’s saying ends. You know how it ends, he said. I do. He doesn’t.', t => t.h2 !== 1],
+    ['nell', 'He told me he never heard the end of Dad’s saying, because the boat had gone. All these years I thought he’d heard it and gone anyway.', t => t.h2 === 1],
+    ['nell', '17.20, three over the bay. I can tell which is his. He turns late.'],
+    ['corrie', 'Had 2 fathoms of rope out of your shed. C.'],
+    late('You could have told me.', t => t.h2 !== 1), late('I know. I saw your face.', t => t.h2 === 1)] },
+  { day: '12 August', sky: ['N 5', '1001, falling', 'Fair'], mark: 'tea', up: '?', down: 7, lines: [
+    ['rook', 'Best cake on the north coast. Four slices. I’m told this is a book for facts. Rook'],
+    ['nell', '11.02, siren. They went over so fast that I forgot to count them up. I’ll not do that again.'],
+    ['nell', 'Counted seven down. Then I had nobody to ask if seven was right.'],
+    ['nell', 'Bess has given him a hook at the Slipway. Dad’s mug is still up there, she says, and nobody had better ask for it.'],
+    ['nell', 'One of them smoking. I made the bread twice.', t => t.hp < 50],
+    late('I’d asked Sabre what she was afraid of, the night before. I wish I hadn’t. Third mug from the left.', t => t.p1 !== 1),
+    late('I’d told Sabre to come up with me and show me where it goes wrong. She said she had shown the last one.', t => t.p1 === 1)] },
+  { day: '30 August', sky: ['Light, all round', '1016', 'Good'], up: 7, down: 7, lines: [
+    ['nell', '14.20, two columns of smoke, a long way north. Neither of them ours. I didn’t know that until ten to three.'],
+    ['nell', 'Sunday, he says. A proper dinner. I’ve told the butcher.', t => t.h4 !== 1],
+    ['nell', 'When he can, he says. I’ve told the butcher to keep something back.', t => t.h4 === 1],
+    ['nell', 'One came in with daylight through the wing. I didn’t need to be told which.', t => t.hp < 50],
+    ['nell', 'Not a mark on him, Ines says. I said that’s what worries me.', t => t.hp >= 95],
+    ['nell', 'She asked how I always know the number. I said I stand outside. She went quiet, and then she said, so do I.'],
+    late('I always looked for you at the wall. I never said.')] },
+  { day: 'Sunday, 4 September', sky: ['SE 3', '1013', 'Nothing to the north'], up: 7, down: 0, lines: [
+    ['nell', 'Laid for two. He stood in the door with his bag and said tonight. So that was Sunday.', t => t.h4 !== 1],
+    ['nell', 'Laid for two, in case. He came, and he stayed as long as the kettle took. He never did promise.', t => t.h4 === 1],
+    ['corrie', 'Ate the second dinner. Somebody had to. C.'],
+    ['nell', 'Seven up and none down. That’s right, they’ve gone to the ship. I don’t like the look of it written down.'],
+    ['pike', 'Dear Miss Nell, four hundred men cheered us and then I was sick over the side. Your brother came back with more hole than wing. He says it’s lighter. Pike', t => t.hp < 50, 'card'],
+    ['pike', 'Dear Miss Nell, four hundred men cheered us and then I was sick over the side. Your brother says everybody is. He isn’t. Pike', t => !(t.hp < 50), 'card'],
+    late('I thought about that plate all the way out to the ship.')] },
+  { day: '27 September', sky: ['S 2', '1018', 'Good. Nothing to see'], up: 0, down: 0, lines: [
+    ['nell', 'Nothing to count. I went out to the wall anyway.'],
+    ['nell', 'I’ve written back to him. It took four goes. I said the roof leaks, and that I look up whenever I hear an engine. Corrie told me to start with that, so I ended with it.'],
+    ['rook', 'Sand in the tea. Sand in the guns. Sand in Pike. Sabre let your brother watch her last two hundred yards today. She’s never let anybody. I didn’t tell you. Rook', t => t.p1 === 1, 'card'],
+    ['rook', 'Sand in the tea. Sand in the guns. Sand in Pike. Sabre and your brother aren’t speaking, so it’s very peaceful. Rook', t => t.p1 !== 1, 'card'],
+    late('Your letter was in my top pocket on the fifth of November. One corner is burnt.')] },
+  { day: 'Saturday, 5 November', sky: ['Did not look', 'Broken', ''], mark: 'burn', up: 7, down: 6, lines: [
+    ['nell', '02.10. The harbour. The window is in. Corrie and I are whole. The Patience is still afloat.'],
+    ['nell', '23.00. Ines rang. One down on the road. One in the sea. One home on one wheel, and that one’s mine.'],
+    ['nell', 'She read me the number, and then she didn’t hang up, and neither did I.'],
+    ['corrie', 'Took the ferry out to look for the lad. Nothing. Going again at first light. C.'],
+    late('I’ve no right to write on this page. I asked Hale for an aircraft home at noon. He said not until it was finished. He was right, and I’ve told him I’ll never forgive him.')] },
+  { day: 'Thursday, 10 November', sky: ['N 8, sleet', '979', 'None'], mark: 'oil', up: 2, down: 2, lines: [
+    ['tully', 'Mantle new. Clockwork stripped, oiled, sound. Runs four hours to one winding. Used: one hairpin (Miss Nell’s). Tully'],
+    ['nell', '16.31. LAMP LIT. He said Friday. This is Thursday. He says Friday was a forecast.'],
+    ['nell', 'One flash, six seconds, and again. I’d forgotten what it does to the ceiling.'],
+    ['nell', 'Ice on him, and holes in him too. He says the holes let the ice out.', t => t.hp < 50],
+    ['pike', 'I’m allowed out of bed to wind it. Pike'],
+    late('I saw it from eleven miles. I hadn’t known I was looking for it.')] },
+  { day: '6 December', sky: ['W 2', '1009, rising', 'Red in the north, and it isn’t sunset'], up: 10, down: 10, lines: [
+    ['hale', 'Yesterday, 21.10: inspected the light. It is as I remember it. Hale, W/Cdr'],
+    ['nell', 'Ten up. Ten down. I counted twice. The last one came in after dark, with the lamp behind him.'],
+    ['rook', 'Second bomb: mine. Put that down. Rook', t => t.dry === 1],
+    ['rook', 'Both bombs: his. I only came for the view. Rook', t => t.dry !== 1],
+    ['sabre', 'He took one off my back. I’ve thanked him once. This is so that I don’t have to do it again. Sabre', t => t.owed === 1],
+    ['pike', 'Nine! That was me! Pike'],
+    late('I looked Hale up. Nineteen winters back, in Dad’s hand: Supply boat late. Burned own oil. One aircraft, low, got in. That’s all he put.')] },
+  { day: '21 March', sky: ['SW 3', '1012', 'Clear. Dusk at ten past eight'], up: 2, down: 2, lines: [
+    ['nell', 'Two up. Two down. There was a third, and nobody will write him down tonight. So I have.', t => !t.mercy],
+    ['ines', 'Eleven of ours. One mother. I’ve asked for the name of the town. Ines', t => !t.mercy],
+    ['nell', 'Two up. Two down. And one who went north, low and smoking, and never looked back. I’ve put him in as well. Dad logged everybody.', t => t.mercy === 1],
+    ['ines', '21.04. He landed on their side. I listened until he did. Ines', t => t.mercy === 1],
+    ['sabre', 'I said don’t go alone. He took Rook. Somebody is learning. Sabre'],
+    ['nell', 'He held the cup in both hands tonight.', t => t.hp < 50],
+    late('I went round once more. There was nothing there. I still do it, some nights, at about ten past eight.', t => !t.mercy),
+    late('I keep thinking that somebody must have stood at a wall for him too.', t => t.mercy === 1)] },
+  { day: '14 April', sky: ['W 1', '1024', 'You can see everything'], up: 7, down: 7, lines: [
+    ['nell', '17.10. It stopped. I hadn’t noticed there was a noise until there wasn’t one.'],
+    ['nell', 'Lit early. Left it on.'],
+    ['pike', 'Seven. I checked. Pike'],
+    ['ines', 'I’m told I can talk about something else now. I’ve no idea what. Ines'],
+    ['nell', 'He’ll find this one day, so here it is. I counted on the first morning as well. One up, one down. I never told him.'],
+    late('Found it. I’ve been through the whole book, and I’ve written in your margins. You can be angry with me on Sunday.')] },
+  { day: 'Sunday, 7 May', sky: ['None', '1026', 'All the way'], mark: 'tea', up: 0, down: 0, lines: [
+    ['nell', 'Nobody up. Nobody out. I counted them round the table instead.'],
+    ['irena', 'I came about a letter, and I was given a chair. Irena', t => !t.mercy],
+    ['irena', 'My son asks me if the light is always the same. I have told him yes. Irena', t => t.mercy === 1],
+    ['nell', 'The board is down. Tully has made a shelf out of it, for the mugs.', t => (t.h1 === 1) + (t.h2 === 1) + (t.h4 === 1) >= 2],
+    ['pilot', 'Keeper: Nell. Relief keeper, Sundays and bad weather: me.', t => (t.h1 === 1) + (t.h2 === 1) + (t.h4 === 1) >= 2],
+    ['nell', 'The man comes about the house tomorrow. There’ll be two of us to show him round.', t => (t.h1 === 1) + (t.h2 === 1) + (t.h4 === 1) < 2],
+    ['pilot', 'I mean to tell him about the roof. At length.', t => (t.h1 === 1) + (t.h2 === 1) + (t.h4 === 1) < 2],
+    ['corrie', 'Ten years I waited for that. Would have done eleven. C.'],
+    ['nell', 'All in. Lit it anyway.']] }];
+// What can be read: how many pages are written, and the words of one of them
+export const pages = (done, home) => done < 11 ? done + 1 : home ? 13 : 12;
+export const entry = (i, tale, done) => { const t = { ...tale, done, hp: tale['hp' + i], prop: tale['prop' + i] }; return LOG[i].lines.filter(l => !l[2] || l[2](t)); };

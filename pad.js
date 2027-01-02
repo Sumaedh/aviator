@@ -14,7 +14,7 @@ export function nearest(from, boxes, dx, dy) {
   return best;
 }
 const key = code => { for (const t of ['keydown', 'keyup']) dispatchEvent(new KeyboardEvent(t, { code, key: code === 'Space' ? ' ' : code, bubbles: true, cancelable: true })); };
-const LAYERS = ['#trailer[open]', '#sheet:not([hidden])', '#enlist:not([hidden])', '#panel:not([hidden])', '#nav2.open', '#menu:not([hidden])'], seen = e => e.checkVisibility?.({ visibilityProperty: true }) ?? !!e.offsetParent;
+const LAYERS = ['#trailer[open]', '#book:not([hidden])', '#sheet:not([hidden])', '#enlist:not([hidden])', '#panel:not([hidden])', '#nav2.open', '#menu:not([hidden])'], seen = e => e.checkVisibility?.({ visibilityProperty: true }) ?? !!e.offsetParent;
 const scroller = e => { while ((e = e.parentElement)) if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; return null; };
 let was = [], way = '', again = 0, box = null, title = '', quiet = 0;
 for (const t of ['keydown', 'mousedown', 'touchstart']) globalThis.addEventListener?.(t, e => { if (e.isTrusted) { PAD.on = false; document.documentElement.classList.remove('pad'); } }, true);
