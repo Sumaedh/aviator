@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createPost, cloudVolume, MOVERS } from './post.js';
-import { SKY, cloudAt } from './cloud.js';
+import { SKY, cloudAt } from './cloud.js'; import { POCKET } from './pocket.js';
 import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, TOWN_GLSL, LAMP, built } from './terrain.js';
 import { POSTS } from './isles.js'; import { FIRES, X as HX, Z as HZ } from './halcyon.js';
 import { createWeather } from './weather.js'; import { OPEN_GLSL, ACROSS, DOWN, LAYERS } from './skylight.js';
@@ -321,13 +321,16 @@ void main() {
 // Glass and mist seen from both sides are drawn once, not back and front one after the other: that took two programs each, and three.js worked out which ones again every frame.
 Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { get: () => true, set() {} });
 /** Auto's judgement, a frame at a time: `judge(dt, gpu, was)` returns the share of the screen's width the world should be drawn at, `was` for no change. `gpu` is the graphics chip's own time in seconds, 0 where the browser cannot say.
- *  Every change of size makes all the pictures anew and costs a frame or two, so it goes down at once to what fits, up only when there is a lot to gain, and more and more slowly the more often going up has not lasted. */
-export function pacer() { let avg = 1 / 60, wait = 0, calm = 0, patience = 4, rose = false;
+ *  Every change of size makes all the pictures anew and costs a frame or two, so it goes down at once to what fits, up only when there is a lot to gain, and more and more slowly the more often going up has not lasted.
+ *  Where the chip's time is not known and a picture of a third of the points comes no sooner, something else sets the pace (a phone saving its battery draws 30 a second whatever is asked): the size goes back to where it was and that pace is the one to keep.
+ *  Not where frames take so long that they are counted short (0.1 s at most, in `frame()`): there nothing shows whether smaller helps, and smaller it stays. */
+export function pacer(least = 0.3) { let avg = 1 / 60, wait = 0, calm = 0, patience = 4, rose = false, from = 0, slow = 0, pace = 0;
   return (dt, gpu, was) => { avg += (dt - avg) * 0.06; wait += dt; if (wait < (gpu > 0.025 ? 0.7 : 1.5)) return was;                    // a new size gets a moment to settle before it is judged
-    const late = avg > 1 / 52 && (!gpu || gpu > avg * 0.55), spare = avg < 1 / 50 && (!gpu || gpu < 0.0095); calm = spare ? calm + dt : 0; let want = was;
-    if (late) { want *= gpu ? Math.min(0.94, Math.max(0.55, Math.sqrt(0.0125 / gpu))) : Math.max(0.78, 0.94 / 60 / avg); if (rose && wait < 25) patience = Math.min(60, patience * 2); }   // timed graphics: straight to the size that fits, not a step at a time
+    if (avg < pace * 0.8) pace = 0; const late = avg > Math.max(1 / 52, pace * 1.2) && (!gpu || gpu > avg * 0.55), spare = avg < 1 / 50 && (!gpu || gpu < 0.0095); calm = spare ? calm + dt : 0; let want = was; if (!late) from = 0; else if (!from) { from = was; slow = avg; }
+    if (late && !gpu && (was < from * 0.58 || was <= least) && avg > slow * 0.9 && avg < 0.06) { want = from; pace = avg; from = 0; }
+    else if (late) { want *= gpu ? Math.min(0.94, Math.max(0.55, Math.sqrt(0.0125 / gpu))) : Math.max(0.78, 0.94 / 60 / avg); if (rose && wait < 25) patience = Math.min(60, patience * 2); }   // timed graphics: straight to the size that fits, not a step at a time
     else if (calm > (gpu ? patience : patience * 1.5)) want *= gpu ? Math.min(1.4, Math.sqrt(0.0125 / gpu)) : 1.1;
-    want = Math.min(1, Math.max(0.3, want)); if (Math.abs(want - was) < 0.01) return was; rose = want > was; wait = calm = 0; avg = 1 / 58; return want; }; }
+    want = Math.min(1, Math.max(least, want)); if (Math.abs(want - was) < 0.01) return was; rose = want > was; wait = calm = 0; avg = 1 / 58; return want; }; }
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); renderer.debug.checkShaderErrors = /[?&]test/.test(location.search);   // asking after errors waits for the driver, once for every program
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -343,7 +346,7 @@ export function createStage(canvas) {
   // The pictures of everything handed over go to the graphics chip in the same wait, a few milliseconds' worth at a time: sent at the first draw they were another three seconds.
   const stuff = new Set(), sent = new Set(); let bag = [], look = 0;
   function feed(ms) { const now = performance.now(), end = now + ms; if (!bag.length && now > look) { look = now + 400; for (const m of stuff) for (const v of [...Object.values(m), ...Object.values(renderer.properties.get(m).uniforms || {}).map(u => u?.value)].flat()) if (v?.isTexture && !sent.has(v) && v.version && v.image && v.image.complete !== false && !v.isRenderTargetTexture && !v.isDepthTexture && !v.isVideoTexture) { sent.add(v); bag.push(v); } }
-    while (bag.length && performance.now() < end) { const t = bag.pop(); if (renderer.properties.get(t).__version !== t.version) renderer.initTexture(t); } return bag.length; }
+    while (bag.length && performance.now() < end) { const t = bag.pop(); if (t.version && renderer.properties.get(t).__version !== t.version) renderer.initTexture(t); } return bag.length; }
   const ms = new THREE.Vector2(), scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xffffff, 1e-5); // only switches the shared air on
   const camera = new THREE.PerspectiveCamera(60, 1, 2, 160000);
 
@@ -386,9 +389,10 @@ export function createStage(canvas) {
   function cast(r) { span = r; sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.updateProjectionMatrix(); sh.normalBias = lift * r / 70; sh.bias = -0.0005 * r / 70; AIR.uFarNear.value.w = r / 70; }
   const reach = (focus, movers) => { let r = 24; for (const m of movers) { const d = m.pos.distanceTo(focus) + m.r; if (d < 70) r = Math.max(r, d); } return Math.max(r, 70 - Math.max(0, (stage.near?.high ?? 0) - 50)); };
   const maps = {};   // the sun's shadow map in both sizes, kept
-  let quality = 2, scale = 1, drawnH = 1, lite = false; const sunScreen = new THREE.Vector3();
+  let quality = 2, scale = 1, drawnH = 1, lite = false, fine = true; const sunScreen = new THREE.Vector3();
   function resize() {   // the canvas always has the screen's own pixels; the world is drawn at a share of them and enlarged (Ultra: at more of them, and averaged down by the browser)
-    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = devicePixelRatio || 1, out = quality > 2 ? Math.min(Math.max(dpr, 1.5), 2) : Math.min(dpr, 1.25), k = [0.55, 0.75, 1, 1][quality] * scale;
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = devicePixelRatio || 1, full = Math.min(dpr, POCKET ? 2 : 1.25), share = [0.55, 0.75, 1, 1][quality] * scale; fine = share > (fine ? 0.3 : 0.36);   // a phone's points are a third the size of a monitor's and it is held closer: it gets a canvas of two to a CSS pixel, unless its chip is so slow that enlarging to that would be most of the work
+    const out = quality > 2 ? Math.min(Math.max(dpr, 1.5), 2) : fine ? full : Math.min(full, 1.25), k = quality > 2 ? share : Math.min(1, share * full / out);
     if (w !== ms.w || h !== ms.h || out !== ms.out) { Object.assign(ms, { w, h, out }); renderer.setPixelRatio(out); renderer.setSize(w, h, false); }   /* the canvas is made anew each time it is given a size, the same one too */ renderer.getDrawingBufferSize(ms); drawnH = ms.y * k; post.setSize(Math.max(8, Math.round(ms.x * k)), Math.max(8, Math.round(ms.y * k)), ms.x, ms.y, quality, lite);
     camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { maps[sun.shadow.mapSize.x] = sun.shadow.map; sun.shadow.mapSize.set(px, px); sun.shadow.map = maps[px] || null; } lift = quality ? 0.08 : 0.2; cast(span);   // the coarser the map, the further off the ground it is read, or level ground shades itself in ripples
   }
@@ -490,7 +494,7 @@ export function createStage(canvas) {
   function timed(draw) {   // the last answer is read before this frame's work is handed over: asking the chip anything waits until it has taken in all that was sent
     if (asked && gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) { if (!gl.getParameter(clock.GPU_DISJOINT_EXT)) { const s = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e9; gpu = gpu ? gpu + (s - gpu) * 0.2 : s; } gl.deleteQuery(q); q = null; asked = false; }
     const run = clock && !q; if (run) { q = gl.createQuery(); gl.beginQuery(clock.TIME_ELAPSED_EXT, q); } draw(); if (run) { gl.endQuery(clock.TIME_ELAPSED_EXT); asked = true; } }
-  const SHARE = [0.55, 0.75, 1], judge = pacer();
+  const SHARE = [0.55, 0.75, 1], judge = pacer(POCKET ? 0.19 : 0.3);
   function pace(dt) {
     if (stage.lockQuality || dt <= 0) return; const was = SHARE[quality] * scale, want = judge(dt, gpu, was); if (want === was) return;
     quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); gpu = 0; resize(); stage.onPace?.(quality, scale, lite);

@@ -1,6 +1,6 @@
 // The paintwork of the heavy jet. Its model came without pictures of its own (they were another artist's), so what a real airframe shows close up is painted here once, in metres, and laid on from above, below and the side:
 // panel joints with their rows of fasteners, panels of slightly different grey where paint has been touched up, gear and bay doors, dirt streaked aft, and the markings (ring and bar, side number, warnings).
-import * as THREE from 'three';
+import * as THREE from 'three'; import { slim } from './pocket.js';
 
 const N = 2048, L = 19.4, PX = N / L, HALF = 7.3, SIDE = 14.6, LOW = 2.1;   // the picture: nose to tail along x; rows 0..7.3 m the top (one half, mirrored), 7.3..14.6 the underside, then the side from 2.1 m below the middle to 2.1 above
 const NUMBERS = ['201', '204', '206', '207', '210', '211', '213', '214'];
@@ -48,7 +48,7 @@ function marks() { const c = document.createElement('canvas'); c.width = 1024; c
   x.lineWidth = 5; x.font = '700 22px Arial'; x.beginPath(); x.moveTo(280, 160); x.lineTo(370, 160); x.lineTo(325, 224); x.closePath(); x.stroke(); x.fillText('DANGER', 325, 146); x.fillText('RESCUE', 450, 160); x.fillRect(404, 178, 70, 12); x.beginPath(); x.moveTo(474, 166); x.lineTo(500, 184); x.lineTo(474, 202); x.fill(); x.font = '700 30px Arial'; x.fillText('NO STEP', 582, 160); x.fillText('NO STEP', 582, 215);
   x.save(); x.translate(832, 192); for (let i = 0; i < 8; i++) { x.rotate(Math.PI / 4); x.beginPath(); x.moveTo(0, i & 1 ? -56 : -34); x.lineTo(8, -9); x.lineTo(-8, -9); x.fill(); } x.restore(); x.lineWidth = 4; x.beginPath(); x.arc(832, 192, 15, 0, 7); x.stroke();   // the unit's badge: a north star
   return tex(c); }
-const tex = c => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
+const tex = c => { const t = new THREE.CanvasTexture(slim(c)); t.flipY = false; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
 
 /** Give a model's plain parts their own place on the aircraft (kept when the parts are welded together or moved): x stays in the shape, z and y travel in uv. Everything in metres. `place` says where else on the paintwork a point belongs; parts with pictures keep their own places. */
 export function surveyed(root, place = (x, y, z) => [z, y]) { root.updateMatrixWorld(true); const v = new THREE.Vector3(); root.traverse(o => { if (!o.isMesh) return; const A = o.geometry.attributes.position, n = A.count, p = new Float32Array(n * 3), uv = new Float32Array(n * 2); for (let i = 0; i < n; i++) { v.fromBufferAttribute(A, i).applyMatrix4(o.matrixWorld).toArray(p, i * 3); uv.set(place(v.x, v.y, v.z), i * 2); }

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { air, gleam, AIR } from './gfx.js';
 import { late } from './post.js';
-import { SPECS } from './sim.js';
+import { SPECS } from './sim.js'; import { press, slim } from './pocket.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -41,7 +41,7 @@ const PAINT = {
 function skin(w, h, paint, draw) {
   const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2); // painted at twice the size it is described in, so panel lines stay sharp close up
   draw(x, w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  const t = new THREE.CanvasTexture(slim(c)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 function wear(x, w, h, along) { // dirt streaked by airflow, chipped paint, panel lines
   for (let i = 0; i < 900; i++) { const dark = Math.random() < 0.7; x.fillStyle = `rgba(${dark ? '10,10,10' : '220,220,215'},${Math.random() * 0.07})`; const L = 8 + Math.random() * 90, T = 1 + Math.random() * 3; along ? x.fillRect(Math.random() * w, Math.random() * h, L, T) : x.fillRect(Math.random() * w, Math.random() * h, T, L); }
@@ -122,7 +122,7 @@ function relief(body) { // height picture for the skin: grey is flush, dark is a
   const line = (x0, y0, x1, y1) => { x.strokeStyle = '#333'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); x.fillStyle = '#a2a2a2'; const n = Math.hypot(x1 - x0, y1 - y0) / 9; for (let k = 0; k < n; k++) x.fillRect(x0 + (x1 - x0) * k / n + (x1 === x0 ? 4 : 0) - 0.6, y0 + (y1 - y0) * k / n + (y1 === y0 ? 4 : 0) - 0.6, 1.3, 1.3); };
   if (body) { for (let i = 1; i < 16; i++) { const u = (i + (i % 3) * 0.3) / 16 * w; line(u, 0, u, h); } for (const v of [0.06, 0.19, 0.31, 0.44, 0.56, 0.69, 0.81, 0.94]) line(w * 0.08, v * h, w * 0.95, v * h); }
   else for (const y0 of [0, h / 2]) { for (let i = 1; i < 9; i++) line(i / 9 * w, y0, i / 9 * w, y0 + h / 2); for (const cf of [0.12, 0.38, 0.72]) line(0, y0 + (0.02 + 0.46 * cf) * h, w, y0 + (0.02 + 0.46 * cf) * h); }
-  const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return reliefs[+body] = t;
+  const t = new THREE.CanvasTexture(slim(c)); t.anisotropy = 8; return reliefs[+body] = t;
 }
 // The afterburner is a volume, not a surface: one box behind each nozzle, and for every pixel of it the shader walks the line of sight through the box
 // adding up the light of an axisymmetric jet: a hot core that narrows, shock diamonds standing in it, a torn shear layer where the jet meets the air, a blue ring at the lip.
@@ -313,7 +313,7 @@ function paint(key, team, scheme, src) { // one material per look: the model's o
   const m = air(own_), sc = scheme !== 'standard' && SCHEMES[scheme];
   if (m.transparent) { m.userData.pane = true; m.color.set(jet ? 0xc9b98a : 0x9aa5aa); m.metalness = 1; m.roughness = 0.05; m.envMapIntensity = 1.3; m.opacity = 1; air(m, clear, 'pane'); }   // canopy glass
   else if (jet) { const plan = m.userData.plan = !!SKIN[key].plain || src.name === 'flat'; m.userData.shade = true; air(m, coated(key, !plan, sc), plan ? 'panelled' : 'coated'); }
-  if (own) { const file = sc ? scheme : team ? 'foe' : '', swap = (file, done) => new THREE.TextureLoader().load(`${skinBase}skins/${key}_${file}.webp`, t => { const o = m.map; t.flipY = o.flipY; t.wrapS = o.wrapS; t.wrapT = o.wrapT; t.anisotropy = o.anisotropy; t.channel = o.channel; done(t); m.needsUpdate = true; }, undefined, () => {});
+  if (own) { const file = sc ? scheme : team ? 'foe' : '', swap = (file, done) => new THREE.TextureLoader().load(`${skinBase}skins/${key}_${file}.webp`, async t => { t = await press(t); const o = m.map; t.flipY = o.flipY; t.wrapS = o.wrapS; t.wrapT = o.wrapT; t.anisotropy = o.anisotropy; t.channel = o.channel; done(t); m.needsUpdate = true; }, undefined, () => {});
     if (sc) m.color.copy(tint(sc)); else if (team) m.color.setRGB(0.95, 0.78, 0.6);   // a tint until the skin has arrived, and for good if it never does
     if (file) swap(file, t => { t.colorSpace = m.map.colorSpace; m.map = t; m.color.setRGB(1, 1, 1); }); if (sc.orm) swap(scheme + '_orm', t => { m.roughnessMap = m.metalnessMap = m.aoMap = t; }); if (sc.gloss) m.roughness *= sc.gloss; }
   else if (jet && !m.transparent) { if (sc) { if (sc.gloss) m.roughness *= sc.gloss; if (sc.orm && m.metalness < 0.9) { m.metalness = 0.92; m.metalnessMap = null; m.roughness = Math.min(m.roughness, 0.5); } } else if (team) m.color.multiply(FOE); }
