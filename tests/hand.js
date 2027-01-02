@@ -1,13 +1,16 @@
 // A player who can only do what a person can: sees with a delay, presses the game's own keys or moves the mouse, misjudges, forgets flares. Runs inside the page (container and laptop alike).
-// new Hand('mouse'|'keys', 'new'|'fair'|'good'), then step(dt) before every rules step or frame.
+// 'touch' is a phone: the left thumb holds the stick and is never quite where it should be, the right thumb can be on one button at a time and needs a moment to get to the next (longest to the throttle on the far side).
+// new Hand('mouse'|'keys'|'touch', 'new'|'fair'|'good'), then step(dt) before every rules step or frame.
+const S_ = () => { const S = window.__mission?.(); return S?.objectives?.[S.current]; };
 window.Hand = class {
   constructor(by, level) {
-    Object.assign(this, { by, L: { new: { see: 0.45, off: 0.03, dead: 0.10, flare: 0.45, shot: 0.6, every: 0.22, shoot: 1.7 }, fair: { see: 0.3, off: 0.015, dead: 0.05, flare: 0.8, shot: 0.4, every: 0.14, shoot: 1.3 }, good: { see: 0.22, off: 0.007, dead: 0.03, flare: 0.95, shot: 0.25, every: 0.1, shoot: 1 } }[level], t: 0, think: 0, q: [], held: new Set(), nx: 0, ny: 0, yaw: null, pitch: 0, warn: 0, spun: 0, tapT: 0, lockT: 0, n: 0 });
+    Object.assign(this, { by, L: { new: { see: 0.45, off: 0.03, dead: 0.10, flare: 0.45, shot: 0.6, every: 0.22, shoot: 1.7 }, fair: { see: 0.3, off: 0.015, dead: 0.05, flare: 0.8, shot: 0.4, every: 0.14, shoot: 1.3 }, good: { see: 0.22, off: 0.007, dead: 0.03, flare: 0.95, shot: 0.25, every: 0.1, shoot: 1 } }[level], t: 0, think: 0, q: [], held: new Set(), nx: 0, ny: 0, yaw: null, pitch: 0, warn: 0, spun: 0, tapT: 0, lockT: 0, n: 0, todo: [], at: '', away: 0, x: 0, y: 0, off: [0, 0] });
     const P = __player(); if (by === 'mouse') { const v = document.querySelector('canvas'); this.view = [...document.querySelectorAll('canvas')].find(c => c.id === 'view') || v; this.lockOn(); }
   }
   lockOn() { const v = this.view; if (!window.__fakeLock) { window.__fakeLock = true; let on = null; Object.defineProperty(document, 'pointerLockElement', { get: () => on, configurable: true }); Element.prototype.requestPointerLock = function () { on = this; document.dispatchEvent(new Event('pointerlockchange')); return Promise.resolve(); }; document.exitPointerLock = () => { on = null; document.dispatchEvent(new Event('pointerlockchange')); }; } v.requestPointerLock(); }
   key(code, on) { if (on === this.held.has(code)) return; this.held[on ? 'add' : 'delete'](code); dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, bubbles: true })); }
-  tap(code) { dispatchEvent(new KeyboardEvent('keydown', { code, key: code })); dispatchEvent(new KeyboardEvent('keyup', { code, key: code })); }
+  tap(code) { if (this.by === 'touch') { if (!this.todo.includes(code)) this.todo.push(code); return; } this.hit(code); }
+  hit(code) { dispatchEvent(new KeyboardEvent('keydown', { code, key: code })); dispatchEvent(new KeyboardEvent('keyup', { code, key: code })); }
   up() { for (const k of [...this.held]) this.key(k, false); }
   step(dt) {
     const p = __player(), B = __battle, L = this.L, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)); this.t += dt; if (!p.alive) return this.up();
@@ -15,18 +18,48 @@ window.Hand = class {
     const V = p.pos.constructor, f = p.forward(new V()), t = p.target, A = this.by === 'mouse' ? window.__aim : null; if (A && this.yaw == null) { this.yaw = A.yaw; this.pitch = A.pitch; } const s = { t: this.t, ay: A ? A.yaw - this.yaw : 0, ap: A ? A.pitch - this.pitch : 0,   // ay, ap: how far the game has carried his point (follow() in battle.js)
       yaw: Math.atan2(f.x, -f.z), pitch: Math.asin(Math.max(-1, Math.min(1, f.y))), agl: p.agl, up: p.vel.y, lock: p.lock, aam: p.stores.aam || 0, w: p.weapon, warn: p.threat > 0, ias: p.ias };
     if (t?.alive) { const r = t.pos.distanceTo(p.pos), d = r < 1800 && t.spec ? window.__lead(p.pos, p.vel, t.pos, t.vel, p.spec.gun.speed, new V()) : new V().copy(t.pos).sub(p.pos).normalize(); Object.assign(s, { r, ty: Math.atan2(d.x, -d.z), tp: Math.asin(Math.max(-1, Math.min(1, d.y))), off: Math.acos(Math.min(1, d.dot(f))) }); }
+    const o = S_(), N = o?.type === 'land' && window.__strip?.(p, o.arg === 'deck'); if (N) s.land = { ...N, v: p.ias, path: Math.atan2(p.vel.y, Math.hypot(p.vel.x, p.vel.z)), down: p.gearDown, flaps: p.flapsDown, on: p.onGround, thr: p.input.throttle };
+    const G = window.__easy && p.ez; if (G && G.at && G.kind && G.kind !== 'air') { const d = new V().copy(G.at).sub(p.pos), r = d.length(); Object.assign(s, { go: G.kind, r: null, gy: Math.atan2(d.x, -d.z), gp: Math.asin(Math.max(-1, Math.min(1, d.y / r))), gr: r, goff: Math.acos(Math.max(-1, Math.min(1, d.dot(f) / r))) }); } if (G) s.ready = G.ready;
     this.q.push(s); while (this.q.length > 1 && this.q[1].t <= this.t - L.see) this.q.shift(); const e = { ...this.q[0] }, m = this.q[Math.min(this.q.length - 1, 6)];
     if (e.r != null && m.r != null && m.t > e.t && Math.abs(m.r - e.r) < 60) { const k = L.see * 0.8 / (m.t - e.t), c = x => Math.max(-0.35, Math.min(0.35, x)); e.ty += c(wrap(m.ty - m.ay - e.ty + e.ay) * k); e.tp += c((m.tp - m.ap - e.tp + e.ap) * k); }   // a person sees which way he is moving and leads him
     if ((this.think -= dt) <= 0) { this.think = L.every * (0.7 + Math.random() * 0.6); this.nx = this.nx * 0.85 + (Math.random() - 0.5) * L.off * 1.8; this.ny = this.ny * 0.85 + (Math.random() - 0.5) * L.off * 1.8; this.decide(e, p, B); if (A) { this.want.yaw -= e.ay; this.want.pitch -= e.ap; } }   // with a mouse he steers by what he sees: how far the mark is from the circle
     // hands
-    const k = this.want; if (!k) return; this.key('ShiftLeft', k.thr > 0); this.key('KeyZ', k.thr < 0); this.key('Space', k.gun);
+    const k = this.want; if (!k) return; if (this.by === 'touch') return this.thumbs(k, dt, L); this.key('ShiftLeft', k.thr > 0); this.key('KeyZ', k.thr < 0); this.key('Space', k.gun);
     if (this.by === 'mouse') { if (this.yaw == null) { this.yaw = s.yaw; this.pitch = 0; } const m = 2.6 * dt, dy = Math.max(-m, Math.min(m, wrap(k.yaw - this.yaw) * Math.min(1, dt * 7))), dp = Math.max(-m, Math.min(m, (k.pitch - this.pitch) * Math.min(1, dt * 7))), u = 0.0019 * (__save.sens || 1); this.yaw += dy; this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch + dp)); const e = new MouseEvent('mousemove', {}); Object.defineProperty(e, 'movementX', { value: dy / u }); Object.defineProperty(e, 'movementY', { value: -dp / u * (__save.invert ? -1 : 1) }); dispatchEvent(e); }
     else { this.tapT = (this.tapT + dt) % 0.3; const on = v => Math.abs(v) > 0.85 || (Math.abs(v) > 0.12 && this.tapT < Math.abs(v) * 0.3); const x = on(k.x) ? Math.sign(k.x) : 0, y = on(k.y) ? Math.sign(k.y) : 0; this.key('KeyD', x > 0); this.key('KeyA', x < 0); this.key('ArrowDown', y > 0); this.key('ArrowUp', y < 0); }
+  }
+  // the two thumbs: window.__thumb is { x, y (down is plus), thr (null: nobody touches the slider) }, buttons are key codes
+  thumbs(k, dt, L) {
+    const T = window.__thumb, m = 6 * dt, held = Math.abs(k.x) + Math.abs(k.y) > 0.06; if (Math.random() < dt / 0.25) this.off = [(Math.random() - 0.5) * L.off * 22, (Math.random() - 0.5) * L.off * 22];
+    const go = (v, w) => v + Math.max(-m, Math.min(m, w - v)); this.x = go(this.x, held ? k.x + this.off[0] : 0); this.y = go(this.y, held ? -k.y + this.off[1] : 0); const l = Math.max(1, Math.hypot(this.x, this.y)); T.x = this.x / l; T.y = this.y / l;
+    const auto = window.__easy, slow = !auto && (k.thr > 0 ? T.set < 0.9 : T.set > 0.1), need = this.todo.find(c => c === 'KeyX') || (k.gun && !auto ? 'Space' : this.todo[0] || (slow ? 'thr' : 'Enter'));
+    if (need !== this.at) { this.key('Space', false); this.at = need; this.away = (need === 'thr' ? 0.8 : 0.3) + L.every; } if ((this.away -= dt) > 0) return;
+    this.key('Space', need === 'Space' && k.gun); const i = this.todo.indexOf(need); if (i >= 0) { this.todo.splice(i, 1); this.hit(need); this.away = 0.15; } if (need === 'thr') { T.set = T.thr = k.thr > 0 ? 1 : 0; this.away = 0.3; }
+  }
+  // Down to a runway or a deck by eye (window.__strip says where it lies): a person judges the slope a degree wrong, looks at the speed every second and a half, does what the line at the bottom tells him, and flares too early or too late.
+  land(e, p) {
+    const L = this.L, n = e.land, A = this.app ??= { slope: 0.061 + (Math.random() - 0.5) * 0.036, flare: 7 + Math.random() * 10, off: 0, look: 0, told: 0, thr: 0, in: false, away: 0 }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), sp = p.spec, want = sp.vStall * 1.3; const S = this.want = { yaw: e.yaw, pitch: 0, x: 0, y: 0, thr: 0, gun: false };
+    this.key('KeyB', n.on); if (n.on) { S.thr = -1; S.yaw = n.way; const d = wrap(n.way - e.yaw) - Math.max(-0.1, Math.min(0.1, n.side / 300)); S.x = Math.abs(d) > 0.05 ? Math.max(-1, Math.min(1, d * 3)) : 0; return; }
+    if (!A.auto && window.__landkey && (A.press = (A.press || 0) + L.every) > 3) { A.auto = true; this.tap('KeyL'); } if (A.auto) return;
+    if (A.away > 0) A.away -= L.every; else if (A.in && n.left < -60 - (n.deck ? 0 : 900)) { A.away = 22; A.in = false; } const far = sp.power ? 4200 : 6500;
+    if (!A.in && n.left > 1500 && Math.abs(n.side) < 120 + n.left * 0.25 && n.along > 0.5) A.in = true; let yaw, path, v = want;
+    if (A.away > 0) { yaw = n.way; path = 0.12; v = want * 1.5; }
+    else if (!A.in) { const g = n.at(far), d = Math.hypot(g.x - p.pos.x, g.z - p.pos.z); yaw = Math.atan2(g.x - p.pos.x, p.pos.z - g.z); path = Math.max(-0.12, Math.min(0.15, (g.y - p.pos.y) / Math.max(400, d))); v = want * 1.6; if (d < 900) A.in = true; }
+    else { const g = n.at(n.left - Math.max(150, n.left * 0.4)); yaw = Math.atan2(g.x - p.pos.x, p.pos.z - g.z) + this.nx; const see = Math.atan2(n.h, Math.max(60, n.left)); path = n.h < A.flare && !n.deck ? -0.008 : see < A.slope * 0.8 ? Math.min(0, -see * 0.5) : -see * (1 + Math.max(0, see - A.slope)); path = Math.max(-0.2, path) + this.ny * 0.3; if (n.h < A.flare && !n.deck) v = 0; }
+    if ((A.look -= L.every) <= 0) { A.look = 1.5 * (0.7 + Math.random() * 0.6); A.thr = n.v > v * 1.07 ? -1 : n.v < v * 0.97 ? 1 : 0; A.stop = 0.25 + Math.min(1.2, Math.abs(n.v / Math.max(v, 1) - 1) * 4); } if ((A.stop -= L.every) > 0 || (A.thr < 0 && n.v > v * 1.25)) S.thr = A.thr;
+    if (e.agl < 600 || n.hint) { A.told += L.every; if (A.in && A.told > 1.5 && !n.down && (A.g = (A.g || 0) + L.every) > 0.6) { A.g = -3; this.tap('KeyG'); } if (A.in && A.told > 3 && !n.flaps && (A.f = (A.f || 0) + L.every) > 0.6) { A.f = -3; this.tap('KeyF'); } if (n.hint) this.key('KeyB', n.v > v * 1.15); }   // what the line says, and B only if it says so
+    const dy = wrap(yaw - e.yaw), de = path - n.path; A.off = Math.max(-0.15, Math.min(0.2, A.off + de * L.every * 0.9)); S.yaw = yaw; S.pitch = path + (window.__glide ? 0 : A.off);   // the mouse: the little circle of the flight path is put where it should go
+    S.x = Math.abs(dy) < 0.015 ? 0 : Math.max(-1, Math.min(1, dy * 2.6)); S.y = Math.abs(de) < 0.012 ? 0 : Math.max(-0.5, Math.min(0.5, de * 4 + path));
   }
   decide(e, p, B) {
     const L = this.L, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), jet = p.spec.jet, low = __mission().run?.has('low') ? (jet ? 850 : 460) : 1e9;
     if (e.warn && !this.warn) { this.warn = this.t; this.react = Math.random() < L.flare ? 0.2 + Math.random() * 0.5 : 9; } if (!e.warn) this.warn = 0;
     if (this.warn && this.t - this.warn > this.react) { this.tap('KeyX'); this.react += 0.3 + Math.random() * 0.4; }
+    if (e.land && !window.__easy) return this.land(e, p);
+    if (e.go) {   // a gate, a target on the ground or the runway: he pushes toward it until it is ahead and lets go
+      const dy = wrap(e.gy + this.nx - e.yaw), dp = e.gp + this.ny, on = e.goff < (e.go === 'gate' ? 0.06 : 0.12); this.want = { yaw: e.gy, pitch: e.gp, x: on ? 0 : Math.max(-1, Math.min(1, dy * 2.6)), y: on || e.go !== 'gate' ? 0 : Math.max(-1, Math.min(1, dp / 0.95)), thr: 1, gun: false };
+      if (e.ready && e.w !== 'aam' && (this.fireT = (this.fireT || 0) + L.every) > L.shot * 0.5) { this.tap('Enter'); this.fireT = -0.6; } return; }
+    if (p.onGround) { this.want = { yaw: e.yaw, pitch: 0.2, x: 0, y: 0, thr: 1, gun: false }; return; }
     if (e.r == null) { this.tap('KeyT'); this.want = { yaw: e.yaw, pitch: 0.05, x: 0, y: 0, thr: 1, gun: false }; return; }
     if (this.L && !p.target?.spec?.bomber && B.aircraft.some(a => a.alive && a.team !== p.team && !a.waiting && a.spec.bomber) && (this.pickT = (this.pickT || 0) + L.every) > 1) { this.pickT = 0; this.tap('KeyT'); }   // bombers first, as he is told
     let ty = e.ty + this.nx, tp = e.tp + this.ny; if (e.r > 4000) tp = Math.max(-0.3, Math.min(0.35, tp));

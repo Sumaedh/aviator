@@ -22,15 +22,15 @@ const guard = (m, why) => m.failIf(s => s.battle.aircraft.some(a => a.tag === 'r
 const UNDER = [(BRIDGE.ax + BRIDGE.bx) / 2, BRIDGE.z, 32, 50]; // a gate under the bridge deck: 50 m wide, so flying over the top does not count
 
 const school = [
-  { id: 'd1', title: 'First Solo', time: 'day', start: 'runway', par: [95, 70], brief: 'Hold SHIFT for full power. At flying speed ease the stick back, press G to raise the gear, and fly through the two gates over the bay.',
+  { id: 'd1', title: 'First Solo', time: 'day', start: 'runway', par: [95, 70], brief: 'Hold SHIFT for full power. At flying speed ease the stick back, press G to raise the gear, and fly through the two gates over the bay.', thumb: 'Tap Take off. Once you are up, push the stick toward the yellow mark: the aircraft flies through both gates.',
     setup(m) { m.course([[0, -7000, 260], [2500, -10500, 400]]); m.then('takeoff', 'Take off').then('gates', 'Fly through the gates'); } },
   { id: 'd2', title: 'Slalom', time: 'day', start: 'air', race: true, brief: 'Eight gates, low across the bay. Roll, pull, roll the other way. The clock is running.',
     setup(m) { m.course([[900, -9500, 200], [-900, -11500, 200], [900, -13500, 220], [-900, -15500, 220], [1200, -17500, 250], [-1200, -19500, 250], [900, -21500, 220], [0, -23500, 200]]); m.then('gates', 'Fly the slalom'); } },
-  { id: 'd3', title: 'Landing', time: 'golden', start: 'approach', par: [170, 135], pk: 1.35, brief: 'You are lined up on the runway, 7 km out. G lowers the gear, F the flaps. Hold the approach speed, let it settle onto the runway, then hold B to brake.',
+  { id: 'd3', title: 'Landing', time: 'golden', start: 'approach', par: [170, 135], pk: 1.35, brief: 'You are lined up on the runway, 7 km out. Assisted: fly through the squares to the runway and the rest works by itself, or press L. Realistic: G gear, F flaps, Z and B to slow down and brake.', thumb: 'You are lined up on the runway, 7 km out. Keep your thumb off the stick and the aircraft lands itself; push left or right if you want to steer.',
     setup(m) { m.then('land', 'Land at home base', 'home'); } },
   { id: 'd4', title: 'Gunnery', time: 'golden', start: 'air', par: [170, 110], brief: 'Three old bombers are crossing the bay, painted orange and flown by radio. Nobody is aboard: they fly straight and do not shoot back. Put them in the water.',
     setup(m) { drones(m, 3); m.then('destroyAir', 'Shoot down the three target bombers', 'drone'); } },
-  { id: 'd5', title: 'Weapons Range', time: 'day', start: 'air', par: [200, 140], brief: 'Five old trucks are parked on the range island. R switches to rockets or bombs; right click or ENTER lets them go.',
+  { id: 'd5', title: 'Weapons Range', time: 'day', start: 'air', par: [200, 140], brief: 'Five old trucks are parked on the range island. R switches to rockets or bombs; right click or ENTER lets them go.', thumb: 'Five old trucks are parked on the range island. Push the stick toward one and let go; tap Fire when the button lights up.',
     setup(m) { const [x, z] = land(18300, -18470); for (let i = 0; i < 5; i++) m.ground('truck', x - i * 45, z + i * 22 + (i % 2) * 15, 'range'); m.then('destroyGround', 'Destroy the five targets', 'range'); } },
   { id: 'd6', title: 'Carrier Qualification', time: 'golden', start: 'carrier', par: [260, 190], pk: 1.4, brief: 'Full power and the catapult throws you off the bow. Fly the gate ahead, come back around and trap: gear down, on speed, stern to bow.',
     setup(m) { m.course([[C.x, C.z - 6000, 400]]); m.then('takeoff', 'Launch from the carrier').then('gates', 'Fly the gate').then('land', 'Trap aboard the carrier', 'deck'); } },
@@ -63,7 +63,7 @@ const strike = [
     setup(m) { const [x, z] = land(E.x - 2600, E.z + 3200); m.ground('radar', x, z, 'target'); m.ground('bunker', x + 70, z + 40, 'target'); m.ground('aaa', x - 150, z + 120); m.ground('aaa', x + 160, z - 140); m.then('destroyGround', 'Destroy the radar and its bunker', 'target'); } },
   { id: 's4', title: 'Ship Strike', time: 'dusk', start: 'air', par: [260, 185], brief: 'A warship is steaming north of our carrier, throwing flak at anything that comes close. Bombs along the deck, or rockets from as far out as you can aim.',
     setup(m) { const ship = m.ground('ship', C.x + 3000, C.z - 9000, 'target'); for (const dz of [38, -38]) m.ground('aaa', ship.pos.x, ship.pos.z + dz, null, { parent: ship, hp: 9999 }); m.then('destroyGround', 'Sink the warship', 'target'); } },
-  { id: 's5', title: 'Missile Sites', time: 'night', start: 'air', par: [330, 240], brief: 'Two missile batteries and their radar guard the approach to the fjord. Flares on X when the launch warning sounds. One wingman.',
+  { id: 's5', title: 'Missile Sites', time: 'night', start: 'air', par: [330, 240], brief: 'Two missile batteries and their radar guard the approach to the fjord. Flares on X when the launch warning sounds. One wingman.', thumb: 'Two missile batteries and their radar guard the approach to the fjord. Tap Flares when the button turns red. One wingman.',
     setup(m) { m.ground('sam', E.x - 250, E.z + 900, 'target'); m.ground('sam', E.x + 505, E.z - 622, 'target'); m.ground('radar', E.x + 395, E.z + 655, 'target'); m.ground('aaa', E.x + 200, E.z + 1300); m.wingmen(1); m.then('destroyGround', 'Destroy both batteries and the radar', 'target'); } },
   { id: 's6', title: 'Airfield Strike', time: 'golden', start: 'air', par: [360, 260], brief: 'Hit their airfield while the fighters are still taxiing: both hangars and the fuel. Two of them are already airborne. Two wingmen.',
     setup(m) { m.ground('hangar', E.x + 360, E.z + 20, 'target'); m.ground('hangar', E.x + 360, E.z - 280, 'target'); m.ground('fuel', E.x + 350, E.z - 600, 'target'); m.ground('fuel', E.x + 394, E.z - 622, 'target');
@@ -243,10 +243,10 @@ export function startMission(def, battle, playerKey, options = {}) {
   battle.reset();
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
   const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, pit: 0, offered: false, par: null, turn: null, api: null, cues: [], from: 0 };
-  const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey], at = start === 'air' && !options.spawn && def.at, turn = at ? at[3] : 0;
+  const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey], at = start === 'air' && !options.spawn && def.at, turn = at ? at[3] : start === 'approach' ? Math.PI : 0;
   if (start === 'runway') player.park(HOME.x, HOME.elev, HOME.z + 640, 0);   // abeam the shelters and the tower, with 1,900 m of runway ahead
   else if (start === 'carrier') { player.park(C.x + C.cat[0], C.deck, C.z + C.cat[1], C.cat[2]); player.cat = true; }
-  else if (start === 'approach') { const z = HOME.z + HOME.halfLen + 7000; player.place(HOME.x, Math.max(HOME.elev + 420, terrainHeight(HOME.x, z) + 300), z, 0, sp.vStall * 1.7); player.input.throttle = 0.5; }
+  else if (start === 'approach') { player.place(HOME.x, HOME.elev + 420, HOME.z - HOME.halfLen - 7000, Math.PI, sp.vStall * 1.7); player.input.throttle = 0.5; }   // in from the sea: over the hills to the south the last 7 km dropped 1,500 m
   else if (options.spawn) { const p = options.spawn; player.place(p.x, p.y, p.z, p.heading, F.speed); player.input.throttle = 0.85; }
   else { const [x, y, z, h] = at || [HOME.x, 1500, HOME.z - 5000, 0]; player.place(x, y, z, h, F.speed); player.input.throttle = era === 'jet' && def.throttle || 0.85; }
   let names = 0, wing = false;
@@ -320,7 +320,7 @@ function crew(s, dt) {
   const p = s.player, L = s.landing; if (!p.alive || !L || L.served || s.objectives[s.current]?.type === 'land' || (s.objectives.length && s.current >= s.objectives.length) || p.vel.length() > 2 || !worn(s)) { s.pit = 0; return; }
   const k = surface(p.pos.x, p.pos.z, p.pos.y).kind; if (k !== 'deck' && (k !== 'runway' || Math.abs(p.pos.z - HOME.z) > HOME.halfLen)) return;
   if (!s.pit) s.battle.events.push({ type: 'crew' }); if ((s.pit += dt) < TURN) return;
-  const S = p.spec; L.served = true; s.pit = 0; p.hp = S.hp; p.ammo = S.gun.ammo; p.flares = S.flares; p.torn = p.ice = p.rime = p.reload = p.rearm = 0; p.fuel = Math.max(p.fuel, S.fuelMax * 0.8); for (const w in S.stores) p.stores[w] = want(s, w);
+  const S = p.spec; L.served = true; s.pit = 0; p.hp = S.hp; p.ammo = S.gun.ammo; p.flares = S.flares; p.torn = p.ice = p.rime = p.reload = p.rearm = p.rack = 0; p.fuel = Math.max(p.fuel, S.fuelMax * 0.8); for (const w in S.stores) p.stores[w] = want(s, w);
   if (s.run?.has('guns') && s.run.phase === 'fight') { s.run.kept = p.stores.aam || 0; p.stores.aam = 0; }
   if (k === 'deck') { p.park(C.x + C.cat[0], C.deck, C.z + C.cat[1], C.cat[2]); p.cat = true; } else p.park(HOME.x, HOME.elev, HOME.z + 640, 0);
   s.battle.events.push({ type: 'served' });
@@ -346,7 +346,7 @@ export function updateMission(s, dt) {
   if (s.objectives.length && !left.length && !s.turn) { if (!s.doneAt) s.doneAt = s.time; s.endTimer += dt; if (s.endTimer > 2.5) s.status = 'won'; } // the clock stops when the last objective is done
 }
 /** Hit hard, or nothing left to shoot with and none coming: time to go and see the ground crew. */
-export const spent = s => { const p = s.player; return p.alive && !p.onGround && s.time > 20 && s.objectives[s.current]?.type !== 'land' && (p.hp < p.spec.hp * 0.4 || (p.ammo <= 0 && !(p.reload > 0) && !(p.rearm > 0) && !Object.values(p.stores).some(n => n > 0))); };
+export const spent = s => { const p = s.player; return p.alive && !p.onGround && s.time > 20 && s.objectives[s.current]?.type !== 'land' && (p.hp < p.spec.hp * 0.4 || (p.ammo <= 0 && !(p.reload > 0) && !(p.rearm > 0) && !(p.rack > 0) && !Object.values(p.stores).some(n => n > 0))); };
 const DECK = { x: C.x + C.strip(100), y: C.deck, z: C.z + 100, label: 'CARRIER' }, FIELD = { x: HOME.x, y: HOME.elev, z: HOME.z, label: 'HOME' }, far = (p, m) => Math.hypot(p.x - m.x, p.z - m.z);
 export function marker(s) { // where the HUD should point next
   const o = s.objectives[s.current], crew = spent(s) ? far(s.player.pos, DECK) < far(s.player.pos, FIELD) * 0.6 ? DECK : FIELD : null; if (!o) return crew;
