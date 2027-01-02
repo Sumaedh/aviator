@@ -133,7 +133,7 @@ export class Battle {
   // Online, each player's own machine decides what their weapons hit: a remote player's shots only draw sparks here, and hits on a remote player are sent to them.
   hurt(ac, n, by, how) { n *= this.harm * (ac.tough || 1); if (by && by.player && ac.alive) this.events.push({ type: 'mark' });   // the player's own rounds and missiles tell
     if (ac.ace && by?.player && ac.alive && !ac.told) { ac.told = true; this.events.push({ type: 'taunt', ac, what: 'hurt' }); } if (ac.player && by?.ace && !by.gloat) { by.gloat = true; this.events.push({ type: 'taunt', ac: by, what: 'hit' }); }
-    if (ac.spared) n = Math.min(n, Math.max(0, ac.hp - ac.spec.hp * 0.25)); if (this.net) { if (by && by.remote) return; if (ac.remote) { if (by && (by.player || by.bot)) this.net.hit(ac, n, how, by); return; } }
+    if (ac.spared && !(ac.yields && by?.player)) n = Math.min(n, Math.max(0, ac.hp - ac.spec.hp * 0.25));   /* `yields`: he has given up, and only the player can finish him (chapter 10) */ if (this.net) { if (by && by.remote) return; if (ac.remote) { if (by && (by.player || by.bot)) this.net.hit(ac, n, how, by); return; } }
     const was = ac.alive; if (ac.damage(n) && was) this.killed(ac, by, how); else if (ac.player) this.events.push({ type: 'hit', pos: ac.pos, by, how, n }); }
 
   /** An engine of a bomber is hurt: the one within `reach` of at_. One that has had enough stops and burns. */
@@ -521,7 +521,7 @@ export class Battle {
     const L = ac.ai.leader?.alive ? ac.ai.leader : null, order = L?.order; if (order === 'attack' && L.target?.alive && L.target.spec) { ac.target = L.target; return; }
     let best = null, score = 1e12;
     for (const o of this.aircraft) {
-      if (!o.alive || o.team === ac.team) continue;
+      if (!o.alive || o.team === ac.team || o.quit) continue;   /* `quit`: he has given up and is running home (chapter 10) */
       let sc = o.pos.distanceTo(order === 'cover' ? L.pos : ac.pos); if (order === 'cover') { if (o.target === L) sc *= 0.3; if (sc > (ac.spec.jet ? 4500 : 2200)) continue; }
       for (const w of this.aircraft) if (w !== ac && w.alive && w.team === ac.team && w.target === o) sc += 2500; // spread out over targets
       if (o.spec.bomber) sc *= ac.ai.huntBombers ? 0.3 : 1.2;

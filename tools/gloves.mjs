@@ -1,0 +1,8 @@
+// Corrie's work gloves were a pale green that read as rubber: tan leather, the folds kept. node gloves.mjs <assets/people/corrie.glb> (rewrites the file; run from a folder with @gltf-transform, meshoptimizer and sharp in node_modules)
+import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer'; import sharp from 'sharp';
+await MeshoptEncoder.ready; await MeshoptDecoder.ready; const f = process.argv[2], io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
+const doc = await io.read(f), tex = doc.getRoot().listTextures().find(t => /body_color/.test(t.getName())), { data, info } = await sharp(tex.getImage()).removeAlpha().raw().toBuffer({ resolveWithObject: true }), W = info.width, H = info.height, TAN = [150, 114, 78]; let n = 0, sum = 0;
+const glove = i => { const x = (i / 3) % W / W, y = Math.floor(i / 3 / W) / H, r = data[i], g = data[i + 1], b = data[i + 2]; return y > 0.76 && (x < 0.27 || x > 0.73) && r <= g * 1.05 && 0.3 * r + 0.6 * g + 0.1 * b > 60; };   /* pale and not the yellow of his boots or the brown of his jacket */
+for (let i = 0; i < data.length; i += 3) if (glove(i)) { n++; sum += data[i + 1]; } const mean = sum / n;
+for (let i = 0; i < data.length; i += 3) if (glove(i)) { const k = Math.pow(data[i + 1] / mean, 1.15); for (let c = 0; c < 3; c++) data[i + c] = Math.max(0, Math.min(255, Math.round(TAN[c] * k))); }
+tex.setImage(await sharp(data, { raw: { width: W, height: H, channels: 3 } }).webp({ quality: 88 }).toBuffer()); await io.write(f, doc); console.log(f, 'glove points', n, 'of', W * H, 'mean green', mean.toFixed(0));
