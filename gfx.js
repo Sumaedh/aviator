@@ -172,7 +172,7 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   #ifdef STANDARD
     vec3 up_ = inverseTransformDirection(normal, viewMatrix);
     if (uLamps + uBeamD.w > 0.0) {
-      if (uNight > 0.0) { float l_ = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(gl_FragColor.rgb, l_ * vec3(0.84, 1.0, 1.35), 0.85 * uNight * (1.0 - smoothstep(0.06, 0.25, l_))); }   // the moon shows no colours: here, before any lamp is added, it is known what she alone lights (the lens pass can only go by how bright a point is, and left beaches and fields orange)
+      if (uNight > 0.0) { float l_ = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(gl_FragColor.rgb, l_ * vec3(0.84, 1.0, 1.35), 0.85 * uNight * (1.0 - smoothstep(0.2, 0.6, l_))); }   // the moon shows no colours: here, before any lamp is added, it is known what she alone lights (the lens pass can only go by how bright a point is, and left beaches and fields orange)
       gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_) + flash(vFogWorld, up_)); }
     #ifdef FLOOR   // only what is a runway or a deck, or lies on one
       if (uWet > 0.0 && uReflectOn > 0.0 && uMirrorY > 0.5 && up_.y > 0.9 && abs(vFogWorld.y - uMirrorY) < 0.35 && roughnessFactor < 0.45) {   // wet tarmac or deck: what stands on it, mirrored: sharp in the puddles, drawn out toward the eye where it is only damp
@@ -398,7 +398,7 @@ export function createStage(canvas) {
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
     sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; cast(span); } };
-  const lensU = { uT: { value: 0 }, uDim: { value: new THREE.Vector4(0, 0.001, 0.02, 1.7) }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uFringe: { value: 0.0016 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uDust: { value: dust() }, uFocus: { value: new THREE.Vector2() }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
+  const lensU = { uT: { value: 0 }, uDim: { value: new THREE.Vector4(0, 0, 0.045, 1.7) }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uFringe: { value: 0.0016 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uDust: { value: dust() }, uFocus: { value: new THREE.Vector2() }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
@@ -430,7 +430,6 @@ export function createStage(canvas) {
     falling = weather; AIR.uWet.value = weather === 'rain' ? 1 : 0; AIR.uFlakes.value = weather === 'snow' ? 1 : 0; AIR.uLamps.value = time.lamps || 0; AIR.uNight.value = time.moon ? 1 : 0;
     const el = time.elev * Math.PI / 180, az = time.az * Math.PI / 180, dir = AIR.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)); castShadows(dir);
     const u = sky.material.uniforms; u.turbidity.value = time.turbidity; u.rayleigh.value = time.rayleigh; u.mieCoefficient.value = time.mie || 0.005; lensU.uWarm.value = time.warm || 0; u.mieDirectionalG.value = 0.82; u.sunPosition.value.copy(dir);
-    { const d = lensU.uDim.value, sand = land === 'desert'; d.y = sand ? 0.004 : 0.001; d.z = sand ? 0.03 : 0.02; d.w = sand ? 1.6 : 1.7; }   // sand sends back some red by moonlight too: at the threshold of green lands it came out in brown and blue patches
     lensU.uExposure.value = time.exposure;
     // Light the world with the sky itself, and read the haze colours off its horizon.
     skyScene.add(sky);
