@@ -64,12 +64,25 @@ function approach(p, deck, out, E = p.ez) {
   if (!deck && h < 16) out.y = p.pos.y - on * (2 * clamp(0.5 + h * 0.25, 1, 3.4) + p.vel.y) / Math.max(40, p.vel.length());   // the flare: sinking less the nearer the ground is, and corrected by as much as it sinks too fast or too slowly
   return true;
 }
-/** Keys and a gamepad's stick get course() too, but only for the run at a target on the ground: nothing else there is as hard to hold on a key. */
-export const raid = (p, S) => !p.onGround && !p.gearDown && !p.ez?.home && !!p.target?.alive && !p.target.spec && p.target.team !== p.team && !S.race && !['land', 'takeoff', 'gates'].includes(S.objectives[S.current]?.type);
+/** Keys and a gamepad's stick get course() too, but only for the run at a target on the ground: nothing else there is as hard to hold on a key. Not while a way is to be followed: up the fjord it would lead him over the ridges. */
+export const raid = (p, S) => !p.onGround && !p.gearDown && !p.ez?.home && !!p.target?.alive && !p.target.spec && p.target.team !== p.team && !S.race && !['land', 'takeoff', 'gates', 'way'].includes(S.objectives[S.current]?.type);
 /** Mouse, keys and gamepad: near a target on the ground that lies ahead the aircraft slows down by itself, to where there is time to aim and to come round again close by. His throttle setting is left alone. */
 export function slow(p, S) { const t = p.target; if (!raid(p, S)) return; q.copy(t.pos).sub(p.pos); const r = q.length(), k = p.ias / p.spec.vStall - (p.spec.power ? 2.6 : 3.4); if (r > 7000 || k < 0 || q.dot(p.forward(f)) < r * 0.3) return; p.idle = true; if (k > 0.6) p.input.brake = 1; }
 /** The same three: another weapon is taken in hand by itself when this one is used up, or when somebody in the air is chosen after something on the ground (or the other way round) and this one is no use there. Says which, or ''. */
 export function arm(p) { const t = p.target; if (!t?.alive || p.trigger.fire) return ''; const kind = t.spec ? 'air' : 'ground', k = fits(p), turn = p.armed !== kind && (p.weapon === 'aam') !== !!t.spec; p.armed = kind; return k !== p.weapon && p.stores[k] > 0 && (turn || !p.stores[p.weapon]) ? p.weapon = k : ''; }
+/** The throttle in a fight, for somebody in Assisted who has not touched it since he took off (p.hand: he has): full after an enemy (a jet saves its afterburner for long ways: with it on it turns wider and wins less), his speed close behind him. Nobody who left it where it stood ever caught a bomber. */
+export function urge(p, S, dt) {
+  const t = p.target; p.urged = false; if (p.hand || p.onGround || p.gearDown || !t?.alive || !t.spec || t.team === p.team || S.race || ['land', 'takeoff', 'gates', 'way'].includes(S.objectives[S.current]?.type)) return;
+  q.copy(t.pos).sub(p.pos); const r = q.length(); q.divideScalar(r || 1); p.urged = true;
+  const want = r < 1100 && p.ias > p.spec.vStall * 1.5 && q.dot(p.forward(f)) > 0.8 ? clamp(0.75 + ((r - (t.spec.bomber ? 380 : p.spec.power ? 130 : 260)) * 0.22 - q.dot(w.copy(p.vel).sub(t.vel))) * 0.03, 0, 1) : p.spec.power || r > 5000 ? 1 : 0.9;
+  p.input.throttle += clamp(want - p.input.throttle, -dt, dt);
+}
+/** Keys or a gamepad in a dogfight: an arrow held toward the enemy brings the nose round to him, up or down as well (course() flies it). A level turn went round and round above or below him for minutes. Not after a bomber: it would lead him in behind the tail guns. */
+export function chase(p, sx, climb) {
+  const t = p.target; if (!p.assist || p.onGround || p.gearDown || !t?.alive || !t.spec || t.team === p.team || t.spec.bomber || p.veil > 0.8 || Math.abs(sx) < 0.5 || Math.abs(climb) > 0.15) return p.after = false;
+  w.copy(t.pos).sub(p.pos); const r = w.length(), y = wrap(Math.atan2(w.x, -w.z) - Math.atan2(p.vel.x, -p.vel.z)), off = Math.acos(clamp(w.dot(p.forward(f)) / r, -1, 1));
+  return p.after = r < 4000 && off > 0.13 && (sx * y > 0 || (!!p.after && Math.abs(y) > 2.2));   // straight behind him "toward" is either side: the one he has begun
+}
 /** sx, climb: the thumb (right, up; -1 to 1). True when `out` is where the nose should go; false: fly the thumb as it is. */
 export function course(p, B, S, sx, climb, dt, out) {
   const E = p.ez ??= { on: false, off: 0 }, landing = S.objectives[S.current]?.type === 'land' && !E.go; if (p.onGround && E.go) E.home = ''; if (p.onGround && !landing) { E.kind = 'start'; E.up = E.go ? 12 : 0; E.brake = !E.go; if (Math.abs(sx) > 0.3) E.head = null; E.head ??= Math.atan2(p.forward(f).x, -f.z); const e = p.ias > p.spec.vStall * 1.12 ? 0.2 : 0; out.set(Math.sin(E.head) * Math.cos(e), Math.sin(e), -Math.cos(E.head) * Math.cos(e)); return !!E.go && Math.abs(sx) <= 0.3; }   // the takeoff run: straight on, and off when it is fast enough
@@ -159,7 +172,7 @@ export function shot(p, B, pushed, dt) { const E = p.ez, on = met(p, B); E.away 
 export function fits(p) { const t = p.target; if (!t?.alive) return p.weapon; if (t.spec) return p.spec.stores.aam ? 'aam' : p.weapon; const s = p.stores, big = (t.hp || 0) > 120; return (big ? ['bomb', 'rocket'] : ['rocket', 'bomb']).find(k => s[k] > 0) || p.weapon; }
 /** Who is chosen when nobody is, and once more when the orders change: whoever they name, the nearest to the nose first; anybody else only when none of those is left. An ace who comes at him after the last hangar is not to be looked for behind a missile site. Call it every step. */
 export function pick(p, B, S) {
-  const E = p.ez, lost = !p.target?.alive; if (!lost && E.order === S.current) return;
+  const E = p.ez ??= { on: false, off: 0 }, lost = !p.target?.alive; if (!lost && E.order === S.current) return;
   const o = S.objectives[S.current], tag = o?.type === 'destroyAir' || o?.type === 'destroyGround' ? o.arg : null; let best = null, least = 1e9; p.forward(f);
   // the radar early: without it their missile sites are blind
   if (tag) for (const list of [B.aircraft, B.ground]) for (const t of list) if (t.alive && t.tag === tag && !t.waiting && !t.parent) { q.copy(t.pos).sub(p.pos); const d = q.length(), k = q.angleTo(f) + d / 20000 - (t.kind === 'radar' ? 0.15 : 0);  if (k < least) { least = k; best = t; } }
@@ -185,5 +198,8 @@ export function fire(p, asked, dt, B) { const E = p.ez, t = p.target, seek = p.w
     if (--E.need <= 0) { E.wait = 0; E.sent = secs + 1.5; } return true; }
   if (!seek) { E.wait = 0; return asked; }
   if (asked) E.wait = 2.5; else if (E.wait > 0) E.wait -= dt; if (!(E.wait > 0) || p.lock < 1) return false; E.wait = 0; return true; }
+/** Fire on a mouse button, a key or a gamepad: no finger finds a bomb's half second either, so what was asked for too early or too late waits here as well. Nobody says what the run is where course() does not fly, so it is judged by where the target lies. */
+export function drop(p, asked, dt, B) { const E = p.ez ??= { on: false, off: 0 }, t = p.target, { kind, on, past, r } = E; E.kind = t?.alive && !t.spec && t.team !== p.team && !p.onGround ? 'ground' : ''; E.on = E.tell = true; if (E.kind) { q.copy(t.pos).sub(p.pos); E.r = q.length(); E.past = q.dot(p.forward(f)) < 0; } let go = fire(p, asked, dt, B); E.next = !!E.kind && (E.past || late(p, B)); if (E.next && t.kind === 'tunnel' && (E.wait > 0 || asked) && (E.past || E.r < 600)) go = true;   // the doors in the fjord have no next pass: what was asked for goes, and if it misses his wingman breaks them
+  E.kind = kind; E.on = on; E.past = past; E.r = r; return go; }
 /** The field or the ship, whichever is nearer: where the Land button sends him. */
 export const nearest = p => Math.hypot(p.pos.x - C.x, p.pos.z - C.z) < Math.hypot(p.pos.x - HOME.x, p.pos.z - HOME.z) ? 'deck' : 'field';
