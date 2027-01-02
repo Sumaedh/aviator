@@ -3,7 +3,7 @@
 import { readFileSync } from 'fs';
 import { Battle } from '../battle.js';
 import { STORY, BARKS, BARK_IN, startMission, updateMission } from '../missions.js';
-import { ACTS } from '../acts.js';
+import { ACTS, LOOK, LOG, pages, entry } from '../acts.js';
 let bad = 0; const say = (ok, what) => { if (!ok) { bad++; console.log('FAILED', what); } };
 const book = n => JSON.parse(readFileSync(new URL(`../assets/home/${n}.json`, import.meta.url))), spoken = { ...book('voice'), ...book('pub') }, radio = book('radio');
 // 1. the scenes
@@ -22,6 +22,16 @@ for (const def of STORY) for (const r of def.story.radio) { say(!r[4] || typeof 
   for (const [kind, who, words] of BARKS) { say(KINDS.includes(kind) && ['Rook', 'Lighthouse'].includes(who), `a call about your flying: ${kind}, ${who}`); say(!own.has(words), `"${words}" is a chapter's own line as well`); if (!radio[words]) unsaid.add(`call, ${who}: ${words}`); }
   for (const [id, on] of Object.entries(BARK_IN)) say(STORY.some(d => d.id === id) && on.split(' ').every(k => BARKS.some(b => b[0] === k)), `${id}: calls for a chapter that is there, of kinds that are there`); }
 for (const u of unsaid) say(false, 'not recorded: ' + u);
+// the log at home and the look round the house: under every story, flown well or badly, in a jet or not, every page has something on it, nobody says two things that exclude one another, every answer changes a page, and every letter is in its writer's font
+{ const HANDS = { dad: 'old', pilot: 'young' }, WHO = ['dad', 'pilot', 'nell', 'corrie', 'rook', 'pike', 'hale', 'sabre', 'ines', 'tully', 'irena'], books = new Map(), used = new Set(); say(LOG.length === STORY.length + 2, 'the log: a page for what was before, one a chapter and one for the last evening');
+  for (const [done, home, n] of [[0, 0, 1], [4, 0, 5], [10, 0, 11], [11, 0, 12], [11, 1, 13]]) say(pages(done, home) === n, `the log after ${done} chapters: ${pages(done, home)} pages`);
+  for (const w of WHO) say(readFileSync(new URL(`../assets/fonts/hand-${HANDS[w] || w}.woff2`, import.meta.url)).length > 5000, 'the handwriting of ' + w);
+  for (let m = 0; m < 1 << FLAGS.length; m++) for (const hp of [undefined, 20, 70, 100]) for (const prop of [0, 1]) for (const done of [3, 11]) { const tale = {}; FLAGS.forEach((k, i) => { tale[k] = m >> i & 1; }); for (let i = 1; i < 12; i++) { tale['hp' + i] = hp; tale['prop' + i] = prop; } let all = '';
+    for (let i = 0; i < pages(done, done > 10); i++) { const E = entry(i, tale, done); for (const l of E) used.add(l); say(E.length >= 3 && E.length <= 9 && E.reduce((s, l) => s + l[1].length, 0) < 760, `the log, page ${i}: ${E.length} lines, ${E.reduce((s, l) => s + l[1].length, 0)} letters`); say(done < 11 || i > 11 || E.at(-1)[3] === 'late', `page ${i}: he has written in the margin after the last chapter`); say(done > 10 || !E.some(l => l[3] === 'late'), `page ${i}: and not before`); all += E.map(l => l[1]).join(); }
+    books.set([m, hp, prop, done].join(), all); for (let n = 0; n <= 11; n++) for (const [, says] of LOOK) say(says.some(s => s[0] <= n && (!s[2] || s[2](tale))), 'the look round the house: a place with nothing to say'); }
+  for (const P of LOG) for (const l of P.lines) { say(WHO.includes(l[0]) && /^[ -~’é]+$/.test(l[1]), `the log: ${l[0]}, "${l[1].slice(0, 30)}": a hand or a letter that is not there`); say(used.has(l), `never on a page: ${l[1]}`); }
+  for (const [k, m] of FLAGS.map((k, i) => [k, 1 << i])) say(books.get([0, 70, 0, 11].join()) !== books.get([m, 70, 0, 11].join()), `the log does not change with ${k}`); say(books.get('0,20,0,11') !== books.get('0,100,0,11') && books.get('0,70,0,11') !== books.get('0,70,1,11'), 'nor with how it was flown');
+  for (const P of LOG) { const alone = new Map(); for (const [who, words, when] of P.lines) if (when) for (let m = 0; m < 1 << FLAGS.length; m++) { const t = {}; FLAGS.forEach((k, i) => { t[k] = m >> i & 1; }); if (when({ ...t, hp: 70, prop: 0, done: 11 })) alone.set(m, (alone.get(m) || 0) + 1); } say(new Set([...alone.values()]).size <= 3, P.day + ': some stories get a far fuller page than others'); } }
 // 2. chapter 10
 const n10 = STORY.find(d => d.id === 'n10'), BIG = 1e9;
 const open = key => { const B = new Battle(), s = startMission(n10, B, key), p = s.player, cues = []; const run = (secs, each) => { for (let t = 0; t < secs && s.status === 'running'; t += 1 / 60) { each?.(); updateMission(s, 1 / 60); for (const e of B.events) if (e.type === 'cue') cues.push(e.key); B.events.length = 0; } };
