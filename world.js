@@ -111,7 +111,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         vec3 sand = mix(mix(vec3(0.55, 0.49, 0.36), vec3(0.6, 0.43, 0.25), uClimate.y), vec3(0.86, 0.8, 0.66), uTropic) * (0.85 + 0.3 * nFine);
         vec2 onIsle = isle(vWp.xz);   // the islands by the bridge: how far to the road (isles.js)
         float bluff = smoothstep(0.13, 0.36, abs(coast.x) / max(abs(coast.y), 5.0)) * (1.0 - smoothstep(90.0, 190.0, coast.y));   // near the sea and high above it: rock, not beach
-        float trees = smoothstep(44.0, 104.0, coast.y + (nMid - 0.5) * 60.0) * smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0, 30.0, h) * (1.0 - 0.82 * uClimate.y) * (1.0 - open_) * (1.0 - onIsle.y);   // none on the lighthouse headland
+        float trees = smoothstep(44.0, 104.0, coast.y + (nMid - 0.5) * 60.0) * smoothstep(0.42 - 0.18 * uTropic, 0.58 - 0.18 * uTropic, nMid * 0.6 + nBig * 0.5) * (1.0 - smoothstep(1000.0, 1500.0, h)) * smoothstep(8.0 - 5.0 * uTropic, 30.0 - 22.0 * uTropic, h) * (1.0 - 0.82 * uClimate.y) * (1.0 - open_) * (1.0 - onIsle.y);   // none on the lighthouse headland
         float lush = smoothstep(0.42, 0.55, moist) * (1.0 - smoothstep(420.0, 1150.0, h + dA.x * 220.0)); vec3 turf = vec3(1.0);                             // photographs: grass where it is lush, alpine meadow where it is dry or high
         if (trees < 0.99) { turf = gnd(vWp.xz, dpx.xz, dpy.xz, soil_ > 0.5 ? 9.0 : uClimate.y > 0.5 ? 3.0 : lush > 0.5 ? 0.0 : 1.0, kN, kF); if (soil_ > 0.5) turf = max(turf, vec3(0.8)); if (uClimate.y < 0.5 && soil_ < 0.5 && abs(lush - 0.5) < 0.49) turf = mix(turf, gnd(vWp.xz, dpx.xz, dpy.xz, lush > 0.5 ? 1.0 : 0.0, kN, kF), min(lush, 1.0 - lush)); grass *= turf; }
         if (trees > 0.01) forest *= gnd(vWp.xz, dpx.xz, dpy.xz, 6.0, kN, kF);                                                             // tree crowns from above
@@ -128,7 +128,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           hedge_ = 1.0 - smoothstep(2.0, 4.5, edge - (nFine - 0.5) * 5.0); crop_ *= (fr < 0.3 ? rowsT * mix(vec3(1.0), sod_, kC) : fr < 0.55 || fr >= 0.75 ? sod_ : vec3(dot(rowsT, vec3(0.333))) * mix(vec3(1.0), sod_, kC)) * (0.9 + 0.2 * nFine);                              // crop, stubble or pasture, and bare furrows
           col = mix(col, mix(vec3(0.028, 0.055, 0.024) * mix(vec3(1.0), turf * 1.6, kC), crop_, 1.0 - hedge_), farm); hedge_ *= farm; }
         if (bluff > 0.01 && h < 18.0) sand = mix(sand, rock * textureGrad(uGround, vec3(vWp.xz / 37.0, 2.0), dpx.xz / 37.0, dpy.xz / 37.0).rgb * 4.0, bluff);
-        col = mix(sand, col, smoothstep(1.5, 8.0 + 9.0 * uTropic, h + nFine * 3.0));
+        col = mix(sand, col, max(smoothstep(1.5, 8.0 + 9.0 * uTropic, h + nFine * 3.0), uTropic * smoothstep(1.2, 3.0, h) * smoothstep(30.0, 62.0, coast.y + (nMid - 0.5) * 60.0 + (nFine - 0.5) * 14.0)));   // in the tropics the beach is wide, but behind it everything is overgrown
         vec3 rough_ = vec3(0.0); float tone = 1.0, stand = 0.0, hew = smoothstep(0.07, 0.16, slope), sheer = slope;   // on a slope the rock itself is laid, from the side it is seen from; what of it looks up carries grass or snow
         if (hew > 0.0) { vec3 w = pow(abs(nGeo), vec3(6.0)); w /= w.x + w.y + w.z; vec2 bend = vec2(nBig * 210.0, nMid * 14.0); vec4 c = vec4(0.0), t = vec4(0.0);
           crag(vWp.xy + bend, dpx.xy, dpy.xy, w.z, dCam, t); rough_ += vec3(t.y, t.z, 0.0); c += t; t = vec4(0.0); crag(vWp.zy + bend, dpx.zy, dpy.zy, w.x, dCam, t); rough_ += vec3(0.0, t.z, t.y); c += t; t = vec4(0.0); crag(vWp.xz + bend, dpx.xz, dpy.xz, w.y, dCam, t); rough_ += vec3(t.y, 0.0, t.z); c += t;
@@ -262,6 +262,10 @@ export function createSea(scene, renderer) { let relief = -1;
       }`,
     fragmentShader: `varying vec3 vWp; uniform sampler2D uDepth; uniform vec4 uReliefBox; uniform vec4 uShoal; uniform vec3 uDeep, uSand; uniform float uIce, uSheer;\n${AIR_GLSL}\n${DOTS_GLSL}\n${WATER_COMMON}${WAKE_GLSL}
 ${BOIL_GLSL}
+      // A sheet broken into plates: how far to the nearest side of this one (in cells), its own number, and which way that side lies.
+      vec4 floes(vec2 q) { vec2 c0 = floor(q), a = vec2(9.0), b = vec2(9.0); float d1 = 99.0, d2 = 99.0, id = 0.0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = c0 + vec2(float(i), float(j)); vec3 h = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9)))) * 43758.5453); vec2 r = c + 0.08 + 0.84 * h.xy - q; float d = dot(r, r); if (d < d1) { d2 = d1; b = a; d1 = d; a = r; id = h.z; } else if (d < d2) { d2 = d; b = r; } }
+        vec2 n = normalize(b - a); return vec4(dot(0.5 * (a + b), n), id, n); }
       void main() {
         vec3 v = cameraPosition - vWp; float dist = length(v); v /= dist; vec2 at = (vWp.xz - uReliefBox.xy) * uReliefBox.zw, coast = -textureLod(uDepth, at, 0.0).rg; float vDepth = coast.x, off = coast.y;   // off: metres from the shore
         vec2 g = vec2(0.0); float crest = 0.0;
@@ -303,11 +307,15 @@ ${BOIL_GLSL}
         col = mix(col, vec3(0.9) * light * 0.6, foam); float solid = mix(1.0, 1.0 - bare * (1.0 - foam), sheer); if (sheer > 0.0) col -= sheer * bare * uSand * light * 0.55 * (1.0 - foam);
         if (uIce > 0.0) { // winter: the shallows are frozen over, and beyond them the ice has broken into floes that thin out to sea
           float pack = clamp(1.5 - vDepth / 26.0, 0.0, 1.0), D = clamp(pack + smoothstep(0.34, 0.62, sNoise(vWp.xz * 0.0004 + 4.7) * 0.65 + sNoise(vWp.xz * 0.0017) * 0.35) * 0.9, 0.0, 1.0);
-          vec2 q = vWp.xz / 52.0 + (r3.yz + r4.yz) * 0.35, c0 = floor(q); float d1 = 9.0, d2 = 9.0, id = 0.0;
-          if (dist < 7000.0) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = c0 + vec2(float(i), float(j)); vec3 h = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9)))) * 43758.5453); float d = length(c + 0.15 + 0.7 * h.xy - q); if (d < d1) { d2 = d1; d1 = d; id = h.z; } else d2 = min(d2, d); }
-          float px = dist / 52000.0, gap = mix(0.42, 0.03, D), rim = d2 - d1 - gap, floe = smoothstep(-px, px + 0.015, rim) * step(id, D * 1.15), ice = mix(floe, D * D * 0.85, smoothstep(2500.0, 7000.0, dist)) * uIce * smoothstep(0.55, 0.1, churn); solid = mix(solid, 1.0, ice);
-          vec3 snowy = mix(vec3(0.3, 0.52, 0.6), vec3(0.78, 0.83, 0.88) * (0.86 + 0.28 * sNoise(vWp.xz * 0.13)), max(smoothstep(0.0, 0.09, rim), smoothstep(1500.0, 4000.0, dist)));   // blue at the edge where the sea washes it, snow on top
-          col = mix(col, snowy * (uSunCol * max(uSunDir.y, 0.05) * cs * sl * 0.95 + uZenith * 0.75 + uHaze * 0.12), ice); }
+          vec2 P = vWp.xz, L = uSunDir.xz * 1.8, torn = vec2(sNoise(P * 0.045), sNoise(P * 0.045 + 31.0)) - 0.5; float n6 = sNoise(P * 0.17) - 0.5, n2 = sNoise(P * 0.6 + 9.0) - 0.5, near = 1.0 - smoothstep(900.0, 2400.0, dist), fine = 1.0 - smoothstep(250.0, 900.0, dist);
+          // Plates as large as a field, straight where they cracked and ragged where they ground together; between them what broke off, in pieces as large as a house; some are young and grey, with hardly any snow on them.
+          vec4 A = dist < 7000.0 ? floes(P / 95.0 + torn * 0.3) : vec4(0.0), B = near > 0.0 ? floes(P / 21.0 + torn * 0.5) : vec4(0.0); float a = A.x - mix(0.3, 0.012, D) - 0.1 * max(0.0, torn.x) - n6 * 0.045 - n2 * 0.02 * near, b = B.x - mix(0.34, 0.07, D) - n6 * 0.16 - n2 * 0.1, pa = dist / 95000.0, pb = dist / 21000.0;
+          float plate = smoothstep(-pa, pa + 0.006, a) * step(A.y, D * 1.1), bit = smoothstep(-pb, pb + 0.03, b) * step(B.y, D * 0.95) * near, rim = plate > bit ? a * 95.0 : b * 21.0, young = plate > bit ? step(0.7, fract(A.y * 7.3)) : step(0.5, fract(B.y * 5.7)), ice = mix(max(plate, bit), D * D * 0.85, smoothstep(2500.0, 7000.0, dist)) * uIce * smoothstep(0.55, 0.1, churn);
+          float h0 = sNoise(P * 0.052) * 0.7 + n6 * 0.4 * fine, h1 = sNoise((P + L) * 0.052) * 0.7 + (sNoise((P + L) * 0.17) - 0.5) * 0.4 * fine, drift = sNoise(vec2(dot(P, vec2(0.8, 0.6)) * 0.018, dot(P, vec2(-0.6, 0.8)) * 0.11)), ridge = smoothstep(0.035, 0.0, abs(sNoise(P * 0.0136 + torn * 0.12) - 0.5)) * smoothstep(0.35, 0.6, sNoise(P * 0.05 + 3.0)) * near * step(bit, plate);   // drifts, and ridges where two plates pushed one another up
+          float slope = clamp((h0 - h1) * 5.0 * near + exp(-max(rim, 0.0) * 0.9) * dot(plate > bit ? A.zw : B.zw, normalize(uSunDir.xz + 1e-4)) * 0.9 * near + ridge * (n6 + n2) * 2.0, -0.75, 0.9);
+          vec3 snowy = mix(vec3(0.8, 0.84, 0.88) * (0.84 + 0.2 * drift + 0.12 * n2 * fine), mix(vec3(0.2, 0.3, 0.35), vec3(0.62, 0.69, 0.74), smoothstep(0.42, 0.68, drift + n6 * 0.3)), young * near * (1.0 - ridge)); snowy = mix(vec3(0.3, 0.5, 0.57), snowy, max(smoothstep(0.0, 1.6, rim + n2 * 1.5), smoothstep(1500.0, 4000.0, dist)));   // wet and blue at the edge, where the sea washes it
+          col = mix(col, vec3(0.06, 0.2, 0.22) * light, 0.7 * near * (1.0 - ice) * smoothstep(-4.5, 0.0, a * 95.0) * step(A.y, D * 1.1) * uIce); solid = mix(solid, 1.0, ice);   // its foot under water
+          col = mix(col, snowy * (uSunCol * max(uSunDir.y, 0.05) * cs * sl * 0.95 * (1.0 + slope) + uZenith * 0.75 * (1.0 + 0.25 * slope) + uHaze * 0.12), ice); }
         col = mix(mix(uSand * light * 0.9, vec3(0.0), sheer), col, edge); solid = mix(1.0 - sheer, solid, edge);   // and what is really beach, though the coarse far mesh dips under the water there, is painted as beach
         gl_FragColor = solid > 0.003 ? vec4(applyAir(col / solid, vWp) * solid, solid) : vec4(0.0);
       }` });
