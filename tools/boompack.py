@@ -6,10 +6,11 @@ import numpy as np
 from PIL import Image
 src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); N, ROWS, LIFT, Q = 256, 6, 2.2, 68
 BOOKS = [('burst', 60, 4.2, 1.7), ('blast', 60, 6.0, 1.7), ('billow', 40, 6.5, 1.2), ('flame', 48, 3.2, 1.0), ('splash', 44, 3.8, 1.3)]   # name, frames, seconds, early (as in boom.py)
-books, tiles = {}, []
+books, tiles = {}, []; old = json.load(open(f'{out}/books.json')) if os.path.exists(f'{out}/books.json') else None
 for name, n, secs, early in BOOKS:
-    files = sorted(glob.glob(f'{src}/{name}_*.npy')); P = [np.load(f).astype('f4') for f in files]; info = json.load(open(f'{src}/{name}.json')); wide = info['wide']
-    if not P: continue
+    files = sorted(glob.glob(f'{src}/{name}_*.npy')); P = [np.load(f).astype('f4') for f in files]
+    if not P: books[name] = old['books'][name]; assert books[name]['at'] // ROWS * ROWS * 8 >= len(tiles), 'a book that is not made anew keeps its sheets: only the first ones can be replaced alone'; continue
+    info = json.load(open(f'{src}/{name}.json')); wide = info['wide']
     if name == 'flame': k = len(P) - n; P = [P[i + k] if i < n - k else P[i + k] * (1 - w) + P[i + k - n] * w for i in range(n) for w in [(i - n + k + 1) / (k + 1)]]; wide = wide[:n]   # the last frames run over into the ones before the first: it goes round without a jump
     peak = []; books[name] = dict(at=len(tiles) // 8, n=len(P), secs=secs, early=early, tall=round(info['tall'], 4), wide=wide[:len(P)], peak=peak)
     for a in P:
@@ -21,4 +22,4 @@ for s in range(0, len(tiles), 8 * ROWS):
     im = Image.new('L', (N * 8, N * ROWS))
     for i, t in enumerate(tiles[s:s + 8 * ROWS]): im.paste(t, (i % 8 * N, i // 8 * N))
     p = f'{out}/{s // (8 * ROWS)}.webp'; im.convert('RGB').save(p, quality=Q, method=6); total += os.path.getsize(p)
-json.dump(dict(rows=ROWS, frames=len(tiles) // 8, books=books), open(f'{out}/books.json', 'w'), separators=(',', ':')); print({k: (b['at'], b['n']) for k, b in books.items()}, 'sheets', -(-len(tiles) // (8 * ROWS)), total // 1024, 'kB')
+json.dump(dict(rows=ROWS, frames=max(b['at'] + b['n'] for b in books.values()), books=books), open(f'{out}/books.json', 'w'), separators=(',', ':')); print({k: (b['at'], b['n']) for k, b in books.items()}, 'sheets', -(-len(tiles) // (8 * ROWS)), total // 1024, 'kB')
