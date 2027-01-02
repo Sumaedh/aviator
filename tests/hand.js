@@ -20,6 +20,8 @@ window.Hand = class {
     if (t?.alive) { const r = t.pos.distanceTo(p.pos), d = r < 1800 && t.spec ? window.__lead(p.pos, p.vel, t.pos, t.vel, p.spec.gun.speed, new V()) : new V().copy(t.pos).sub(p.pos).normalize(); Object.assign(s, { r, ty: Math.atan2(d.x, -d.z), tp: Math.asin(Math.max(-1, Math.min(1, d.y))), off: Math.acos(Math.min(1, d.dot(f))) }); }
     const o = S_(), N = o?.type === 'land' && window.__strip?.(p, o.arg === 'deck'); if (N) s.land = { ...N, v: p.ias, path: Math.atan2(p.vel.y, Math.hypot(p.vel.x, p.vel.z)), down: p.gearDown, flaps: p.flapsDown, on: p.onGround, thr: p.input.throttle };
     const G = window.__easy && p.ez; if (G && G.at && G.kind && G.kind !== 'air') { const d = new V().copy(G.at).sub(p.pos), r = d.length(); Object.assign(s, { go: G.kind, r: null, gy: Math.atan2(d.x, -d.z), gp: Math.asin(Math.max(-1, Math.min(1, d.y / r))), gr: r, goff: Math.acos(Math.max(-1, Math.min(1, d.dot(f) / r))) }); } if (G) s.ready = G.ready;
+    else if (!N) { const M = window.__mission(), g = (o?.type === 'gates' || M.race) && M.gates[M.gate], h = !g && t?.alive && !t.spec && t, to = g || h?.pos; if (to) { const d = new V(to.x, to.y, to.z).sub(p.pos), r = d.length(); Object.assign(s, { r: null, mark: { gate: !!g, r, flat: Math.hypot(d.x, d.z), y: Math.atan2(d.x, -d.z), p: Math.asin(Math.max(-1, Math.min(1, d.y / r))), off: Math.acos(Math.max(-1, Math.min(1, d.dot(f) / r))) } });   // a gate or something on the ground
+      if (h && p.weapon !== 'aam' && p.stores[p.weapon] > 0) { const k = p.weapon === 'rocket', vel = p.vel.clone().addScaledVector(k ? f : new V(0, -1, 0).applyQuaternion(p.quat), k ? 25 : 4), q = new V(), secs = B.fall({ kind: p.weapon, pos: p.pos, vel }, q); s.mark.red = !!B.under(q, p.weapon, p.team, secs); q.sub(p.pos); s.mark.cy = Math.atan2(q.x, -q.z); s.mark.cp = Math.asin(q.y / q.length()); } } }   // the cross where it would strike, and whether it is red
     this.q.push(s); while (this.q.length > 1 && this.q[1].t <= this.t - L.see) this.q.shift(); const e = { ...this.q[0] }, m = this.q[Math.min(this.q.length - 1, 6)];
     if (e.r != null && m.r != null && m.t > e.t && Math.abs(m.r - e.r) < 60) { const k = L.see * 0.8 / (m.t - e.t), c = x => Math.max(-0.35, Math.min(0.35, x)); e.ty += c(wrap(m.ty - m.ay - e.ty + e.ay) * k); e.tp += c((m.tp - m.ap - e.tp + e.ap) * k); }   // a person sees which way he is moving and leads him
     if ((this.think -= dt) <= 0) { this.think = L.every * (0.7 + Math.random() * 0.6); this.nx = this.nx * 0.85 + (Math.random() - 0.5) * L.off * 1.8; this.ny = this.ny * 0.85 + (Math.random() - 0.5) * L.off * 1.8; this.decide(e, p, B); if (A) { this.want.yaw -= e.ay; this.want.pitch -= e.ap; } }   // with a mouse he steers by what he sees: how far the mark is from the circle
@@ -51,6 +53,21 @@ window.Hand = class {
     const dy = wrap(yaw - e.yaw), de = path - n.path; A.off = Math.max(-0.15, Math.min(0.2, A.off + de * L.every * 0.9)); S.yaw = yaw; S.pitch = path + (window.__glide ? 0 : A.off);   // the mouse: the little circle of the flight path is put where it should go
     S.x = Math.abs(dy) < 0.015 ? 0 : Math.max(-1, Math.min(1, dy * 2.6)); S.y = Math.abs(de) < 0.012 ? 0 : Math.max(-0.5, Math.min(0.5, de * 4 + path));
   }
+  // Through a gate, or at a target on the ground: he puts the cross on it, lets go when it turns red, pulls out past it and comes round again.
+  mark(e, p) {
+    const L = this.L, m = e.mark, jet = p.spec.jet, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), A = this.run_ ??= { out: 0, t: 0 }; let yaw = m.y + this.nx, pitch = m.p + this.ny, thr = 1, gun = false;
+    if (m.gate) { if (A.out > 0) { A.out -= L.every; yaw = e.yaw; pitch = 0.05; } else if (m.off > 1.2 && m.r < (jet ? 1800 : 700)) A.out = jet ? 5 : 4; if (m.off > 0.5 && m.r < (jet ? 3500 : 1400)) thr = -1; }   // too close to get round to it: on a little, then back
+    else { const up = jet ? 700 : 400, far = jet ? 4200 : 2200;
+      if (A.out > 0) { A.out -= L.every; if (m.r > far * 1.15) A.out = 0; yaw = e.yaw; pitch = Math.max(-0.05, Math.min(0.3, (up - e.agl) / 900)); }
+      else if (m.off > 1 && m.r < far * 0.6 || e.agl + e.up * 2.6 < 60) { A.out = 14; this.key('Space', false); yaw = e.yaw; pitch = 0.35; }
+      else if (m.r > far) pitch = Math.max(-0.1, Math.min(0.2, (up - e.agl) / 900));
+      else { const has = p.stores[p.weapon] > 0 && p.weapon !== 'aam'; if (has && m.cy != null && m.off < 0.5) { yaw = e.yaw + wrap(m.y - m.cy) + this.nx; if (p.weapon === 'rocket') pitch = e.pitch + m.p - m.cp + this.ny; else pitch = Math.max(-0.25, Math.min(0, (up * 0.6 - e.agl) / 900)); } gun = m.off < 0.03 * L.shoot && m.r < 1100 && p.ammo > 0;
+        if (m.red && (A.t += L.every) > L.shot * 0.5) { this.tap('Enter'); A.t = -0.5; } else if (!m.red) A.t = Math.min(A.t, 0); } 
+      if ((A.pick = (A.pick || 0) + L.every) > 1.2 && (p.weapon === 'aam' || !p.stores[p.weapon]) && (p.stores.rocket > 0 || p.stores.bomb > 0)) { A.pick = 0; this.tap('KeyR'); } }
+    if (this.warn && this.t - this.warn > 0.3 && !m.gate) yaw = m.y + 1.2;
+    if (e.agl < (jet ? 200 : 90) && e.up < 0 && (!m.gate || m.p > -0.02)) pitch = Math.max(pitch, 0.1);
+    const dy = wrap(yaw - e.yaw), on = Math.abs(dy) < 0.02; this.want = { yaw, pitch, x: on ? 0 : Math.max(-1, Math.min(1, dy * 2.6)), y: Math.abs(pitch) < 0.02 ? 0 : Math.max(-1, Math.min(1, pitch / 0.95 + (Math.abs(dy) < 0.4 ? (pitch - e.pitch) * 0.8 : 0))), thr, gun };
+  }
   decide(e, p, B) {
     const L = this.L, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), jet = p.spec.jet, low = __mission().run?.has('low') ? (jet ? 850 : 460) : 1e9;
     if (e.warn && !this.warn) { this.warn = this.t; this.react = Math.random() < L.flare ? 0.2 + Math.random() * 0.5 : 9; } if (!e.warn) this.warn = 0;
@@ -59,7 +76,9 @@ window.Hand = class {
     if (e.go) {   // a gate, a target on the ground or the runway: he pushes toward it until it is ahead and lets go
       const dy = wrap(e.gy + this.nx - e.yaw), dp = e.gp + this.ny, on = e.goff < (e.go === 'gate' ? 0.06 : 0.12); this.want = { yaw: e.gy, pitch: e.gp, x: on ? 0 : Math.max(-1, Math.min(1, dy * 2.6)), y: on || e.go !== 'gate' ? 0 : Math.max(-1, Math.min(1, dp / 0.95)), thr: 1, gun: false };
       if (e.ready && e.w !== 'aam' && (this.fireT = (this.fireT || 0) + L.every) > L.shot * 0.5) { this.tap('Enter'); this.fireT = -0.6; } return; }
-    if (p.onGround) { this.want = { yaw: e.yaw, pitch: 0.2, x: 0, y: 0, thr: 1, gun: false }; return; }
+    if (p.onGround || (e.agl < 60 && p.gearDown)) { const go = e.ias > p.spec.vStall * 1.2; this.want = { yaw: e.yaw, pitch: go ? 0.2 : 0, x: 0, y: go ? 0.25 : 0, thr: 1, gun: false }; return; }
+    if (p.gearDown && (this.gearT = (this.gearT || 0) + L.every) > 1.5) { this.gearT = 0; this.tap('KeyG'); }
+    if (e.mark) return this.mark(e, p);
     if (e.r == null) { this.tap('KeyT'); this.want = { yaw: e.yaw, pitch: 0.05, x: 0, y: 0, thr: 1, gun: false }; return; }
     if (this.L && !p.target?.spec?.bomber && B.aircraft.some(a => a.alive && a.team !== p.team && !a.waiting && a.spec.bomber) && (this.pickT = (this.pickT || 0) + L.every) > 1) { this.pickT = 0; this.tap('KeyT'); }   // bombers first, as he is told
     let ty = e.ty + this.nx, tp = e.tp + this.ny; if (e.r > 4000) tp = Math.max(-0.3, Math.min(0.35, tp));

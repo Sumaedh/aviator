@@ -48,6 +48,7 @@ function strikes(ac, x, y, z, vx, vy, vz, dt, grow) {
   if (first === Infinity) return -1; at_.addScaledVector(way_, first); return first;
 }
 
+const FLAK = 0.6;   // Assisted: what guns and missiles on the ground do to the player. He has to come slowly and in a straight line to hit anything down there
 export class Battle {
   constructor() { this.air = { x: 0, z: 0, gust: 0 }; this.env = { surface, wind: (pos, out, agl, fog) => this.wind(pos, out, agl, fog) }; this.b = { p: new Float32Array(MAXB * 3), v: new Float32Array(MAXB * 3), life: new Float32Array(MAXB), dmg: new Float32Array(MAXB), team: new Uint8Array(MAXB), owner: new Int16Array(MAXB), born: new Float32Array(MAXB), glow: new Uint8Array(MAXB) }; this.reset(); }
   reset() { this.air.x = this.air.z = this.air.gust = 0; this.aircraft = []; this.bench = []; this.ground = []; this.missiles = []; this.flares = []; this.events = []; this.nb = 0; this.time = 0; this.harm = 1; this.era = 'jet'; this.kills = [0, 0]; }
@@ -131,7 +132,7 @@ export class Battle {
     this.events.push({ type: 'explosion', pos: ac.pos.clone(), vel: ac.vel.clone(), size: 14 * Math.sqrt(ac.spec.scale || 1) });
   }
   // Online, each player's own machine decides what their weapons hit: a remote player's shots only draw sparks here, and hits on a remote player are sent to them.
-  hurt(ac, n, by, how) { n *= this.harm * (ac.tough || 1); if (by && by.player && ac.alive) this.events.push({ type: 'mark' });   // the player's own rounds and missiles tell
+  hurt(ac, n, by, how) { n *= this.harm * (ac.tough || 1); if (!by && ac.player && ac.assist && !this.net && (how === 'guns' || how === 'missile')) n *= FLAK; if (by && by.player && ac.alive) this.events.push({ type: 'mark' });   // the player's own rounds and missiles tell
     if (ac.ace && by?.player && ac.alive && !ac.told) { ac.told = true; this.events.push({ type: 'taunt', ac, what: 'hurt' }); } if (ac.player && by?.ace && !by.gloat) { by.gloat = true; this.events.push({ type: 'taunt', ac: by, what: 'hit' }); }
     if (ac.spared && !(ac.yields && by?.player)) n = Math.min(n, Math.max(0, ac.hp - ac.spec.hp * 0.25));   /* `yields`: he has given up, and only the player can finish him (chapter 10) */ if (this.net) { if (by && by.remote) return; if (ac.remote) { if (by && (by.player || by.bot)) this.net.hit(ac, n, how, by); return; } }
     const was = ac.alive; if (ac.damage(n) && was) this.killed(ac, by, how); else if (ac.player) this.events.push({ type: 'hit', pos: ac.pos, by, how, n }); }
@@ -155,7 +156,7 @@ export class Battle {
   }
   weapons(ac, dt) {
     const s = ac.spec, tr = ac.trigger;
-    ac.fireT -= dt; ac.flareT -= dt; if (ac.reload > 0 && (ac.reload -= dt) <= 0 && !ac.ammo) { ac.ammo = Math.round(s.gun.ammo * 0.35); this.events.push({ type: 'loaded' }); } if (ac.rearm > 0 && (ac.rearm -= dt) <= 0 && !ac.stores.aam) { ac.stores.aam = PAIR; this.events.push({ type: 'armed', what: 'aam' }); }
+    ac.fireT -= dt; ac.flareT -= dt; if (ac.chaff > 0 && (ac.chaff -= dt) <= 0 && !ac.flares) { ac.flares = Math.min(8, s.flares); this.events.push({ type: 'armed', what: 'flares' }); } if (ac.reload > 0 && (ac.reload -= dt) <= 0 && !ac.ammo) { ac.ammo = Math.round(s.gun.ammo * 0.35); this.events.push({ type: 'loaded' }); } if (ac.rearm > 0 && (ac.rearm -= dt) <= 0 && !ac.stores.aam) { ac.stores.aam = PAIR; this.events.push({ type: 'armed', what: 'aam' }); }
     if (ac.rack > 0 && (ac.rack -= dt) <= 0) { const S = s.stores; ac.stores.rocket = Math.ceil(S.rocket * MORE); ac.stores.bomb = Math.ceil(S.bomb * MORE); this.events.push({ type: 'armed', what: 'rocket' }); }   // the player's guns come back: without this a long fight could be neither won nor lost
     if (tr.gun && ac.ammo > 0) {
       ac.gunAcc += s.gun.rate * dt; let n = 0;
@@ -185,7 +186,7 @@ export class Battle {
     if (tr.flare && ac.flareT <= 0 && ac.flares > 0) {
       ac.flareT = 0.2; let fl;                                                                              // a dispenser on each side fires at once: the pair goes out and down from the aircraft, then drag takes them back along its wake
       for (const side of [-1, 1]) { if (ac.flares <= 0) break; ac.flares--; fl = { pos: a.set(side * 1.2, -0.6, 2).applyQuaternion(ac.quat).add(ac.pos).clone(), vel: a.set(side * (20 + rnd(5)), -15 + rnd(4), 4 + rnd(4)).applyQuaternion(ac.quat).add(ac.vel).clone(), life: 4.4 + rnd(0.5), age: 0, owner: ac }; this.flares.push(fl); }
-      this.events.push({ type: 'flare', ac });
+      this.events.push({ type: 'flare', ac }); if (!ac.flares && ac.player && !ac.realistic && !this.net) { ac.chaff = REARM; this.events.push({ type: 'spent', what: 'flare', secs: REARM }); }   // like missiles: a few more after a while
       for (const m of this.missiles) if (m.alive && m.target === ac && Math.random() < (ac.ez && !this.net ? 0.6 : ac.ab > 0.5 ? 0.22 : 0.4) * (m.owner.player && m.owner.assist ? 0.3 : 1)) m.target = fl;   // decoyed. Yours in Assisted less often: a pilot let go three pairs for each missile, and three in four of yours went after a flare
     }
   }
@@ -369,7 +370,7 @@ export class Battle {
   hurtGround(g, n, by) {
     if (!g.alive || (g.armour && n < 120)) return; g.hp -= n;   // steel doors a hand thick: a bomb close by or nothing
     if (by && by.player) this.events.push({ type: 'mark' });
-    if (g.hp <= 0) { g.alive = false; this.kills[g.team ? 0 : 1]++; if (by && by.spec) by.groundKills = (by.groundKills || 0) + 1; this.events.push({ type: 'groundkill', g, by }); this.events.push({ type: 'explosion', pos: g.pos.clone(), size: g.kind === 'fuel' ? 45 : g.kind === 'ship' ? 60 : g.kind === 'tunnel' ? 90 : 18, burn: true, ground: g.kind !== 'ship' });
+    if (g.hp <= 0) { g.alive = false; this.kills[g.team ? 0 : 1]++; if (by && by.spec) by.groundKills = (by.groundKills || 0) + 1; this.events.push({ type: 'groundkill', g, by }); if (g.kind === 'radar' && !this.ground.some(o => o.alive && o.kind === 'radar' && o.team === g.team)) { let n = 0; for (const o of this.ground) if (o.alive && o.kind === 'sam' && o.team === g.team && !o.ridge) { o.blind = true; n++; } if (n) this.events.push({ type: 'blind' }); } this.events.push({ type: 'explosion', pos: g.pos.clone(), size: g.kind === 'fuel' ? 45 : g.kind === 'ship' ? 60 : g.kind === 'tunnel' ? 90 : 18, burn: true, ground: g.kind !== 'ship' });
       for (const o of this.ground) if (o.parent === g) o.alive = false; }
   }
 
@@ -381,7 +382,7 @@ export class Battle {
         const to = g.path[g.leg || 0]; a.set(to[0] - g.pos.x, 0, to[1] - g.pos.z); const dist = a.length();
         if (dist < 15) g.leg = ((g.leg || 0) + 1) % g.path.length; else { a.divideScalar(dist); g.pos.addScaledVector(a, 11 * dt); g.heading = Math.atan2(a.x, -a.z); g.pos.y = (g.base = Math.max(0, terrainHeight(g.pos.x, g.pos.z))) + 2; }
       }
-      if (g.kind !== 'aaa' && g.kind !== 'sam') continue;
+      if (g.kind !== 'aaa' && (g.kind !== 'sam' || g.blind)) continue;   // blind: its radar is gone
       g.t -= dt;
       let best = null, bd = g.range;
       if (g.ridge && (g.peek = (g.peek || 0) - dt) > 0) { best = g.aim?.alive ? g.aim : null; if (best) bd = best.pos.distanceTo(g.pos); }   // (looking is a walk over the land: four times a second is enough)
@@ -532,15 +533,15 @@ export class Battle {
     }
     ac.target = best;
   }
-  // Player's target key: the enemy nearest to the nose, or the next one after the current.
+  // Player's target key: the enemy nearest to the nose, and pressed again within four seconds the nearest of those not shown yet. Whoever the orders name comes before the rest.
   cycleTarget(ac, next) {
     const fwdv = ac.forward(f), list = [];
     for (const o of this.aircraft) if (o.alive && o.team !== ac.team) list.push(o);
     for (const g of this.ground) if (g.alive && g.team !== ac.team && !g.parent && !g.quiet) list.push(g);
-    const key = o => { c.copy(o.pos).sub(ac.pos); const dist = c.length(); return Math.acos(clamp(c.dot(fwdv) / dist, -1, 1)) + dist / 20000; };
+    const key = o => { c.copy(o.pos).sub(ac.pos); const dist = c.length(); return Math.acos(clamp(c.dot(fwdv) / dist, -1, 1)) + dist / 20000 + (o.tag ? 0 : 0.5); };
     list.sort((x, y) => key(x) - key(y));
     if (!list.length) return ac.target = null;
-    const i = list.indexOf(ac.target);
-    return ac.target = next && i >= 0 ? list[(i + 1) % list.length] : list[0];
+    if (!next) return ac.target = list[0]; const seen = ac.shown ??= []; if (!(this.time - ac.shownAt < 4)) seen.length = 0; ac.shownAt = this.time; seen.push(ac.target); let t = list.find(o => !seen.includes(o));
+    if (!t) { seen.length = 0; seen.push(ac.target); t = list.find(o => o !== ac.target) || list[0]; } return ac.target = t;
   }
 }
