@@ -1,16 +1,9 @@
-# The skin of a Rocketbox head: python3 skin.py <head_color> <head_normal> <head_specular> <out prefix>, or python3 skin.py pores <out.png>. Called by people.mjs.
+# The skin of a Rocketbox head: python3 skin.py <head_color> <head_normal> <head_specular> <out prefix>. Called by people.mjs.
 # Out: <prefix>color.png (teeth and the whites of the eyes evened out), <prefix>normal.png, <prefix>orm.png: red says where bare skin is (people.js gives it pores and lets light through it), green how rough each spot is.
 import sys, numpy as np
 from PIL import Image, ImageFilter
 rng = np.random.default_rng(4)
 def blur(a, r): f = np.fft.fft2(a); n = a.shape[0]; k = np.fft.fftfreq(n); return np.real(np.fft.ifft2(f * np.exp(-2 * (np.pi * r) ** 2 * (k[:, None] ** 2 + k[None] ** 2))))
-if sys.argv[1] == 'pores':   # a tile that repeats: small pits at uneven distances joined by fine creases, as a normal map
-    n = 512; h = np.zeros((n, n)); g = 40; y, x = np.mgrid[:n, :n]; d1 = np.full((n, n), 9e9); d2 = d1.copy()
-    for i in range(g):
-        for j in range(g):
-            cx, cy = (i + rng.uniform(.1, .9)) * n / g, (j + rng.uniform(.1, .9)) * n / g; dx = np.abs(x - cx); dy = np.abs(y - cy); d = np.minimum(dx, n - dx) ** 2 + np.minimum(dy, n - dy) ** 2; d2 = np.where(d < d1, d1, np.minimum(d2, d)); d1 = np.minimum(d1, d); h -= rng.uniform(.4, 1) * np.exp(-d / rng.uniform(3, 7))
-    h += .55 * np.clip((np.sqrt(d2) - np.sqrt(d1)) / 5, 0, 1); h += .5 * blur(rng.standard_normal((n, n)), 5) * 14; h = blur(h, .8); gx = np.roll(h, -1, 1) - np.roll(h, 1, 1); gy = np.roll(h, -1, 0) - np.roll(h, 1, 0); k = .9
-    v = np.stack([-gx * k, gy * k, np.ones_like(h)], -1); v /= np.linalg.norm(v, axis=-1, keepdims=True); Image.fromarray((v * 127.5 + 127.5).astype('uint8')).save(sys.argv[2]); sys.exit()
 SPOTS = [(.36, .33), (.64, .33), (.5, .17), (.5, .6), (.42, .42), (.58, .42)]   # places on a head's picture that are bare skin on everybody
 if sys.argv[1] == 'hands':   # python3 skin.py hands <body_color> <the body's own head_color> <the new head_color> <out.png>: hands and forearms take the new head's colour
     lin = lambda f: (np.asarray(Image.open(f).convert('RGB')).astype(np.float32) / 255) ** 2.2; a = lin(sys.argv[2]); n = a.shape[0]
