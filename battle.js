@@ -11,6 +11,7 @@ export const GROUND = { // hp, hit radius (or half width, height and half depth 
   fuel: { hp: 40, r: 11, box: [12, 17, 12] }, radar: { hp: 40, r: 9, box: [10, 20, 10] }, hangar: { hp: 140, r: 20, box: [46, 19, 32] }, tunnel: { hp: 300, r: 15, box: [15, 15, 9], armour: true }, ship: { hp: 520, r: 42, box: [12, 18, 78] }
 };
 const WILD = 2.5;   // how much wider flak scatters around a player in Assisted, whatever he flies with: he comes in straight
+const LOOSE = 2;   // the same for a bomber's gunners: two turrets took a whole aircraft in five seconds from whoever sat close behind
 const PLAIN = {};   // nobody in particular
 export const SKILL = { rookie: { pull: 0.6, aim: 0.035, react: 1.4, burst: 0.5 }, veteran: { pull: 0.82, aim: 0.02, react: 0.7, burst: 0.8 }, ace: { pull: 1, aim: 0.011, react: 0.3, burst: 1.2 } };
 const WEAPON = {
@@ -145,14 +146,14 @@ export class Battle {
   // A bomber's turrets. Each has a gunner, who takes the nearest enemy the guns can be turned on, swings them onto where it is going to be (never quite steadily) and fires in bursts.
   gunners(ac, dt) {
     const g = ac.spec.gun;
-    for (let k = 0; k < ac.turrets.length; k++) { const S = ac.turrets[k], T = S.T, F = T.field; let yaw = 0, up = 0, near = g.reach;
+    for (let k = 0; k < ac.turrets.length; k++) { const S = ac.turrets[k], T = S.T, F = T.field; let yaw = 0, up = 0, near = g.reach, who = null;
       muzzle(T, S, S.side, a, d); a.applyQuaternion(ac.quat).add(ac.pos); qi.copy(ac.quat).invert();
       if (!ac.ai.noGuns) for (const o of this.aircraft) { if (!o.alive || o.team === ac.team) continue; const r = o.pos.distanceTo(a); if (r > near || (r > 180 && ac.fog + o.fog > 0.9)) continue;
-        leadDirection(a, ac.vel, o.pos, o.vel, g.speed, b).applyQuaternion(qi); const y = T.aft ? Math.atan2(b.x, b.z) : Math.atan2(-b.x, -b.z), u = Math.asin(clamp(b.y, -1, 1)); if (Math.abs(y) > F[0] || u < F[1] || u > F[2]) continue; near = r; yaw = y; up = u; }
+        leadDirection(a, ac.vel, o.pos, o.vel, g.speed, b).applyQuaternion(qi); const y = T.aft ? Math.atan2(b.x, b.z) : Math.atan2(-b.x, -b.z), u = Math.asin(clamp(b.y, -1, 1)); if (Math.abs(y) > F[0] || u < F[1] || u > F[2]) continue; near = r; yaw = y; up = u; who = o; }
       const seen = near < g.reach, w = this.time + k * 2.1 + ac.idx; if (seen) { yaw += 0.024 * Math.sin(w * 1.7); up += 0.02 * Math.sin(w * 2.3); }
       let dy = yaw - S.yaw; if (F[0] > 3) dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const du = up - S.up, turn = 1.6 * dt; S.yaw += clamp(dy, -turn, turn); S.up += clamp(du, -turn, turn);
       S.t -= dt; if (!seen) continue; if (S.t < -0.9) S.t = 1.3; if (S.t <= 0 || Math.abs(dy) + Math.abs(du) > 0.06 || (S.acc += g.rate * dt) < 1) continue;
-      S.acc -= 1; S.side = -S.side; muzzle(T, S, S.side, a, d); this.shoot(ac, a.applyQuaternion(ac.quat).add(ac.pos), d.applyQuaternion(ac.quat), g, ac.idx); this.events.push({ type: 'gun', ac, n: 1, turret: S }); }
+      S.acc -= 1; S.side = -S.side; muzzle(T, S, S.side, a, d); this.shoot(ac, a.applyQuaternion(ac.quat).add(ac.pos), d.applyQuaternion(ac.quat), who.player && who.assist && !this.net ? g.loose ||= { ...g, spread: g.spread * LOOSE } : g, ac.idx); this.events.push({ type: 'gun', ac, n: 1, turret: S }); }
   }
   weapons(ac, dt) {
     const s = ac.spec, tr = ac.trigger;
@@ -280,9 +281,9 @@ export class Battle {
     const turn = Math.atan2(Math.sin(h - h0), Math.cos(h - h0)); ac.meets = this.trace(ac, h, g, hard * 0.8, 0.35, 8, clamp(ac.agl * 0.4, 2, 12)); if (ac.meets > (ac.saving && g > -0.1 ? 7 : 8) && (!ac.saving || v.y > -1)) { ac.saving = 0; return false; }
     const his = Math.abs(turn) > 0.05 && calm && (Math.abs(bank) > 0.3 || Math.abs(ac.omega.z) > 0.5) ? Math.sign(turn) : 0, W = ac.way ??= [0, 0];
     const gain = up => s.power && up > 0.5 ? -0.5 : up / 2;   // what a climb is worth beside a turn: a propeller fighter pays for it with the speed it needs for the next wall
-    const roll = side => L.wait + Math.abs(bank - Math.sign(side || 0) * 1.3) / s.pMax * 1.2;
+    const fast = 0.6 * clamp((V - 310) / 40, 0, 1), roll = side => L.wait + fast + Math.abs(bank - Math.sign(side || 0) * 1.3) / s.pMax * 1.2;   // fast: at full speed a loaded jet needs a second until the pull is there, and covers 350 m in it. Not in the fjord (up to 310 m/s), where there is always a wall ahead
     if (!ac.saving && Math.abs(bank) > 0.8 && ac.meets > (s.power && Math.abs(bank) < 1.6 && g0 > 0 ? 1.3 : 0.8) * (L.wait + Math.abs(bank) / s.pMax * 1.2 + clamp(0.5 - g0, 0.1, 2) * V / (easy - 1) / G)) return false;   // not soon enough to matter. Turned, not diving, into a wall at 75 degrees of bank a propeller fighter needs longer than the sum says: the roll back costs the turn as well
-    if (!ac.saving || (ac.meets > (V < s.vStall * 2.6 ? 7 : 4) && g > -0.25 && ac.held++ > 30)) for (let i = -1; i < OUT.length; i++) { const k = i < 0 ? ac.open || 0 : i, [side, climb] = OUT[k], mine = his && (side == null || Math.sign(side) === his); if (this.trace(ac, side == null ? h : h0 + side, Math.max(climb, side == null ? g : 0), mine ? clamp(0.7 * nA, 1.5, s.gMax * 0.65) : easy, (mine ? 0.3 + Math.abs(bank - his * 1.3) / s.pMax : roll(side)) + (ac.saving ? 0.3 : 0), Math.abs(bank) > 0.3 && Math.abs(bank) < 2 && !s.power ? 4 : 7, mine ? 10 : room) === 99) { ac.open = k; ac.saving = 0; return false; } }
+    if (!ac.saving || (ac.meets > (V < s.vStall * 2.6 ? 7 : 4) && g > -0.25 && ac.held++ > 30)) for (let i = -1; i < OUT.length; i++) { const k = i < 0 ? ac.open || 0 : i, [side, climb] = OUT[k], mine = his && (side == null || Math.sign(side) === his); if (this.trace(ac, side == null ? h : h0 + side, Math.max(climb, side == null ? g : 0), mine ? clamp(0.7 * nA, 1.5, s.gMax * 0.65) : easy, (mine ? 0.3 + Math.abs(bank - his * 1.3) / s.pMax + fast : roll(side)) + (ac.saving ? 0.3 : 0), Math.abs(bank) > 0.3 && Math.abs(bank) < 2 && !s.power ? 4 : 7, mine ? 10 : room) === 99) { ac.open = k; ac.saving = 0; return false; } }
     if (!ac.saving || (ac.saving += 1) > 15) { ac.helped = this.time; if (!ac.saving) ac.held = 0; let best = ac.saving ? this.trace(ac, W[0], W[1], hard, 0.2, 6, 3) + 0.5 + gain(W[1]) : -1; ac.saving = 1;   // looked at again four times a second; a way once taken is kept unless another is clearly better
       for (const [side, climb] of OUT) { const to = side == null ? h : h0 + side, up = Math.max(climb, 0.3), t = this.trace(ac, to, up, hard, roll(side), 6, 3) + gain(up); if (t > best) { best = t; W[0] = to; W[1] = up; } } }
     return true;

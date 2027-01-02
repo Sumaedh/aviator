@@ -242,7 +242,7 @@ const SOLO = ['instant', 'duel', 'survival', 'endless', 'arena', 'a4'];   // the
 export function startMission(def, battle, playerKey, options = {}) {
   battle.reset();
   const era = SPECS[playerKey].era, F = FLEET[era]; battle.era = era;
-  const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, doneAt: 0, endTimer: 0, landing: null, pit: 0, offered: false, par: null, turn: null, api: null, cues: [], from: 0 };
+  const s = { def, battle, era, objectives: [], current: 0, gates: [], gate: 0, fails: [], status: 'running', why: '', time: 0, held: 0, doneAt: 0, endTimer: 0, landing: null, pit: 0, offered: false, par: null, turn: null, api: null, cues: [], from: 0 };
   const player = s.player = battle.addAircraft(playerKey, 0, { player: true, name: options.name || 'You' }), start = options.start || def.start, sp = SPECS[playerKey], at = start === 'air' && !options.spawn && def.at, turn = at ? at[3] : start === 'approach' ? Math.PI : 0;
   if (start === 'runway') player.park(HOME.x, HOME.elev, HOME.z + 640, 0);   // abeam the shelters and the tower, with 1,900 m of runway ahead
   else if (start === 'carrier') { player.park(C.x + C.cat[0], C.deck, C.z + C.cat[1], C.cat[2]); player.cat = true; }
@@ -288,9 +288,9 @@ export function startMission(def, battle, playerKey, options = {}) {
 }
 
 // A level that has turned is not flown from the start again by whoever falls after that: who was where, what stood, what was done and when. `resume` puts a fresh level into that state, and the turn comes a second time.
-const snap = s => ({ time: s.time, kills: s.player.kills, groundKills: s.player.groundKills, current: s.current, done: s.objectives.map(o => o.done), ground: s.battle.ground.map(g => g.alive), air: s.battle.aircraft.map(a => a.alive && { x: a.pos.x, y: Math.max(a.pos.y, terrainHeight(a.pos.x, a.pos.z) + 400, 400), z: a.pos.z, h: a.heading, hp: a.hp }) });
+const snap = s => ({ time: s.time, held: s.held, kills: s.player.kills, groundKills: s.player.groundKills, current: s.current, done: s.objectives.map(o => o.done), ground: s.battle.ground.map(g => g.alive), air: s.battle.aircraft.map(a => a.alive && { x: a.pos.x, y: Math.max(a.pos.y, terrainHeight(a.pos.x, a.pos.z) + 400, 400), z: a.pos.z, h: a.heading, hp: a.hp }) });
 function resume(s, back, speed) {
-  const B = s.battle; s.time = back.time; s.current = back.current; s.objectives.forEach((o, i) => o.done = back.done[i]); B.ground.forEach((g, i) => { if (!back.ground[i]) { g.alive = false; g.hp = 0; } });
+  const B = s.battle; s.time = back.time; s.held = back.held; s.current = back.current; s.objectives.forEach((o, i) => o.done = back.done[i]); B.ground.forEach((g, i) => { if (!back.ground[i]) { g.alive = false; g.hp = 0; } });
   B.aircraft.forEach((a, i) => { const w = back.air[i]; if (!w) return Object.assign(a, { alive: false, crashed: 'gone', wreckDone: true }); a.place(w.x, w.y, w.z, w.h, a.spec.bomber ? speed * 0.8 : speed); if (a.team) a.hp = w.hp; });
   Object.assign(s.player, { gearDown: false, gear: 0, cat: false, airTime: 9, agl: 400, kills: back.kills, groundKills: back.groundKills }); s.player.input.throttle = s.player.thr = 0.85;
   Object.assign(s.turn, { on: true, t: 3 });
@@ -327,8 +327,9 @@ function crew(s, dt) {
 }
 export function updateMission(s, dt) {
   if (s.status !== 'running') return;
-  s.time += dt;
   const p = s.player, g = s.gates[s.gate];
+  if (s.held === s.time && p.onGround && p.vel.length() < 1) s.held += dt;   // the stopwatch starts when the wheels first roll
+  s.time += dt;
   if (g && Math.hypot(p.pos.x - g.x, p.pos.y - g.y, p.pos.z - g.z) < g.r) { s.gate++; s.battle.events.push({ type: 'gate', last: s.gate >= s.gates.length }); }
   if (p.touchdown && !s.landing && p.onGround && s.time > 5) s.landing = p.touchdown;
   if (!p.onGround) s.landing = null;
