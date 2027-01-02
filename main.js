@@ -27,7 +27,7 @@ import { SPOTS } from './carrier.js';
 import { joinRoom } from './net.js';
 import { Score, GRADES } from './score.js';
 import { Record, replay, shade, advice } from './debrief.js';
-import { film, CUES, REEL } from './film.js';
+import { film, trailer, CUES, REEL } from './film.js';
 import { SHOW, cast as showCast, step as showOn, frame as showCam } from './show.js';
 import { TAKE } from './endless.js';
 import * as EZ from './easy.js';
@@ -836,6 +836,8 @@ setInterval(() => { const box = $('axes'), pad = box && getPad(); if (!pad) retu
 const go = tab => { ui.tab = save.tab = tab; ui.status = ''; resetArmed = false; keep(); attract(); drawMenu(); };                       // the page you were on is the page you come back to
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => go(t.dataset.tab));
 addEventListener('keydown', e => { const i = 'Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7'.split(' ').indexOf(e.code); if (i >= 0 && mode === 'menu' && !typing(e) && $('sheet').hidden && $('enlist').hidden && $('panel').hidden) go(['story', 'campaign', 'free', 'online', 'hangar', 'help', 'settings'][i]); });   // 1 to 7 change page
+let watching = false;   // the trailer is up: the menu's world rests, and the graphics chip has the film to itself
+$('trailerGo').onclick = async () => { watching = true; try { await trailer(new URL(import.meta.url).search, { volume: Math.min(1, save.volume / 6), muted: !!save.mute }); } finally { watching = false; } };
 $('fly').onclick = () => { audio.wake(); fly(); if (scheme() === 'mouse') lockPointer(); };
 $('full').onclick = () => { const d = document; (d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen?.())?.catch?.(() => {}); screen.orientation?.lock?.('landscape')?.catch?.(() => {}); };
 
@@ -913,7 +915,7 @@ function curtainStep(now) { const H = closed, late = now > H.end; if (!H.here &&
   advance(0); H.asked = 0; if ((stage.pending || ++H.drawn < 3) && now < H.end) return;   // pictures made behind the screen ask for the rest (shadows) and send everything to the graphics memory
   closed = null; $('loading').classList.add('done'); H.then?.(); }
 const tickCh = new MessageChannel(); tickCh.port1.onmessage = () => frame(performance.now());
-function frame(now) { if (save.rate === 'max' && !document.hidden) tickCh.port2.postMessage(0); else requestAnimationFrame(frame); if (closed) { curtainStep(now); last = performance.now(); return; } if (PHONE && now - last < 10 && save.rate !== 'max') return; const dt = Math.min((now - last) / 1000, 0.1); if (dt <= 0) return; last = now; advance(dt); if (save.fps && ++fpsN && now - fpsT >= 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps'; fpsN = 0; fpsT = now; } }
+function frame(now) { if (save.rate === 'max' && !document.hidden && !watching) tickCh.port2.postMessage(0); else requestAnimationFrame(frame); if (watching && !net) { last = now; return; } if (closed) { curtainStep(now); last = performance.now(); return; } if (PHONE && now - last < 10 && save.rate !== 'max') return; const dt = Math.min((now - last) / 1000, 0.1); if (dt <= 0) return; last = now; advance(dt); if (save.fps && ++fpsN && now - fpsT >= 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps'; fpsN = 0; fpsT = now; } }
 
 applySettings(); attract(); drawMenu(); $('menu').hidden = false; $('hud').hidden = true;
 if (TEST) { // test hook: no draw loop. __fly starts a level, __adv steps it (auto = an AI flies your aircraft), __jpg draws one frame.
