@@ -290,6 +290,7 @@ ${BOIL_GLSL}
         float shallow = 1.0 - smoothstep(0.0, uShoal.w, vDepth);
         float cs = cloudShadow(vWp); skyc *= 0.55 + 0.45 * cs;
         vec4 rc = uReflectM * vec4(vWp.x + n.x * 16.0, 0.0, vWp.z + n.z * 16.0, 1.0); vec4 rs = texture2D(uReflect, rc.xy / max(rc.w, 0.001)); skyc = mix(skyc, skyc * (1.0 - min(rs.a, 1.0)) + rs.rgb, uReflectOn * step(0.0, rc.w) * step(abs(uMirrorY), 0.5));   // land, ships and aircraft mirrored in the water, bent by the waves
+        if (vWp.z < -40700.0) { vec4 fell = mirrored(vWp.xz, r); skyc = mix(skyc, fell.rgb, fell.a); }   // only the fjord's own water asks (falls.js)
         vec3 light = uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9;
         vec3 body = mix(uDeep, uShoal.rgb, shallow * (1.0 - milk)) * light;   // milk: the cove under the waterfall is no clear shallow
         body = mix(body, vec3(0.05, 0.13, 0.15) * light, max(0.5 * wake.y, 0.6 * milk));   // a propeller fills the water behind it with air: milky green long after the foam has gone

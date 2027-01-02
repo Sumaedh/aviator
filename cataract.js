@@ -4,11 +4,11 @@ import * as THREE from 'three';
 import { AIR, AIR_GLSL } from './gfx.js';
 import { DOTS_GLSL, terrainHeight } from './terrain.js';
 import { late } from './post.js';
-import { FALL, FOOT, at, bend } from './falls.js';
+import { FALL, FOOT, NIGHT, at, bend } from './falls.js';
 
 const VT = 31, G = 9.81, COLS = 14, TOP = 1050, LIP = 388;   // m/s: what the air lets clumps of water reach
 const VERT = `attribute vec4 aF; varying vec3 vWp; varying vec4 vF; void main() { vWp = position; vF = aF; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;   // aF: metres from the middle, seconds on the way, metres below the edge, half the water's width
-const FRAG = `varying vec3 vWp; varying vec4 vF; uniform float uThin;\n${AIR_GLSL}\n${DOTS_GLSL}
+const FRAG = `varying vec3 vWp; varying vec4 vF; uniform float uThin;\n#define NIGHT ${NIGHT.toFixed(1)}\n${AIR_GLSL}\n${DOTS_GLSL}
   void main() { float d = distance(cameraPosition, vWp), px = d * 0.0011, tau = vF.y - uTime, w = vF.w * (1.0 - 0.5 * uThin), u = vF.x / w, free = smoothstep(4.0, 70.0, vF.z), deep = smoothstep(90.0, 430.0, vF.z), x = u * 13.0;
     float v = mix(6.0, ${VT.toFixed(1)}, smoothstep(0.0, 60.0, vF.z)), a = sNoise(vec2(x * 0.19, tau * 0.5)), lead = abs(2.0 * sNoise(vec2(x * 0.3 + 5.0, tau * 0.31)) - 1.0);   // lead: the middle of a plume runs ahead of its sides
     float q = tau + lead * 0.55 * free, b = sNoise(vec2(x * 0.5 + 3.0, q * 1.35)), k3 = 1.0 - smoothstep(0.35, 1.6, px), k4 = 1.0 - smoothstep(0.08, 0.4, px); vec3 c = sNoiseD(vec2(x * 1.35 + 7.0, q * 3.6)), e = sNoiseD(vec2(x * 4.1, q * 10.0)); c.x = mix(0.5, c.x, k3); e.x = mix(0.5, e.x, k4);
@@ -16,8 +16,8 @@ const FRAG = `varying vec3 vWp; varying vec4 vF; uniform float uThin;\n${AIR_GLS
     float veil = free * exp(-u * u * 0.55) * (0.1 + 0.3 * deep) * (0.5 + sNoise(vec2(vF.x * 0.05, tau * 0.45 + 4.0))), cover = clamp(thick * mix(1.0, 0.93, deep) + veil, 0.0, 1.0) * smoothstep(0.0, 7.0, vF.x + 1e3);
     vec2 P = vec2(${FALL.way[0].toFixed(4)}, ${FALL.way[1].toFixed(4)}); float across = (c.y * k3 * 0.5 + e.y * k4 * 0.35) + u * 0.45, down = (c.z * k3 + e.z * k4) * 0.3; vec3 n = normalize(vec3(-P.x, mix(1.3, 0.25, free), -P.y) + vec3(-P.y, 0.0, P.x) * across + vec3(0.0, down, 0.0));
     float sun = max(0.0, 0.3 + 0.7 * dot(n, uSunDir)), through = pow(max(dot(normalize(vWp - cameraPosition), uSunDir), 0.0), 6.0), sl = sunlit(vWp);
-    vec3 light = uSunCol * sl * (sun * 0.42 + through * 0.5) + mix(uHaze, uZenith, 0.6) * (0.42 + 0.3 * n.y) + flash(vWp, n) * 0.6, col = light * mix(vec3(0.94, 0.97, 1.0), vec3(0.26, 0.47, 0.47), (1.0 - free) * smoothstep(0.62, 0.4, clump) * 0.8) * mix(0.72, 1.06, clump);   // where it is thick and smooth, at the edge, it is green glass
-    float bow = degrees(acos(clamp(dot(normalize(vWp - cameraPosition), -uSunDir), -1.0, 1.0))); vec3 o = (bow - vec3(42.2, 41.3, 40.4)) / 0.62; col += uSunCol * sl * exp(-o * o) * 0.07 * deep * (1.0 - thick) / max(cover, 0.15);   // the rainbow stands 42 degrees round the point opposite the sun
+    vec3 light = (uSunCol * sl * (sun * 0.42 + through * 0.5) + mix(uHaze, uZenith, 0.6) * (0.42 + 0.3 * n.y)) * (1.0 + NIGHT * uNight) + flash(vWp, n) * 0.6, col = light * mix(vec3(0.94, 0.97, 1.0), vec3(0.26, 0.47, 0.47), (1.0 - free) * smoothstep(0.62, 0.4, clump) * 0.8) * mix(0.72, 1.06, clump);   // where it is thick and smooth, at the edge, it is green glass
+    float bow = degrees(acos(clamp(dot(normalize(vWp - cameraPosition), -uSunDir), -1.0, 1.0))); vec3 o = (bow - vec3(42.2, 41.3, 40.4)) / 0.62; col += uSunCol * sl * exp(-o * o) * 0.07 * deep * (1.0 - thick) * (1.0 - uNight) / max(cover, 0.15);   // the rainbow stands 42 degrees round the point opposite the sun
     if (cover < 0.004) discard; gl_FragColor = vec4(min(applyAir(col, vWp), vec3(60.0)) * cover, cover); }`;
 
 /** Once the land's relief has loaded. climate: its x is winter, which has half the water in ice. */
