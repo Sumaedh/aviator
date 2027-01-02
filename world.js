@@ -16,7 +16,7 @@ import { createBoats, WAKES, WAKE_GLSL } from './boats.js';
 import { createGates } from './gates.js';
 export { loadTrees } from './trees.js';
 import { createSkerry, HEAD } from './skerry.js'; import { HILL_GLSL, SOIL_GLSL, X as HALX, Z as HALZ } from './halcyon.js';
-import { createBridge } from './bridge.js';
+import { createBridge } from './bridge.js'; import { FALLS_GLSL, BOIL_GLSL } from './falls.js'; import { createFalls } from './cataract.js';
 import { ISLES, ISLES_GLSL, BASIN } from './isles.js';
 export { loadStock, hands, handed } from './stock.js';
 export { loadCrowd } from './crowd.js';
@@ -57,7 +57,7 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
           if (k > 0.0) { vec2 a = sideways ? vec2(position.x, c0) : vec2(c0, position.z), b = sideways ? vec2(position.x, c0 + 4.0) : vec2(c0 + 4.0, position.z); hC = mix(${grid ? `texelFetch(uGrid, ivec2(a + ${N / 2}.5), 0).x, texelFetch(uGrid, ivec2(b + ${N / 2}.5), 0).x` : 'terrainH(a * uCell + uCentre), terrainH(b * uCell + uCentre)'}, k); } }
         vec3 objectNormal = normalize(vec3(ht.y, 2.0 * e, ht.z)); vWn = objectNormal;`)
       .replace('#include <begin_vertex>', `vec3 transformed = vec3(wxz.x, (hC < 0.0 ? hC * 2.0 - 1.0 : hC), wxz.y); vWp = vec3(wxz.x, hC, wxz.y);`);
-    sh.fragmentShader = `uniform vec4 uHole; uniform vec4 uClimate; uniform float uTropic; uniform sampler2D uDepth; uniform highp sampler2DArray uGround; uniform sampler2D uField; varying vec3 vWp; varying vec3 vWn;\nuniform sampler2D uReliefN; uniform vec4 uReliefBox; uniform float uReliefOn;\n${ACRE_GLSL}\n${DOTS_GLSL}\n${BASES_GLSL}
+    sh.fragmentShader = `uniform vec4 uHole; uniform vec4 uClimate; uniform float uTropic; uniform sampler2D uDepth; uniform highp sampler2DArray uGround; uniform sampler2D uField; varying vec3 vWp; varying vec3 vWn;\nuniform sampler2D uReliefN; uniform vec4 uReliefBox; uniform float uReliefOn;\n${ACRE_GLSL}\n${DOTS_GLSL}\n${BASES_GLSL}\n${FALLS_GLSL}
       // A photograph of the ground (layer L of the sheet) at three sizes, each far larger than life: this land is seen from a cockpit, and true-size grain would blur away.
       // One tile every 60 m close to the ground, every 420 m from a few hundred metres up, every 2.6 km from high up.
       // The result is a detail layer around 1 that multiplies the terrain's own colours. Explicit gradients, because it is called inside branches.
@@ -145,6 +145,9 @@ function terrainMaterial(cell, centre, hole, grid) {   // grid: that picture, or
         if (wet > 0.0) { col *= 1.0 - 0.42 * wet;                                                                             // the beach is dark where the last waves have been, and the sheet of water that runs up it now has a rim of foam (the sea's shader has the same beat)
           float lag = sNoise(vWp.xz * 0.013), up = 0.1 + 0.34 * (0.5 + 0.5 * sin(6.2832 * (uTime * 0.085 + lag * 0.47))) * (1.0 - snow), lace = 0.6 * sNoise(vWp.xz * 1.3) + 0.4 * sNoise(vWp.xz * 4.1);
           if (h < up) col = mix(col * 0.85, vec3(0.8), smoothstep(0.62, 0.36, lace + 2.6 * (up - h)) * (1.0 - smoothstep(300.0, 900.0, dCam)) * (1.0 - bluff)); }
+        float spray_ = wetted(vWp) * (1.0 - smoothstep(0.4, 0.8, snow) * (1.0 - uClimate.x));                          // the waterfall (falls.js): black wet rock beside it, moss where there is a hold, ice in winter
+        if (spray_ > 0.0) { float hold = smoothstep(0.42, 0.68, nMid * 0.5 + dB.x * 0.5) * (1.0 - smoothstep(0.55, 0.85, sheer)) * (1.0 - uClimate.x); col = mix(col, col * mix(0.24, 0.42, uClimate.x), spray_); col = mix(col, vec3(0.022, 0.05, 0.012) * (0.6 + 0.8 * nFine), hold * spray_ * 0.75);
+          float ice = uClimate.x * smoothstep(0.45, 0.62, spray_ * 0.6 + sNoise(vec2(vWp.x + vWp.z, vWp.y * 0.16) * 0.11) * 0.55); col = mix(col, mix(vec3(0.34, 0.5, 0.56), vec3(0.74, 0.82, 0.86), sNoise(vec2(vWp.x + vWp.z, vWp.y * 0.1) * 0.35)), ice); trees *= 1.0 - spray_; snow *= 1.0 - spray_ * (1.0 - ice); wet = max(wet, spray_ * (0.3 + 0.25 * dB.x)); }
         vec2 tq = vWp.xz - vec2(${TOWN.x}.0, ${TOWN.z}.0);                                                   // the town: streets on a grid, trodden ground in the blocks
         bool land_ = h > 2.5 && tq.x > -640.0 && tq.x < 1000.0 && tq.y > -420.0 && tq.y < 1840.0; vec3 st = land_ ? streets(tq) : vec3(99.0, 99.0, 0.0); vec2 ln = land_ ? lane(tq) : vec2(h > 1.5 ? onIsle.x : 1e3, 0.0);
         bool town = st.z > 0.5 || min(st.x, st.y) < 6.6, strip = abs(q.x) < 30.0 && abs(q.y) < L, field = !strip && q.x > -260.0 && q.x < 640.0 && abs(q.y) < L + 160.0;
@@ -258,6 +261,7 @@ export function createSea(scene, renderer) { let relief = -1;
         vWp = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
     fragmentShader: `varying vec3 vWp; uniform sampler2D uDepth; uniform vec4 uReliefBox; uniform vec4 uShoal; uniform vec3 uDeep, uSand; uniform float uIce, uSheer;\n${AIR_GLSL}\n${DOTS_GLSL}\n${WATER_COMMON}${WAKE_GLSL}
+${BOIL_GLSL}
       void main() {
         vec3 v = cameraPosition - vWp; float dist = length(v); v /= dist; vec2 at = (vWp.xz - uReliefBox.xy) * uReliefBox.zw, coast = -textureLod(uDepth, at, 0.0).rg; float vDepth = coast.x, off = coast.y;   // off: metres from the shore
         vec2 g = vec2(0.0); float crest = 0.0;
@@ -274,7 +278,7 @@ export function createSea(scene, renderer) { let relief = -1;
           surf = run * mix(max(back, face), 0.24, smoothstep(3.0, 14.0, px));
           surf = max(surf, 0.85 * smoothstep(0.55 + 0.35 * sin(6.2832 * (uTime * 0.085 + lag * 0.47)), 0.0, vDepth) * (1.0 - rocky));
           surf = max(surf, rocky * smoothstep(20.0, 1.0, off + 16.0 * (sNoise(vWp.xz * 0.06 + uTime * vec2(0.11, -0.07)) - 0.5) + 4.0 * sin(uTime * 0.53 + 9.0 * lag))); surf *= open; }
-        vec2 push = vec2(0.0), wake = wake_(vWp.xz, px, push); surf = max(surf, wake.x); g = g * (1.0 - 0.55 * wake.y) + push;
+        vec2 push = vec2(0.0), wake = wake_(vWp.xz, px, push); float milk, churn = boil(vWp.xz, px, push, milk); surf = max(max(surf, wake.x), churn); g = g * (1.0 - 0.55 * wake.y) + push;
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
         float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
         vec3 r = reflect(-v, n); r.y = abs(r.y);
@@ -286,9 +290,10 @@ export function createSea(scene, renderer) { let relief = -1;
         float shallow = 1.0 - smoothstep(0.0, uShoal.w, vDepth);
         float cs = cloudShadow(vWp); skyc *= 0.55 + 0.45 * cs;
         vec4 rc = uReflectM * vec4(vWp.x + n.x * 16.0, 0.0, vWp.z + n.z * 16.0, 1.0); vec4 rs = texture2D(uReflect, rc.xy / max(rc.w, 0.001)); skyc = mix(skyc, skyc * (1.0 - min(rs.a, 1.0)) + rs.rgb, uReflectOn * step(0.0, rc.w) * step(abs(uMirrorY), 0.5));   // land, ships and aircraft mirrored in the water, bent by the waves
+        if (vWp.z < -40700.0) { vec4 fell = mirrored(vWp.xz, r); skyc = mix(skyc, fell.rgb, fell.a); }   // only the fjord's own water asks (falls.js)
         vec3 light = uSunCol * max(uSunDir.y, 0.05) * cs * sl + uZenith * 0.9;
-        vec3 body = mix(uDeep, uShoal.rgb, shallow) * light;
-        body = mix(body, vec3(0.05, 0.13, 0.15) * light, 0.5 * wake.y);   // a propeller fills the water behind it with air: milky green long after the foam has gone
+        vec3 body = mix(uDeep, uShoal.rgb, shallow * (1.0 - milk)) * light;   // milk: the cove under the waterfall is no clear shallow
+        body = mix(body, vec3(0.05, 0.13, 0.15) * light, max(0.5 * wake.y, 0.6 * milk));   // a propeller fills the water behind it with air: milky green long after the foam has gone
         body += vec3(0.0, 0.09, 0.07) * uSunCol * 0.3 * smoothstep(0.3, 1.0, crest + 0.5) * pow(max(dot(-v, uSunDir), 0.0), 3.0); // light through wave tops
         float murk = max(1.0 - exp(-10.0 / uShoal.w * max(vDepth, 0.0)), smoothstep(6.0, 11.5, vDepth)), sheer = uSheer * (1.0 - smoothstep(370.0, 470.0, dist)), bare = (1.0 - murk) * (1.0 - fres), edge = smoothstep(-0.03, 0.12, vDepth);   // how much of the bottom is hidden; sheer: near the camera it shows through, further off it is painted
         vec3 col = body * murk * (1.0 - fres) + skyc * fres + bare * uSand * light * 0.55;
@@ -299,7 +304,7 @@ export function createSea(scene, renderer) { let relief = -1;
           float pack = clamp(1.5 - vDepth / 26.0, 0.0, 1.0), D = clamp(pack + smoothstep(0.34, 0.62, sNoise(vWp.xz * 0.0004 + 4.7) * 0.65 + sNoise(vWp.xz * 0.0017) * 0.35) * 0.9, 0.0, 1.0);
           vec2 q = vWp.xz / 52.0 + (r3.yz + r4.yz) * 0.35, c0 = floor(q); float d1 = 9.0, d2 = 9.0, id = 0.0;
           if (dist < 7000.0) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = c0 + vec2(float(i), float(j)); vec3 h = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9)))) * 43758.5453); float d = length(c + 0.15 + 0.7 * h.xy - q); if (d < d1) { d2 = d1; d1 = d; id = h.z; } else d2 = min(d2, d); }
-          float px = dist / 52000.0, gap = mix(0.42, 0.03, D), rim = d2 - d1 - gap, floe = smoothstep(-px, px + 0.015, rim) * step(id, D * 1.15), ice = mix(floe, D * D * 0.85, smoothstep(2500.0, 7000.0, dist)) * uIce; solid = mix(solid, 1.0, ice);
+          float px = dist / 52000.0, gap = mix(0.42, 0.03, D), rim = d2 - d1 - gap, floe = smoothstep(-px, px + 0.015, rim) * step(id, D * 1.15), ice = mix(floe, D * D * 0.85, smoothstep(2500.0, 7000.0, dist)) * uIce * smoothstep(0.55, 0.1, churn); solid = mix(solid, 1.0, ice);
           vec3 snowy = mix(vec3(0.3, 0.52, 0.6), vec3(0.78, 0.83, 0.88) * (0.86 + 0.28 * sNoise(vWp.xz * 0.13)), max(smoothstep(0.0, 0.09, rim), smoothstep(1500.0, 4000.0, dist)));   // blue at the edge where the sea washes it, snow on top
           col = mix(col, snowy * (uSunCol * max(uSunDir.y, 0.05) * cs * sl * 0.95 + uZenith * 0.75 + uHaze * 0.12), ice); }
         col = mix(mix(uSand * light * 0.9, vec3(0.0), sheer), col, edge); solid = mix(1.0 - sheer, solid, edge);   // and what is really beach, though the coarse far mesh dips under the water there, is painted as beach
@@ -352,13 +357,15 @@ export const CLIMATES = {
 export function createWorld(scene, renderer) {
   const terrain = createTerrain(scene, renderer), sea = createSea(scene, renderer), trees = createTrees(scene, renderer, CLIMATE), stock = createStock(capped), crowd = createCrowd(), hit = createTargets(stock), skerry = createSkerry(holes), bridge = createBridge(holes, GROUND, HITS), shore = createShore(renderer, capped, CLIMATE, TROPIC, GROUND), gates = createGates(stock), shade = createShade(renderer, stock, trees, [bridge.body, shore.root]);
   const bases = [buildBase(HOME), buildBase(ENEMY_BASE)], carrier = buildCarrier({ box, cyl, M, MATS, fuse, rnd }); scene.add(...bases, markings(HOME), markings(ENEMY_BASE), carrier, bridge.root, stock.root, crowd.root, skerry.root, shore.root, gates.root);
-  let land, way = [[], null, { x: 0, z: 0 }], boats = null, traffic = null, ground = [], was = 0, folkT = 0, farewell = null, chill = 0, lamps = null;
+  let falls = null, land, way = [[], null, { x: 0, z: 0 }], boats = null, traffic = null, ground = [], was = 0, folkT = 0, farewell = null, chill = 0, lamps = null;
   const grass = terrain.near && createGrass(scene, terrain.near, N / 2, { uDots: DOTS, uClimate: CLIMATE, uTropic: TROPIC });
   /** The mission's ground targets and ships, and its gates: [gates, where you come from, the wind]. */
   const targets = (list, course = []) => { ground = list; way = course; if (traffic) { hit.set(list); gates.set(...course); lamps = hit.lights.length && boats ? [...hit.lights, ...boats.lights].slice(0, 96) : null; } };
   return { get chill() { return chill; }, get boats() { return boats; }, get lamps() { return lamps || boats?.lights; }, shore, stock, gates, crowd, trees, bridge, skerry, shade, targetOf: hit.of, targets, strike: dt => hit.update(dt), deflect: on => carrier.deflect(on),
     /** Everyone outdoors, moved on by dt (0 while the game is paused). me: the player's aircraft; the launch crew waits on it when it stands on the catapult. */
     people(cam, dt, aircraft, me, flying, lite, quality) { folkT += dt; carrier.launch(me, folkT, flying); farewell?.(me); crowd.tick(cam, folkT, dt, aircraft, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality]); }, update(camera, agl, clock, lite, quality = 2) { const camPos = camera.position; terrain.update(camPos); for (const b of bases) b.visible = b.position.distanceToSquared(camPos) < 2e8;   /* beyond 14 km a hangar is a pixel or two */ sea.update(camPos, lite); trees.update(camPos, agl, camera, lite ? 45 : [65, 80, 110, 160][quality], Math.min(0.1, Math.max(0, clock - was))); const dt = clock - was; was = clock; grass?.update(agl, lite ? -1 : quality); skerry.update(camera, clock, AIR.uLamps.value); bridge.tick(camera); shore.update(camPos, lite ? 0.6 : [0.8, 1, 1.3, 1.6][quality]); if (traffic) { traffic(clock); boats.tick(AIR.uTime.value, camPos, chill && CLIMATE.value.x); stock.tick(camPos, lite ? 0.45 : [0.6, 1, 1.4, 1.8][quality], clock); for (const m of stock.root.children) if (m.userData.strip === 'home' || m.userData.strip === 'enemy') m.visible = bases[+(m.userData.strip === 'enemy')].visible; } shade.update(camPos, dt);   /* after the stock has put its ships and targets where they are this frame */ },
+    /** Once the land's relief has loaded: the waterfall in the gully it has cut. */
+    get falls() { return falls; }, pour() { falls = createFalls(scene, DOTS, CLIMATE); },
     /** Once the stock has loaded: the town, the airbases and their vehicles are put up. */
     furnish() { traffic = buildTown(stock, crowd); buildStation(stock, HOME, 'home', crowd); buildStation(stock, ENEMY_BASE, 'enemy', crowd); farewell = seeOff(crowd); carrier.furnish(stock, crowd); boats = createBoats(stock); stock.weld(); targets(ground, way); trees.grow(land, true); }, forest: () => trees.ready(),
     climate(name) { const c = CLIMATES[name] || CLIMATES.temperate; CLIMATE.value.fromArray(c.mix); TROPIC.value = c.hot || 0; chill = c.mix[0] || c.mix[2] || c.mix[3] * 0.6; sea.tone(c); wash(c.town || [1, 1, 1]); trees.grow(land = name); } };

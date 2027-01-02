@@ -7,7 +7,7 @@ import { AIR, air } from './gfx.js';
 import { loadPictures } from './stock.js'; import { POCKET } from './pocket.js';
 import { FLATS, HOME, ENEMY_BASE, terrainHeight, inland, sfbm, snoise } from './terrain.js';
 import { inTown, planting, clear } from './town.js'; import { hedges } from './field.js';
-import { clearing, SITE } from './skerry.js'; import { DOOR } from './fjord.js'; import { bare, X as HALX, Z as HALZ } from './halcyon.js';
+import { clearing, SITE } from './skerry.js'; import { DOOR } from './fjord.js'; import { spray } from './falls.js'; import { bare, X as HALX, Z as HALZ } from './halcyon.js';
 
 // The lighthouse's clearing is a wedge with straight sides (skerry.js); the woods eat into it and give way in turn, up to 55 m, more the farther from the house. Written twice: here and for the terrain shader.
 function frayed(x, z) { const d = Math.hypot(x - SITE.x, z - SITE.z); if (d > 560) return 0; const k = 110 * Math.min(1, Math.max(0, (d - 50) / 110)); return clearing(x + (snoise(x / 70, z / 70) - 0.5) * k, z + (snoise(x / 70 + 40, z / 70) - 0.5) * k); }
@@ -45,10 +45,10 @@ const SPIN = `attribute vec2 aU; attribute vec4 aT; uniform float uPic[24]; unif
 const SWAY = ` { vec2 at_ = instanceMatrix[3].xz; float b_ = vLight.y; transformed.xz += b_ * 0.32 * vec2(sin(uTime * 1.3 + at_.x * 0.05), cos(uTime * 1.1 + at_.y * 0.05)) + step(0.5, aT.y) * 0.05 * vec2(sin(uTime * 4.7 + position.x * 2.1 + position.y), cos(uTime * 5.3 + position.z * 2.3)); }\n`;
 // A tree has its own shade of the season's colour; in autumn the difference is large.
 const OWN = `vec3 own_(vec2 p, float autumn) { float a = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453), b = fract(a * 57.31); return mix(vec3(0.82), vec3(1.2), a) * mix(mix(vec3(1.06, 0.97, 0.95), vec3(0.93, 1.03, 1.0), b), mix(vec3(1.25, 0.62, 0.8), vec3(0.95, 1.5, 1.0), b), autumn); }\n`;
-// Light through the leaves: a crown seen against the sun glows, and its shaded side is never black.
+// Light through the leaves: a crown seen against the sun glows, and its shaded side is never black: what the sky sends comes through them too, not only off them.
 const THROUGH = `#include <lights_fragment_end>
  #if NUM_DIR_LIGHTS > 0
- { vec3 L_ = directionalLights[0].direction; float back_ = max(dot(-geometryViewDir, L_), 0.0); reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * lit_ * 0.318 * thin_ * (0.22 * max(0.0, 0.35 - dot(normal, L_)) + 0.7 * back_ * back_ * back_ * back_); }
+ { reflectedLight.indirectDiffuse *= 1.0 + (1.3 + 1.7 * uWet) * thin_; vec3 L_ = directionalLights[0].direction; float back_ = max(dot(-geometryViewDir, L_), 0.0); reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * lit_ * 0.318 * thin_ * (0.22 * max(0.0, 0.35 - dot(normal, L_)) + 0.7 * back_ * back_ * back_ * back_); }
  #endif`;
 // Snow lies in clumps on the upper side of the boughs. n: which way they face, p: where on the tree.
 const SNOW = `float h3_(vec3 p) { p = fract(p * vec3(0.1031, 0.103, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -58,11 +58,12 @@ const SNOW = `float h3_(vec3 p) { p = fract(p * vec3(0.1031, 0.103, 0.0973)); p 
 export function createTrees(scene, renderer, climate) {
   const near = air(new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }), sh => { Object.assign(sh.uniforms, { uPics: PICS, uPic: PIC, uDye: DYE, uHand: HAND, uClimate: climate });
     sh.vertexShader = `uniform float uTime, uHand; varying float vFade; varying vec2 vAt; varying vec3 vIn;\n${SPIN}` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${SPUN}${SWAY} vAt = instanceMatrix[3].xz; vIn = position; float hand_ = uHand * (length(instanceMatrix[0].xyz) < 0.44 ? 0.5 : 1.0); vFade = smoothstep(hand_ - 2.0, hand_ - 14.0, distance(instanceMatrix[3].xyz, cameraPosition));`);
-    sh.fragmentShader = `uniform vec4 uClimate; varying float vFade; varying vec2 vAt; varying vec3 vIn;\n${LEAF}${OWN}${SNOW}` + sh.fragmentShader.replace('#include <color_fragment>', `vec4 t_ = leaf_(); if (t_.a < 0.5 || ign_(gl_FragCoord.xy) >= vFade) discard; diffuseColor.rgb = t_.rgb * vLight.x; if (vPic.y > 0.5) diffuseColor.rgb *= own_(vAt, vDye.r > vDye.g ? uClimate.z : 0.0); float thin_ = vPic.y * vLight.x;`)
+    sh.fragmentShader = `uniform vec4 uClimate; varying float vFade; varying vec2 vAt; varying vec3 vIn;\n${LEAF}${OWN}${SNOW}` + sh.fragmentShader.replace('#include <color_fragment>', `vec4 t_ = leaf_(); if (t_.a < 0.5 || ign_(gl_FragCoord.xy) >= vFade) discard; diffuseColor.rgb = t_.rgb * vLight.x * (1.0 - 0.15 * uWet); if (vPic.y > 0.5) diffuseColor.rgb *= own_(vAt, vDye.r > vDye.g ? uClimate.z : 0.0); float thin_ = vPic.y * vLight.x;`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal;')
       .replace('#include <normal_fragment_maps>', `if (vPic.y < 0.5) { vec2 gx_ = dFdx(vU), gy_ = dFdy(vU); float e_ = 1.0 / 512.0, k_ = 0.03 * smoothstep(40.0, 5.0, vViewPosition.z); vec3 w_ = vec3(0.3, 0.6, 0.1); vec2 g_ = vec2(dot(textureGrad(uPics, vec3(vU + vec2(e_, 0.0), vPic.x), gx_, gy_).rgb - t_.rgb, w_), dot(textureGrad(uPics, vec3(vU + vec2(0.0, e_), vPic.x), gx_, gy_).rgb - t_.rgb, w_)) / e_;   // the bark's own light and dark, read as relief
    vec2 d_ = vec2(dot(g_, gx_), dot(g_, gy_)) * k_; vec3 px_ = dFdx(-vViewPosition), py_ = dFdy(-vViewPosition), a_ = cross(py_, normal), b_ = cross(normal, px_); float q_ = dot(px_, a_); normal = normalize(abs(q_) * normal - sign(q_) * (d_.x * a_ + d_.y * b_)); }
- diffuseColor.rgb = snow_(diffuseColor.rgb, inverseTransformDirection(normal, viewMatrix), vIn, uCap);`).replace('#include <lights_fragment_end>', THROUGH); }, 'treenear');
+ diffuseColor.rgb = snow_(diffuseColor.rgb, inverseTransformDirection(normal, viewMatrix), vIn, uCap);`).replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+ if (vPic.y > 0.5) { material.specularColor *= 0.6; material.specularF90 = 0.12 + 0.13 * uWet; }   // the leaves of a bough all lie in one plane here: as glossy as leaves are, whole boughs flashed like a mirror`).replace('#include <lights_fragment_end>', THROUGH); }, 'treenear');
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }); depth.onBeforeCompile = sh => { Object.assign(sh.uniforms, { uPics: PICS, uPic: PIC, uDye: DYE, uTime: AIR.uTime }); sh.vertexShader = 'uniform float uTime;\n' + SPIN + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SPUN + SWAY); sh.fragmentShader = LEAF + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n if (leaf_().a < 0.5) discard;'); };
   // the picture of a tree, on a card that turns to the camera
   const far = air(new THREE.MeshStandardMaterial({ roughness: 0.95 }), sh => { Object.assign(sh.uniforms, { uShots: SHOTS, uBox: BOX, uHand: HAND });
@@ -76,7 +77,7 @@ export function createTrees(scene, renderer, climate) {
  #endif`).replace('#include <begin_vertex>', `vec3 transformed = vFade >= 1.0 || grow_ < 0.05 ? vec3(0.0, -9e3, 0.0) : mid_ + right_ * c_.x * s_.x + up_ * c_.y * tall_;`);
     sh.fragmentShader = `uniform mediump sampler2DArray uShots; varying vec2 vU; varying float vFade; varying vec2 vAt; flat varying vec3 vShot; flat varying float vTurn, vRound;\n float ign_(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n${OWN}` + sh.fragmentShader.replace('#include <color_fragment>', `
  vec2 gx_ = dFdx(vU), gy_ = dFdy(vU); float i_ = ign_(gl_FragCoord.xy); if (i_ < vFade) discard; vec4 t_ = textureGrad(uShots, vec3(vU, fract(i_ * 7.31) < vShot.z ? vShot.y : vShot.x), gx_, gy_);
- if (t_.a * (1.0 + 0.3 * max(0.0, log2(max(length(gx_), length(gy_)) * ${H}.0))) < 0.5) discard; diffuseColor.rgb = t_.rgb * t_.rgb * mix(own_(vAt, vTurn), vec3(1.0), smoothstep(0.55, 0.75, t_.b)); float thin_ = 0.7;`)
+ if (t_.a * (1.0 + 0.3 * max(0.0, log2(max(length(gx_), length(gy_)) * ${H}.0))) < 0.5) discard; diffuseColor.rgb = t_.rgb * t_.rgb * mix(own_(vAt, vTurn), vec3(1.0), smoothstep(0.55, 0.75, t_.b)) * (1.0 - 0.15 * uWet); float thin_ = 0.7;`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal;').replace('#include <normal_fragment_maps>', '')
       // shade is looked up at the crown's sunny side: read on the card itself, the tree's own shadow cut across it in a straight line
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('farlit( vFogWorld,', 'farlit( vFogWorld + uSunDir * vRound,')).replace('#include <lights_fragment_end>', THROUGH); }, 'treefar');
@@ -115,7 +116,7 @@ export function createTrees(scene, renderer, climate) {
   const open = (x, z) => FLATS.some(F => Math.abs(x - F[0]) < F[2] + 500 && Math.abs(z - F[1]) < F[3] + 300);   // no wood stands round an airfield, whatever the pattern says: hedges do
   function build(cx, cz) { const list = [], hot = land === 'tropic', dry = land === 'desert', low = hot ? 0.24 : 0.42, N = CELL / STEP;
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const x = cx * CELL + (i + hash(cx * 31 + i, cz * 17 + j)) * STEP, z = cz * CELL + (j + hash(cz * 13 + j, cx * 7 + i)) * STEP, forest = sm(low, low + 0.16, sfbm(x / 95, z / 95) * 0.6 + sfbm(x / 1100, z / 1100) * 0.5); if (forest < 0.35 + 0.5 * hash(i + cx, j + cz) || (dry && hash(x, z) > 0.18)) continue;
-      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || open(x, z) || inTown(x, z, 40) || inland(x, z) < (hot ? 16 : 58 + 50 * hash(z, i)) || frayed(x, z) > 0.5 || bare(x, z) > hash(z * 3, x) * 0.9 + 0.05 || Math.abs(x - DOOR[0]) < 105 && z > DOOR[1] - 1000 && z < DOOR[1] + 30 || track(x, z) < 26 + 16 * hash(z, x) || (felled.size && felled.has(name4(x, z)))) continue;
+      const h = terrainHeight(x, z); if (h < (hot || dry ? 5 : 9) || h > (dry ? 40 : 1450) || open(x, z) || inTown(x, z, 40) || inland(x, z) < (hot ? 16 : 58 + 50 * hash(z, i)) || frayed(x, z) > 0.5 || bare(x, z) > hash(z * 3, x) * 0.9 + 0.05 || Math.abs(x - DOOR[0]) < 105 && z > DOOR[1] - 1000 && z < DOOR[1] + 30 || spray(x, z) || track(x, z) < 26 + 16 * hash(z, x) || (felled.size && felled.has(name4(x, z)))) continue;
       if (Math.abs(terrainHeight(x + 6, z) - h) + Math.abs(terrainHeight(x, z + 6) - h) > (hot ? 10 : 6.5)) continue;                                // too steep: rock
       const w = season.woods, high = h > 380 + 300 * hash(cx, cz) + 160 * (hash(x * 3, z * 7) - 0.5), who = pick(hot && h < 45 ? w[2] : high && w[1] ? w[1] : w[0], (hash(x * 1.3, z * 0.7) * 0.6 + sfbm(x / 70 + 40, z / 70) * 1.3 + 0.1) % 1);   // like stands with like: the pattern that picks the kind drifts slowly over the ground
       list.push([x, h - 0.3, z, 0.72 + hash(x, z) * 0.55, who, hash(z, x)]); }
