@@ -10,6 +10,7 @@ export const GROUND = { // hp, hit radius (or half width, height and half depth 
   truck: { hp: 25, r: 7 }, aaa: { hp: 45, r: 8, range: 2700 }, sam: { hp: 50, r: 9, range: 9000 }, bunker: { hp: 110, r: 13, box: [11, 7, 11] },
   fuel: { hp: 40, r: 11, box: [12, 17, 12] }, radar: { hp: 40, r: 9, box: [10, 20, 10] }, hangar: { hp: 140, r: 20, box: [46, 19, 32] }, tunnel: { hp: 300, r: 15, box: [15, 15, 9], armour: true }, ship: { hp: 520, r: 42, box: [12, 18, 78] }
 };
+const WILD = 2.5;   // how much wider flak scatters around somebody flying with the phone's simple controls: he comes in straight
 const PLAIN = {};   // nobody in particular
 export const SKILL = { rookie: { pull: 0.6, aim: 0.035, react: 1.4, burst: 0.5 }, veteran: { pull: 0.82, aim: 0.02, react: 0.7, burst: 0.8 }, ace: { pull: 1, aim: 0.011, react: 0.3, burst: 1.2 } };
 const WEAPON = {
@@ -27,8 +28,8 @@ const rnd = (s = 1) => (Math.random() * 2 - 1) * s, ZERO = new Vector3();
 // Where to point so that rounds fired now meet the target: bullets keep the shooter's velocity and drop with gravity.
 const LATE = [{ n: 0.6, g: 0.52, wait: 0.9 }, { n: 0.7, g: 0.62, wait: 0.5 }, { n: 0.65, g: 0.57, wait: 0.7 }], OUT = [[null, 0.06], [null, 0.3], [0, 0.6], [0.4, 0.1], [-0.4, 0.1], [0.8, 0.15], [-0.8, 0.15], [0.5, 0.6], [-0.5, 0.6], [0, 1.1], [1.5, 0.3], [-1.5, 0.3]], upA = new Vector3();   // late(): the pull it counts on (share of what the wing can do, share of the limit), seconds until it bites; the ways out: how far round (null: the way he asks to go), how steeply
 const REACH_M = 1500, CONE = 0.2, CARRY = 1.6, DRAW = 5, LAG = 0.1, NEAR = { rocket: 50, bomb: 90 }, HELP = 0.9;   // follow(): metres; radians round the solution where it takes hold; radians a second it is carried at most; how fast it is drawn in, a second
-const REARM = 20, PAIR = 2, ONE = 0.55;   // after his last missile a player waits this many seconds for two more; ONE: the most a single missile takes from him (it used to be all of it, often from somebody he never saw)
-const CALM = 20;   // seconds: after one missile at a player nobody sends the next for so long. Two aces used to keep one in the air all the time
+const REARM = 20, PAIR = 2, MORE = 0.4, ONE = 0.55;   // after his last missile a player waits this many seconds for two more, and after his last rocket and bomb for this share (MORE) of what he started with; ONE: the most a single missile takes from him (it used to be all of it, often from somebody he never saw)
+const CALM = 20;   // seconds: after one missile at a player nobody sends the next for so long, from the air or the ground. Two aces used to keep one in the air all the time
 const CLOSE = 1.3;   // seconds: a jet moves 30 m aside in this time
 const RELOAD = 12, CATCH = 0.13, HOLD = 0.2, REACH = 0.35, FAR = 9000;   // seconds; radians off the nose where sight() takes hold and lets go; radians a second it follows
 export function leadDirection(from, fromVel, to, toVel, muzzle, out) {
@@ -154,7 +155,8 @@ export class Battle {
   }
   weapons(ac, dt) {
     const s = ac.spec, tr = ac.trigger;
-    ac.fireT -= dt; ac.flareT -= dt; if (ac.reload > 0 && (ac.reload -= dt) <= 0 && !ac.ammo) { ac.ammo = Math.round(s.gun.ammo * 0.35); this.events.push({ type: 'loaded' }); } if (ac.rearm > 0 && (ac.rearm -= dt) <= 0 && !ac.stores.aam) { ac.stores.aam = PAIR; this.events.push({ type: 'armed' }); }   // the player's guns come back: without this a long fight could be neither won nor lost
+    ac.fireT -= dt; ac.flareT -= dt; if (ac.reload > 0 && (ac.reload -= dt) <= 0 && !ac.ammo) { ac.ammo = Math.round(s.gun.ammo * 0.35); this.events.push({ type: 'loaded' }); } if (ac.rearm > 0 && (ac.rearm -= dt) <= 0 && !ac.stores.aam) { ac.stores.aam = PAIR; this.events.push({ type: 'armed', what: 'aam' }); }
+    if (ac.rack > 0 && (ac.rack -= dt) <= 0) { const S = s.stores; ac.stores.rocket = Math.ceil(S.rocket * MORE); ac.stores.bomb = Math.ceil(S.bomb * MORE); this.events.push({ type: 'armed', what: 'rocket' }); }   // the player's guns come back: without this a long fight could be neither won nor lost
     if (tr.gun && ac.ammo > 0) {
       ac.gunAcc += s.gun.rate * dt; let n = 0;
       while (ac.gunAcc >= 1 && ac.ammo > 0) { ac.gunAcc -= 1; ac.ammo--; n++; const p = s.gun.ports[ac.port++ % s.gun.ports.length]; this.gunLine(ac, b); a.set(p[0], p[1], p[2]).multiplyScalar(s.scale || 1).applyQuaternion(ac.quat); if (ac.player) b.multiplyScalar(clamp(ac.target?.alive && ac.target.spec ? ac.target.pos.distanceTo(ac.pos) : 350, 200, 800)).sub(a).normalize(); this.shoot(ac, a.add(ac.pos), b, s.gun, ac.idx); }   // the player's guns cross where the target is: side by side they passed it left and right
@@ -171,7 +173,7 @@ export class Battle {
     } else { ac.lock = 0; ac.past = false; }
     if (tr.fire && ac.fireT <= 0 && ac.player && ac.assist && ac.weapon === 'aam' && ac.stores.aam > 0 && ac.lock < 1 && !ac.onGround && !this.net) { ac.fireT = 0.3; this.events.push({ type: 'nolock', past: ac.past, veil: ac.veil > 0.6, ground: !!ac.target && !ac.target.spec }); }   // a missile without a lock is a missile thrown away
     else if (tr.fire && ac.fireT <= 0 && ac.stores[ac.weapon] > 0 && !ac.onGround) {
-      const w = ac.weapon; ac.stores[w]--; if (w === 'aam' && !ac.stores.aam && ac.player && !ac.realistic) { ac.rearm = REARM; this.events.push({ type: 'spent', secs: REARM }); } ac.fireT = w === 'aam' ? 0.9 : w === 'rocket' ? 0.14 : 0.45;
+      const w = ac.weapon; ac.stores[w]--; if (w === 'aam' && !ac.stores.aam && ac.player && !ac.realistic) { ac.rearm = REARM; this.events.push({ type: 'spent', secs: REARM }); } if (w !== 'aam' && ac.player && !ac.realistic && !this.net && !(ac.stores.rocket > 0) && !(ac.stores.bomb > 0)) { ac.rack = REARM; this.events.push({ type: 'spent', what: w, secs: REARM }); } ac.fireT = w === 'aam' ? 0.9 : w === 'rocket' ? 0.14 : 0.45;
       const at = station(s, w, ac.stores[w]), m = { kind: w, team: ac.team, owner: ac, pos: a.set(at[0], at[1], at[2] - (w === 'rocket' && s.jet ? 0.8 : 0)).applyQuaternion(ac.quat).add(ac.pos).clone(), vel: ac.vel.clone(), target: w === 'aam' && ac.lock >= 1 ? t : null, life: WEAPON[w].life, burn: WEAPON[w].burn, alive: true, age: 0, quat: ac.quat.clone() };
       if (w === 'rocket') m.vel.addScaledVector(ac.forward(b), 25);                                         // rockets leave their tubes and missiles their rails under power; a bomb is pushed off its rack
       else if (w === 'bomb') m.vel.addScaledVector(a.set(0, -1, 0).applyQuaternion(ac.quat), 4);
@@ -184,7 +186,7 @@ export class Battle {
       ac.flareT = 0.2; let fl;                                                                              // a dispenser on each side fires at once: the pair goes out and down from the aircraft, then drag takes them back along its wake
       for (const side of [-1, 1]) { if (ac.flares <= 0) break; ac.flares--; fl = { pos: a.set(side * 1.2, -0.6, 2).applyQuaternion(ac.quat).add(ac.pos).clone(), vel: a.set(side * (20 + rnd(5)), -15 + rnd(4), 4 + rnd(4)).applyQuaternion(ac.quat).add(ac.vel).clone(), life: 4.4 + rnd(0.5), age: 0, owner: ac }; this.flares.push(fl); }
       this.events.push({ type: 'flare', ac });
-      for (const m of this.missiles) if (m.alive && m.target === ac && Math.random() < (ac.ab > 0.5 ? 0.22 : 0.4) * (m.owner.player && m.owner.assist ? 0.3 : 1)) m.target = fl;   // decoyed. Yours in Assisted less often: a pilot let go three pairs for each missile, and three in four of yours went after a flare
+      for (const m of this.missiles) if (m.alive && m.target === ac && Math.random() < (ac.ez && !this.net ? 0.6 : ac.ab > 0.5 ? 0.22 : 0.4) * (m.owner.player && m.owner.assist ? 0.3 : 1)) m.target = fl;   // decoyed. Yours in Assisted less often: a pilot let go three pairs for each missile, and three in four of yours went after a flare
     }
   }
   /** Online: a missile somebody else's machine has fired (`ac`: their aircraft here). It flies, can be seen and shaken off, and does no harm: whether it hits is theirs to say. */
@@ -389,9 +391,9 @@ export class Battle {
       if (!best || (g.ridge && g.seen < g.ridge)) continue;
       if (g.kind === 'aaa') { // bursts of flak with imperfect lead
         if (g.t <= 0) { g.burst = g.burst > 0 ? 0 : 2.2; g.t = g.burst ? 2.2 : 2.6; }
-        if (g.burst && (g.acc = (g.acc || 0) + 9 * dt) >= 1) { g.acc -= 1; leadDirection(g.pos, ZERO, best.pos, best.vel, 900, b); this.shoot({ team: g.team }, a.copy(g.pos).setY(g.pos.y + 3), b, { speed: 900, dmg: 6, spread: g.spread || 0.022, life: 3.2 }, -1); this.events.push({ type: 'flak', pos: g.pos }); }
-      } else if (g.t <= 0 && bd > 1400 && this.era === 'jet') {
-        g.t = 15;
+        if (g.burst && (g.acc = (g.acc || 0) + 9 * dt) >= 1) { g.acc -= 1; leadDirection(g.pos, ZERO, best.pos, best.vel, 900, b); this.shoot({ team: g.team }, a.copy(g.pos).setY(g.pos.y + 3), b, { speed: 900, dmg: 6, spread: (g.spread || 0.022) * (best.ez && !this.net ? WILD : 1), life: 3.2 }, -1); this.events.push({ type: 'flak', pos: g.pos }); }
+      } else if (g.t <= 0 && bd > 1400 && this.era === 'jet' && (g.ridge || !(best.player && best.assist && this.time < best.calm))) {
+        g.t = 15; if (best.player) best.calm = this.time + CALM;
         const m = { kind: 'sam', team: g.team, owner: g, pos: g.pos.clone().setY(g.pos.y + 4), vel: b.copy(best.pos).sub(g.pos).normalize().multiplyScalar(60).setY(90).clone(), target: best, life: WEAPON.sam.life, burn: WEAPON.sam.burn, alive: true, age: 0 };
         this.missiles.push(m); this.events.push({ type: 'launch', kind: 'sam', pos: m.pos }); if (best.player) this.events.push({ type: 'warn' });
       }
@@ -406,6 +408,14 @@ export class Battle {
     this.missiles.push(m); this.events.push({ type: 'launch', kind: 'sam', pos: m.pos }); if (t.player) this.events.push({ type: 'warn' });
   }
 
+  /** An AI pilot about to meet somebody turns out of the way. True: he is doing so. */
+  giveWay(ac, fwdv) {
+    for (const o of this.aircraft) if (o.swerving === ac && o.alive) { d.copy(o.vel).normalize().sub(o.away).add(fwdv); steer(ac, d.normalize(), 1); return true; }   // a player is getting out of his way: he goes the other way, or both pull up and meet again
+    for (const o of this.aircraft) if (o !== ac && o.alive) { const foe = o.team !== ac.team;                  // about to meet a friend, or to ram a foe: get out of the way
+      a.copy(o.pos).sub(ac.pos); if (a.lengthSq() > (foe ? 160000 : 1e6)) continue; b.copy(o.vel).sub(ac.vel); const v2 = b.lengthSq(), t = -a.dot(b) / Math.max(v2, 1); if (v2 < 225 || t <= 0 || t > (foe ? 1.1 : 3.5)) continue; if (a.addScaledVector(b, t).lengthSq() > (foe ? 900 : 2000)) continue;
+      if (a.lengthSq() < 1) a.set(0, -1, 0); d.copy(fwdv).addScaledVector(a.normalize(), -0.9); steer(ac, d.normalize(), 1); return true; }
+    return false;
+  }
   // ------------------------------------------------------------------ AI pilots
   // The aces (aces.js) each have a way of flying: `high` dives, shoots and climbs away; `close` holds fire until close and never lets go; `low` stays just above the ground; `flee` slips off once when hurt and comes back; `far` shoots from far off.
   pilot(ac, dt) {
@@ -424,6 +434,7 @@ export class Battle {
       d.copy(T[(ai.at + n - ai.lag + 5) % n]).sub(ac.pos); a.copy(T[(ai.at + n - ai.lag) % n]).lerp(T[(ai.at + n - ai.lag + 1) % n], 1 - (ai.crumb - this.time) * 4).sub(ac.pos); const late = a.dot(fwdv); d.y += 6; steer(ac, d.normalize(), 1);
       ac.pos.addScaledVector(a, dt * Math.min(2, 150 / (1 + a.length()))); if (ac.agl < 40) ac.pos.y += (40 - ac.agl) * dt * 4;                                             // the rest is a gentle hand: the leader's own air has no rock in it
       inp.throttle = clamp(0.62 + (L.vel.length() + clamp(late * 0.3, -40, 60) - speed) * 0.03, 0.05, 1); inp.brake = late < -80 ? 1 : 0; if (ac.threat > 0.5 && Math.random() < dt) tr.flare = true; return; }
+    if (ac.agl > 250 && this.giveWay(ac, fwdv)) return;                                                         // somebody two seconds off comes before the ground eight seconds off
     // 1. Do not hit the ground: look a few seconds ahead along the flight path.
     let floor = -1e9;
     for (const tt of [0, 1.5, 3.5, 6, 8.5]) floor = Math.max(floor, Math.max(0, terrainHeight(ac.pos.x + ac.vel.x * tt, ac.pos.z + ac.vel.z * tt)) - Math.min(0, ac.vel.y * tt));
@@ -434,10 +445,7 @@ export class Battle {
       const up = clamp((ac.ias / s.vStall - 1.15) * (s.power ? 0.6 : 0.9), 0.04, 0.7), h = Math.atan2(fwdv.x, fwdv.z); let low = 1e9;
       for (const k of [0, -0.6, 0.6, -1.2, 1.2, -2.2, 2.2]) { let top = -1e9; for (const r of [500, 1100, 1900]) top = Math.max(top, terrainHeight(ac.pos.x + Math.sin(h + k) * r, ac.pos.z + Math.cos(h + k) * r) - ac.pos.y - r * up * 0.8); top = Math.max(top, -200) + Math.abs(k) * 150; if (top < low) { low = top; d.set(Math.sin(h + k), 0, Math.cos(h + k)); } }
       d.multiplyScalar(0.75); d.y = up; steer(ac, d.normalize(), 1); return; }
-    for (const o of this.aircraft) if (o.swerving === ac && o.alive) { d.copy(o.vel).normalize().sub(o.away).add(fwdv); steer(ac, d.normalize(), 1); return; }   // a player is getting out of his way: he goes the other way, or both pull up and meet again
-    for (const o of this.aircraft) if (o !== ac && o.alive) { const foe = o.team !== ac.team;                  // about to meet a friend, or to ram a foe: get out of the way
-      a.copy(o.pos).sub(ac.pos); if (a.lengthSq() > 160000) continue; b.copy(o.vel).sub(ac.vel); const v2 = b.lengthSq(), t = -a.dot(b) / Math.max(v2, 1); if (v2 < 225 || t <= 0 || t > (foe ? 1.1 : 2.2)) continue; if (a.addScaledVector(b, t).lengthSq() > (foe ? 900 : 2000)) continue;
-      if (a.lengthSq() < 1) a.set(0, -1, 0); d.copy(fwdv).addScaledVector(a.normalize(), -0.9); steer(ac, d.normalize(), 1); return; }
+    if (ac.agl <= 250 && this.giveWay(ac, fwdv)) return;
     // 2. Do not stall.
     if (ac.ias < s.vStall * 1.22) { d.copy(ac.vel).normalize(); d.y -= 0.25; steer(ac, d.normalize(), 0.5); return; }
 

@@ -63,9 +63,9 @@ function design(o) {
   s.wheels = [leg(0, aux[0], aux[1], auxN, g.nose ? 1 : -1, 0), leg(g.main[0], g.main[1], mz, mainN, 0, 1), leg(-g.main[0], g.main[1], mz, mainN, 0, 1)];
   s.groundPitch = (aux[0] - g.main[1]) / (aux[1] - mz);                      // how it sits on its wheels: tail-draggers sit nose-high
   s.restY = -sag - g.main[1] * Math.cos(s.groundPitch) + mz * Math.sin(s.groundPitch); s.gearH = s.restY;
-  s.contacts = [{ n: 'nose first', x: 0, y: -0.25 * k, z: -s.L / 2, hard: 1 }, { n: 'tail strike', x: 0, y: (s.jet ? -0.35 : 0.1) * k, z: s.L / 2 }, { n: 'belly', x: 0, y: -0.85 * k, z: 0 },
+  s.contacts = [{ n: 'the nose touched first. Level off just above the ground', x: 0, y: -0.25 * k, z: -s.L / 2, hard: 1 }, { n: 'the tail touched first. Pull less hard at the end', x: 0, y: (s.jet ? -0.35 : 0.1) * k, z: s.L / 2 }, { n: 'belly', x: 0, y: -0.85 * k, z: 0 },
     { n: 'wing strike', x: half, y: W.y + half * W.dih, z: W.z + 2 * sw, hard: 1 }, { n: 'wing strike', x: -half, y: W.y + half * W.dih, z: W.z + 2 * sw, hard: 1 }];
-  if (s.power) s.contacts.push({ n: 'prop strike', x: 0, y: -0.42 * s.prop.d, z: -s.L / 2 + 0.6 * k, hard: 1 });
+  if (s.power) s.contacts.push({ n: 'the propeller touched the ground. Keep the nose up and come down gently', x: 0, y: -0.42 * s.prop.d, z: -s.L / 2 + 0.6 * k, hard: 1 });
   s.tailAngle = Math.atan((s.contacts[1].y - g.main[1] - sag) / (s.contacts[1].z - mz));                                    // nose-up angle at which the tail touches the runway
   // hang: where each kind of store hangs, outermost first: [x, y, z of its axis, what it hangs from (tip: a rail on the wing's end, '': the airframe's own rail), where that stands across the wing]. Written out for both wings, left before right; the last in the list goes first.
   s.hang = Object.fromEntries(Object.entries(s.hang).map(([k, l]) => [k, l.flatMap(([x, y, z, from, at = x]) => (x ? [-1, 1] : [1]).map(d => [x * d, y, z, from, at * d]))]));
@@ -307,7 +307,7 @@ export class Aircraft {
     }
     this.sep = sep; this.buffet = ss(0.68, 1, alpha / s.alphaStall) * clamp(this.ias / s.vStall - 0.8, 0, 1);      // the flow over the wing begins to shake before it lets go: what a pilot feels near the limit
     const dmg = 1 - this.hp / s.hp, wave = (s.jet ? 1.35 : 7) * ss(s.jet ? 0.88 : 0.68, s.jet ? 1.08 : 0.9, M) * (1 - 0.22 * ss(1.2, 2.2, M));
-    const cd0 = s.cd0 * (1 + wave) + this.cdStores + this.gear * 0.022 + flap * 0.035 + (s.jet && this.wow < 0.25 ? this.input.brake * 0.06 : 0) + dmg * 0.02 + this.rime * 0.025;
+    const cd0 = s.cd0 * (1 + wave) + this.cdStores + this.gear * 0.022 + flap * 0.035 + (s.jet && this.wow < 0.25 ? this.input.brake * 0.06 : 0) + (this.slow || 0) * 0.08 + dmg * 0.02 + this.rime * 0.025;
     if (V > 0.5) { const kd = qbar * s.S * cd0 / V; Fb.x -= kd * vb.x; Fb.y -= kd * vb.y; Fb.z -= kd * vb.z; }
     const cy = 0.45 * rho * s.sideArea * vb.x * Math.abs(vb.x), cz = 0.45 * rho * s.planArea * vb.y * Math.abs(vb.y);      // fuselage broadside to the air
     Fb.x -= cy; Fb.y -= cz; Tb.y -= s.sideZ * cy; Tb.x += s.planZ * cz;
@@ -322,7 +322,8 @@ export class Aircraft {
   ground(dt, env, V) {
     const s = this.spec, q = this.quat, v = this.vel, m = this.mass, sf = env.surface(this.pos.x, this.pos.z, this.pos.y), speed = v.length();
     this.agl = this.pos.y - sf.h;
-    if (this.trapped) { if (speed < 1.5 || this.agl > 12) this.trapped = false; else Fw.addScaledVector(v, -m * 31 / speed); } // arrestor wire: about three g until it stops
+    if (this.trapped) { if (speed < 1.5 || this.agl > 12) this.trapped = false; else Fw.addScaledVector(v, -m * (this.soft ? 42 : 31) / speed); } // arrestor wire: about three g until it stops, four in Assisted, for whoever came down late
+    if (this.soft && v.y < 0 && this.gear > 0.9 && sf.kind !== 'water') { const h = this.agl - s.restY, lim = s.sinkLimit * (sf.kind === 'deck' ? 0.85 : 0.5); if (h < 14 && -v.y > lim) Fw.y += m * Math.min((v.y * v.y - lim * lim) / (2 * Math.max(h, 0.6)), 40); }   // Assisted: the air under the wings takes most of a hard arrival. Less of it over a ship, or the wires are missed
     if (this.agl > 5 * s.scale + 3) { if (this.onGround) { this.onGround = false; this.cat = false; } this.wow = 0; this.airTime += dt; return; }
     ow.copy(this.omega).applyQuaternion(q); fwd.set(0, 0, -1).applyQuaternion(q);
     const psi = Math.atan2(fwd.x, -fwd.z); let Ntot = 0, touching = 0;
@@ -341,7 +342,7 @@ export class Aircraft {
     for (const p of s.contacts) { // nose, tail, belly, wingtips, propeller
       r.set(p.x, p.y, p.z).applyQuaternion(q); const c = sf.h - (this.pos.y + r.y); if (c <= 0.02) continue;
       const py = v.y + ow.z * r.x - ow.x * r.z;
-      if (sf.kind === 'water' || -py > 3.5 || (speed > 14 && (p.hard || this.gear < 0.9))) { this.crash(sf.kind === 'water' ? 'water' : 'ground', sf.kind === 'water' ? 'water' : this.gear < 0.9 ? (sf.kind === 'ground' ? 'flew into the ground' : 'gear up') : p.n); return; }
+      if (sf.kind === 'water' || -py > 3.5 || (speed > 14 && ((p.hard && !(this.soft && sf.kind !== 'ground')) || this.gear < 0.9))) { this.crash(sf.kind === 'water' ? 'water' : 'ground', sf.kind === 'water' ? 'water' : this.gear < 0.9 ? (sf.kind === 'ground' ? 'flew into the ground' : 'gear up') : p.n); return; }
       const N = Math.max(0, 220 * m * c - 22 * m * py), mw = N / G, px = v.x + ow.y * r.z - ow.z * r.y, pz = v.z + ow.x * r.y - ow.y * r.x, sl = Math.hypot(px, pz) || 1, F = Math.min(0.45 * N, mw * sl / dt * 0.5); // scraping along
       tmp.set(-F * px / sl, N, -F * pz / sl); Fw.add(tmp); Tw.add(d.crossVectors(r, tmp)); Ntot += N; touching++;
       if (speed > 6) this.hp = Math.max(1, this.hp - 12 * dt);
@@ -349,12 +350,12 @@ export class Aircraft {
     if (!touching) { if (this.onGround) { this.onGround = false; this.cat = false; } this.wow = 0; this.airTime += dt; return; }
     if (!this.onGround) { // touchdown
       if (sf.kind === 'water') { this.crash('water', 'water'); return; }
-      if (sf.kind === 'ground' && V > 75) { this.crash('ground', 'rough ground'); return; }
+      if (sf.kind === 'ground' && V > (this.soft ? 110 : 75)) { this.crash('ground', `you touched rough ground beside the runway at ${Math.round(V * 1.94384)} knots`); return; }
       this.touchdown = { sink: -v.y, kind: sf.kind, speed, x: this.pos.x, z: this.pos.z };
       if (sf.kind === 'deck' && this.airTime > 3 && speed > 25) this.trapped = true;                                         // the hook takes a wire
       this.onGround = true; this.airTime = 0;
     }
-    if (Ntot > s.gearLimit * m * G) { this.crash('ground', 'too hard'); return; }
+    if (Ntot > s.gearLimit * (this.soft ? 1.7 : 1) * m * G) { this.crash('ground', `you came down too hard, ${Math.round(Math.max(this.touchdown?.sink || 0, -v.y) * 196.85 / 10) * 10} feet a minute. Under ${Math.round(s.sinkLimit * 196.85 / 10) * 10} is safe`); return; }
     this.wow = Math.min(1, Ntot / (m * G));
     if (this.cat && this.held) { Fw.x = -m * v.x / dt; Fw.z = -m * v.z / dt; }                                              // the holdback bar takes all the engine has
     if (this.cat && this.thr > 0.9 && !this.held && speed < s.vStall * 1.3 && sf.kind === 'deck') Fw.addScaledVector(tmp.set(Math.sin(psi), 0, -Math.cos(psi)), m * 30); // catapult stroke, along the deck
@@ -391,7 +392,7 @@ export function flyBank(ac, sx, climb, dt = 1 / 60, out = ac.input) {
   const cap = Math.min(1, FLY.roll / s.pMax); out.roll = clamp(FLY.bank * (clamp(sx, -1, 1) * Math.min(Math.acos(1 / nT), 1.4) + over - ahead) / s.pMax, -cap, cap);
   ac.flyI = clamp((ac.flyI || 0) + (Math.abs(err) < 0.06 ? err * 4 * dt : 0), -0.2, 0.2);   // flyI: the small standing error (flaps, stores, trim) is taken out slowly
   const n = cb > 0.17 ? clamp((Math.cos(gam) + clamp(V * FLY.path * err / G, -0.85, nT - 1)) / cb + ac.flyI, Math.max(0.15, Math.abs(sx) * 0.6 * nT * (1 - cb)), Math.max(1, Math.min(s.gMax, 0.92 * nAv))) : Math.abs(sx) > 0.2 ? nT * Math.abs(sx) : cb > 0 ? nT : 0.3;   // never pushed to negative g to come down, and a turn asked for is still a turn while the path is brought down. Past 80 degrees of bank no pull holds the height: roll back first. The whole pull is used there too: a fast aircraft's full turn sits right at 80 degrees, and with 60% of it a jet on keys took twice as long to come round as the one it chased
-  const hold = s.aZero + upB.y / gpr, aim = s.aZero + n / gpr;
+  const zero = s.aZero - ac.flaps * 0.07, hold = zero + upB.y / gpr, aim = zero + n / gpr;   // zero: where the wing carries nothing, with flaps down that much lower
   ac.aimA = aim; ac.aimT = 2; out.pitch = clamp((aim - hold) * gpr / s.gMax, -1, 1); out.yaw = 0;       // pitch: for the stick in the cockpit, what a hand would be doing
 }
 
