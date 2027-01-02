@@ -473,21 +473,25 @@ const RELEASE = 77, NEWS = ['On a phone: less to download, less than half the pi
 const RANKS = [[0, 'Cadet'], [6, 'Pilot'], [18, 'Flight Leader'], [36, 'Squadron Leader'], [60, 'Wing Commander'], [90, 'Ace'], [105, 'Ace of Aces']], medals = () => Object.values(save.medals).reduce((n, v) => n + v, 0);
 const rank = (n = medals()) => { const i = RANKS.reduce((b, r, j) => n >= r[0] ? j : b, 0); return { name: RANKS[i][1], next: RANKS[i + 1] }; };   // rank is earned with medals: 105 in all
 addEventListener('pointermove', e => { lean.tx = e.clientX / innerWidth * 2 - 1; lean.ty = e.clientY / innerHeight * 2 - 1; });
-const flyby = { t: 0, pos: new THREE.Vector3() };
+const flyby = { t: 0, pos: new THREE.Vector3(), look: new THREE.Vector3() };
+// A camera somebody holds. hand(k): never quite still, k in shares of the picture's height. trail: outside your aircraft the camera flies behind it like a wingman who reacts late: it falls back when you light the reheat and swings wide when you pull.
+const hand = k => { k *= camera.fov / 57.3 * (save.shake ?? 1); camera.rotateX((Math.sin(clock * 1.1) + 0.6 * Math.sin(clock * 2.3 + 1)) * k); camera.rotateY((Math.sin(clock * 0.8 + 2) + 0.6 * Math.sin(clock * 1.9 + 4)) * k); };
+const trail = { v: new THREE.Vector3(), o: new THREE.Vector3(), step(p, dt) { if (this.v.distanceTo(p.vel) > 90) { this.v.copy(p.vel); this.o.set(0, 0, 0); } this.v.lerp(p.vel, ease(dt, 4)); this.o.addScaledVector(this.v, dt).addScaledVector(p.vel, -dt).multiplyScalar(1 - ease(dt, 3)); } };
+const focus = (m, f) => lens.uFocus.value.set(m, m > 0 && !(stage.lite || POCKET) ? Math.min(0.01, (0.012 / Math.tan(camera.fov * Math.PI / 360)) ** 2 / (f * m * 0.024)) : 0);   // a real lens: metres it is set to, and its f-number; what it smears at the horizon, in shares of the picture's height
 function updateCamera(dt) {
   const p = player, entry = crafts.find(x => x.ac === p), len = (entry?.group.userData.len ?? 12) * (p.spec.scale || 1), speed = p.vel.length();
   rp.copy(p.pos); p.forward(a);
   if (window.__spot) { const s = window.__spot; camera.position.set(s[0], s[1], s[2]); camera.up.copy(UP); camera.lookAt(s[3], s[4], s[5]); camera.fov = s[6] || 50; camera.near = 0.5; camera.updateProjectionMatrix(); return; }   // tests only: a camera anywhere
-  if (act?.on) { camera.up.copy(UP); home.lead(camera, home.site.y); camera.near = 2; camera.clearViewOffset(); camera.updateProjectionMatrix(); return; }   // indoors: the world is seen from where the room's camera stands
+  if (act?.on) { camera.up.copy(UP); home.lead(camera, home.site.y); camera.near = 2; camera.clearViewOffset(); camera.updateProjectionMatrix(); focus(home.focus || 0, 2.8); return; }   // indoors: the world is seen from where the room's camera stands
   if (cine?.show?.on) { const S = cine.show; for (const c of crafts) if (!c.ac.show) c.group.visible = false; showCam(S, camera, paused ? 0 : dt); if (!net) SKY.late = S.t - SKY.t - dt; camera.clearViewOffset(); camera.updateProjectionMatrix(); stage.pit.enabled = false; lens.uBlur.value = save.blur ?? 1; lens.uHeat.value = lens.uG.value = lens.uRed.value = 0; return; }   // the show: only its two are seen, from its own camera, under the clouds of the moment it was flown in (gfx.js adds dt to SKY.t before it draws)
-  let fov = 58;
+  let fov = 58, far = 0, stop = 2;
   const wide = mode === 'menu' && innerWidth > 900, vw = innerWidth, vh = innerHeight;                                       // in the menu the aircraft is framed to the right of the panel
   const off = wide ? 0.03 : cine?.walk ? 0.11 : 0;                                                          // and in the walk-round it is lifted clear of what is being said
   if (off) { if (!camera.view?.enabled || camera.view.fullWidth !== vw || camera.view.fullHeight !== vh || camera.view.offsetY !== off * vh) camera.setViewOffset(vw, vh, wide ? -240 : 0, off * vh, vw, vh); } else if (camera.view?.enabled) camera.clearViewOffset();   // -240: half the 480-wide panel
-  if (mode === 'fly' && cine?.shot?.spot) { camera.position.copy(cine.shot.spot); camera.up.copy(UP); camera.lookAt(cine.shot.at); fov = 26; }
+  if (mode === 'fly' && cine?.shot?.spot) { camera.position.copy(cine.shot.spot); camera.up.copy(UP); camera.lookAt(cine.shot.at); hand(0.0016); far = camera.position.distanceTo(cine.shot.at); stop = 4; fov = 26; }
   else if (mode === 'fly' && (cine || photo)) { const P = photo || cine.shot || { yaw: clock * 0.14 + 2.4, pitch: 0.16 + 0.06 * Math.sin(clock * 0.2), far: 1.85 };                 // a story opening, or photo mode: round the aircraft, wherever it is
     b.set(Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), Math.cos(P.yaw) * Math.cos(P.pitch)).multiplyScalar(len * P.far).applyQuaternion(q0.setFromAxisAngle(UP, -p.heading));
-    camera.position.copy(P.at || rp).add(b); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 1.2); camera.up.copy(UP); camera.lookAt(P.at || rp); fov = photo ? 46 : 38; }
+    camera.position.copy(P.at || rp).add(b); camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 1.2); camera.up.copy(UP); camera.lookAt(P.at || rp); if (!photo) hand(0.0016); far = camera.position.distanceTo(P.at || rp); stop = 1.6; fov = photo ? 46 : 38; }
   else if (mode === 'menu') { lean.x += (lean.tx - lean.x) * Math.min(1, dt * 3); lean.y += (lean.ty - lean.y) * Math.min(1, dt * 3); const hero = Math.max(0, 1 - (performance.now() - heroAt) / 1300);
     const foe = duel && duel.alive && p.alive ? duel : null, shot = foe ? Math.floor(clock / 9) % 3 : 1;                 // the duel is cut every nine seconds: over your shoulder, round your aircraft, over the other pilot's shoulder
     if (shot === 1) { const ang = clock * 0.11 + 2.4 + lean.x * 0.22, far = 1.75 * (1 + 0.45 * hero * hero); b.set(Math.sin(ang) * len * far, len * (0.3 + 0.12 * Math.sin(clock * 0.07) + lean.y * 0.16), Math.cos(ang) * len * far); camera.position.copy(rp).add(b.applyQuaternion(p.quat)); camera.up.copy(UP); camera.lookAt(rp); }
@@ -506,16 +510,19 @@ function updateCamera(dt) {
   else if (viewMode === 'flyby' && !(slowmo > 0 && killCam)) { // a camera standing ahead of the aircraft that watches it come, pass and go, then moves on
     if (!flyby.t || (flyby.t -= dt) <= 0 || flyby.pos.distanceTo(rp) > Math.max(900, speed * 5)) { flyby.t = 6; flyby.pos.copy(rp).addScaledVector(p.vel, 2.3).addScaledVector(c.set(1, 0, 0).applyQuaternion(p.quat).setY(0).normalize(), (Math.random() < 0.5 ? -1 : 1) * len * (1.2 + Math.random()));
       flyby.pos.y += len * (Math.random() * 0.9 - 0.35); flyby.pos.y = Math.max(flyby.pos.y, Math.max(0, terrainHeight(flyby.pos.x, flyby.pos.z)) + 2); }
-    camera.position.copy(flyby.pos); camera.up.copy(UP); camera.lookAt(rp); fov = clamp(2 * Math.atan(len * 1.25 / camera.position.distanceTo(rp)) * 57.3, 4, 62); if (flyby.t === 6) camera.fov = fov; }   // a long lens that keeps the aircraft about a quarter of the frame wide; a new position cuts, it does not zoom
+    camera.position.copy(flyby.pos); camera.up.copy(UP); far = camera.position.distanceTo(rp); stop = 1.6; fov = clamp(2 * Math.atan(len * 1.25 / far) * 57.3, 4, 62); dA.copy(rp).sub(flyby.pos).normalize();
+    if (flyby.t === 6) { camera.fov = fov; flyby.look.copy(dA); } else flyby.look.lerp(dA, ease(dt, 7)).normalize(); const late = flyby.look.angleTo(dA), most = camera.fov / 57.3 * 0.26; if (late > most) flyby.look.lerp(dA, 1 - most / late).normalize();   // whoever holds it is a moment late as the aircraft goes by, and never loses it
+    camera.lookAt(c.copy(flyby.pos).add(flyby.look)); hand(0.003); }   // a long lens that keeps the aircraft about a quarter of the frame wide; a new position cuts, it does not zoom
   else {
     const kc = slowmo > 0 && killCam, watch = kc || (keys.has('KeyV') && p.target && p.target.alive);
     if (watch) b.copy((kc || p.target).pos).sub(rp).normalize(); else if (mouseAim) b.copy(aimDir); else b.copy(a);
     camDir.lerp(b, ease(dt, mouseAim || watch ? 14 : 4.5)).normalize();
     camUp.copy(UP).lerp(c.set(0, 1, 0).applyQuaternion(p.quat), 0.14).normalize();
     const dist = len * 0.95 + 5.5 + speed * 0.009, h = len * 0.2 + 1.3;
-    camera.position.copy(rp).addScaledVector(camDir, -dist).addScaledVector(UP, h);
+    trail.step(p, dt); dB.copy(rp).addScaledVector(trail.o, 0.25 * (save.shake ?? 1)).addScaledVector(a, clamp(trail.o.dot(a) * 1.6, -3, 1) * (save.shake ?? 1));
+    camera.position.copy(dB).addScaledVector(camDir, -dist).addScaledVector(UP, h);
     camera.position.y = Math.max(camera.position.y, Math.max(0, terrainHeight(camera.position.x, camera.position.z)) + 2.5);
-    camera.up.copy(camUp); camera.lookAt(c.copy(rp).addScaledVector(camDir, 400).addScaledVector(UP, h));
+    camera.up.copy(camUp); camera.lookAt(c.copy(dB).addScaledVector(camDir, 400).addScaledVector(UP, h));
     fov = 58 + (save.fov || 0) + clamp(speed / 380, 0, 1) * 12 + p.ab * 5;
   }
   shake = Math.max(0, shake - dt * 2.2); const s = (shake + (mode === 'fly' && p.alive ? clamp((speed - 150) / 900, 0, 0.12) * (p.agl < 150 ? 2 : 1) + p.ab * 0.05 + Math.max(0, p.g - 6) * 0.04 + (p.onGround ? 0 : p.sep > 0.25 ? 0.5 : p.buffet * 0.16 + Math.min(0.25, Math.abs(p.airRoll) * 0.6 + Math.abs(p.airUp) * 0.05)) : 0)) * (save.shake ?? 1); // the airframe shakes when the wing stalls
@@ -523,7 +530,7 @@ function updateCamera(dt) {
   const inPit = mode === 'fly' && viewMode === 'cockpit' && p.alive, P = entry?.group.userData; stage.pit.enabled = inPit; stage.pit.cabin = P?.kit?.mirrors ? P.cabin : null;
   if (P && !!P.inPit !== inPit) enter(entry.group, inPit);
   camera.fov += (fov - camera.fov) * ease(dt, 3); if (cine?.walk && cine.walk.close !== cine.walk.was) { cine.walk.was = cine.walk.close; camera.fov = fov; } camera.near = cine?.shot?.spot ? 0.3 : cine?.walk ? 0.8 : mode === 'fly' && viewMode === 'cockpit' && p.alive && !cine && !photo ? clamp(p.agl * 0.03, 2, 9) : Math.max(0.5, Math.min(clamp(p.agl * 0.03, 2, 9), camera.position.distanceTo(rp) - len * 0.72));   // never through your own aircraft: above 300 m it used to cut the propeller fighters' tails off. The walk-round's camera stands on the apron: the ground at its feet must not be cut away
-  camera.updateProjectionMatrix();
+  camera.updateProjectionMatrix(); focus(far, stop);
   // The lens reacts: streaks at speed down low, grey-out under sustained g, red-out pushing over.
   const fly = mode === 'fly' && p.alive;
   lens.uBlur.value = save.blur ?? 1;

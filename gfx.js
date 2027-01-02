@@ -252,8 +252,15 @@ const GROUND = { temperate: [0.1, 0.13, 0.1], autumn: [0.18, 0.12, 0.06], winter
 // The air of each season and place, laid over the hour: how high the sun climbs, haze and its tint, cloud, warmth, and what lies on roofs and boughs.
 const PLACE = { autumn: { sun: 0.7, haze: 2.4, tint: [1.08, 1, 0.88], cover: 0.05, warm: 0.22 }, winter: { sun: 0.42, haze: 1.6, tint: [0.94, 0.99, 1.06], cover: 0.02, cap: [0.8, 0.84, 0.9, 0.95] }, spring: { sun: 0.95, haze: 0.8, tint: [0.97, 1, 1.02], cover: 0.03 },
   desert: { sun: 1.3, haze: 2.6, tint: [1.2, 1, 0.76], cover: -0.2, warm: 0.12, cap: [0.42, 0.3, 0.17, 0.45] }, tropic: { sun: 1.4, haze: 1.5, tint: [0.96, 1.02, 1.03], cover: 0.06 } };
+/** What lies on the front glass of a camera that has been out in the field: specks, a few fibres, and where a thumb has wiped it. Out of focus, so a small picture is enough. */
+function dust() { const c = Object.assign(document.createElement('canvas'), { width: 512, height: 256 }), x = c.getContext('2d'); let n = 7; const r = () => (n = n * 16807 % 2147483647) / 2147483647; x.fillStyle = '#000'; x.fillRect(0, 0, 512, 256); x.globalCompositeOperation = 'lighter';
+  const spot = (px, py, rad, k, edge) => { const g = x.createRadialGradient(px, py, 0, px, py, rad); g.addColorStop(0, `rgba(255,255,255,${k * (1 - edge)})`); g.addColorStop(0.75, `rgba(255,255,255,${k})`); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.beginPath(); x.arc(px, py, rad, 0, 7); x.fill(); };
+  for (let i = 0; i < 260; i++) spot(r() * 512, r() * 256, 0.7 + 3.2 * r() ** 4, 0.1 + 0.5 * r() ** 2, 0); for (let i = 0; i < 34; i++) spot(r() * 512, r() * 256, 4 + 11 * r() ** 2, 0.03 + 0.07 * r(), 0.45);
+  for (let i = 0; i < 7; i++) { const px = r() * 512, py = r() * 256, a = r() * 6.3, l = 8 + 22 * r(); x.strokeStyle = `rgba(255,255,255,${0.12 + 0.16 * r()})`; x.lineWidth = 0.7; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + l * Math.cos(a), py + l * Math.sin(a), px + l * 1.5 * Math.cos(a + 0.9), py + l * 1.5 * Math.sin(a + 0.9)); x.stroke(); }
+  for (let k = 0; k < 3; k++) { const px = 70 + 370 * r(), py = 40 + 170 * r(), R = 40 + 50 * r(), a = r() * 6.3; for (let i = 0; i < 26; i++) { x.strokeStyle = `rgba(255,255,255,${0.012 + 0.03 * r()})`; x.lineWidth = 1 + 2 * r(); x.beginPath(); x.arc(px, py, R + (i - 13) * 1.7, a + 0.3 * r(), a + 1.1 + 0.5 * r()); x.stroke(); } }
+  return new THREE.CanvasTexture(c); }
 const LENS_FRAG = `
-layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uFlow, uIce, uBolt, uOwn, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; uniform vec4 uDim; uniform sampler2D uFrost; varying vec2 vUv;
+layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uFlow, uIce, uBolt, uOwn, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; uniform vec4 uDim; uniform vec2 uFocus; uniform sampler2D uFrost, uDust; varying vec2 vUv;
 //DEPTH
 #include <tonemapping_pars_fragment>
 vec3 film(vec3 c) { c = clamp(AgXToneMapping(c * 1.35), 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -264,6 +271,7 @@ vec2 gone(vec2 uv, ivec2 p) {   // how far what is seen at p has moved across th
   for (int i = 0; i < ${MOVERS}; i++) if (distance(v, uMov[i].xyz) < uMov[i].w && dot(uMovG[i].xyz, v) + uMovG[i].w > 0.0) { was = uMovM[i] * vec4(v, 1.0); break; }
   return was.w > 1e-3 ? uv - uJit - (was.xy / was.w * 0.5 + 0.5) : vec2(0.0); }
 vec2 own(float a) { int k = int(packHalf2x16(vec2(a, 0.0)) & 65535u) - 16384; ivec2 q = ivec2(k / 89, k % 89); vec2 n = vec2((q + 1) / 2) / vec2(85.0, 44.0); return (1.0 - 2.0 * vec2(q & 1)) * n * n * ${SPAN}; }   // see strays()
+float soft(float z) { return uFocus.y * abs(z - uFocus.x) / max(z, 0.1); }   // how wide a point that far away is smeared by a lens set to uFocus.x metres, in shares of the picture's height
 vec2 went(vec2 uv, ivec2 p) { float a = texelFetch(tDiffuse, clamp(p, ivec2(0), ivec2(uSize) - 1), 0).a; return gone(uv, p) + (uOwn > 0.0 && a >= 2.0 ? own(a) : vec2(0.0)); }
 void main() {
   vec2 c = vUv - 0.5; float r2 = dot(c, c);
@@ -288,14 +296,19 @@ void main() {
     if (zAt(ivec2((0.5 + c) * uSize)) < 1.0) c = c0; }   // never a picture of the cockpit's own frame
   vec2 uv = 0.5 + c; ivec2 P = ivec2(gl_FragCoord.xy), B = P; float z = zAt(ivec2(uv * uSize)), nearest = raw(P); vec4 all_ = texture2D(tDiffuse, uv); vec3 col = all_.rgb; vec2 move = went(vUv, P);
   for (int i = 0; i < 8; i++) { ivec2 o = ivec2(i & 1, i >> 1 & 1) * 2 - 1, q = P + (i < 4 ? o : o.x == o.y ? o * ivec2(2, 1) : o * ivec2(1, 2)); float d = raw(q); if (d < nearest) { nearest = d; B = q; } } vec2 with = move; if (B != P) with = went(vUv + vec2(B - P) / uSize, B); float self = texelFetch(tDiffuse, clamp(B, ivec2(0), ivec2(uSize) - 1), 0).a; oGo = vec4(with, length((with - move) * uSize), uOwn > 0.0 && self >= 2.0 ? step(0.4, length(own(self) * uSize)) : 0.0);   // along an outline the nearer thing's movement counts, or its smoothed edge is left behind; third: how fast what lies behind it slips past
-  if (uBlur * uShutter > 0.0 && !(uPit > 0.0 && z < 1.0)) { // motion blur: the light a point left on its way while the shutter was open
+  float wide = uFocus.y > 0.0 ? min(soft(z), 0.012) : 0.0;
+  if (wide * uSize.y > 0.5) { // out of focus: each point gathers what its own disc of light overlaps. Whatever is sharp keeps to itself, so nothing bleeds off the one who is looked at
+    float a = ign(gl_FragCoord.xy) * 6.2832 + uT * 37.0, W = 1.0; vec2 go = move * uShutter * uBlur; go *= min(1.0, 0.045 / max(length(go * vec2(uAspect, 1.0)), 1e-5)); col = min(col, 8.0);
+    for (int i = 0; i < 12; i++) { float r = sqrt((float(i) + 0.5) / 12.0) * wide; a += 2.39996; vec2 p = uv + vec2(cos(a) / uAspect, sin(a)) * r + go * (fract(a * 1.7) - 0.5); float zp = zAt(ivec2(p * uSize)), w = zp > z * 0.9 || soft(zp) > r ? 1.0 : 0.0; col += min(texture2D(tDiffuse, p).rgb, 8.0) * w; W += w; }
+    col /= W; }
+  else if (uBlur * uShutter > 0.0 && !(uPit > 0.0 && z < 1.0)) { // motion blur: the light a point left on its way while the shutter was open
     vec2 go = move * uShutter * uBlur; float far = length(go * vec2(uAspect, 1.0)); go *= min(1.0, 0.045 / max(far, 1e-5));
     if (far * uSize.y > 1.0) { float j = fract(ign(gl_FragCoord.xy) + uT * 37.0), W = 1.0;
       for (int i = 0; i < 7; i++) { vec2 p = uv + go * ((float(i) + j) / 7.0 - 0.5); float zp = zAt(ivec2(p * uSize)), w = zp < z * 0.8 ? 0.0 : 1.0; col += texture2D(tDiffuse, p).rgb * w; W += w; }   // something nearer than this point does not smear over it
       col /= W; } }
   col *= 1.0 - 0.45 * clamp(rim, -1.0, 1.0) + 0.7 * min(glint, 1.0);
   if (ice > 0.0) { vec3 b = vec3(0.0); for (int i = 0; i < 6; i++) { float w = float(i) * 1.047 + crys * 3.0; b += min(texture2D(tDiffuse, clamp(uv + vec2(cos(w), sin(w)) * vec2(1.0 / uAspect, 1.0) * 0.03, 0.0, 1.0)).rgb, 4.0); } b /= 6.0; col = mix(col, mix(b, vec3(dot(b, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.96, 1.0, 1.05), 0.6) * (1.05 + 0.9 * crys) + dot(b, vec3(0.1)), ice * clamp(0.62 + 0.55 * crys, 0.0, 1.0)); }   // ice scatters: what is behind it is a glow
-  col += texture2D(tBloom, uv).rgb * 0.05; if (uDim.x > 0.0) { float L = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, L * uDim.w * vec3(0.72, 1.0, 1.75), uDim.x * (1.0 - smoothstep(uDim.y, uDim.z, col.r))); }   // after dark an eye sees shapes and no colour: what only the moon lights turns grey and blue, what a lamp lights keeps its own
+  float dust = texture2D(uDust, vUv).r; col += texture2D(tBloom, uv).rgb * (0.05 + 0.1 * dust);   // dust and finger marks on the front glass show where light falls on them if (uDim.x > 0.0) { float L = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, L * uDim.w * vec3(0.72, 1.0, 1.75), uDim.x * (1.0 - smoothstep(uDim.y, uDim.z, col.r))); }   // after dark an eye sees shapes and no colour: what only the moon lights turns grey and blue, what a lamp lights keeps its own
   col = film(col);
   // The sun in the lens: a glow, a streak across the frame and faint reflections inside the glass. It dims when something covers the sun.
   if (uSunVis > 0.0) {
@@ -304,7 +317,7 @@ void main() {
     vec3 glare = vec3(1.0, 0.82, 0.58) * 0.022 / (d * d * 9.0 + 0.012) + vec3(1.0, 0.66, 0.36) * pow(max(1.0 - abs(sd.y) * 26.0, 0.0), 3.0) * 0.06 / (abs(sd.x) * 2.5 + 0.25);
     for (int i = 0; i < 3; i++) { float k = 0.45 + float(i) * 0.42; vec2 g = (vUv - (0.5 + (0.5 - uSunUv) * k)) * vec2(uAspect, 1.0); float rr = 0.035 + float(i) * 0.03; glare += vec3(0.5, 0.8, 1.0 - float(i) * 0.3) * 0.045 * smoothstep(rr, rr * 0.82, length(g)) * smoothstep(rr * 0.45, rr * 0.8, length(g)); }
     col += texture2D(tBeam, vUv).rgb * vec3(1.0, 0.86, 0.66) * 1.9 * uSunVis * smoothstep(1.1, 0.15, d);   // sun shafts: see SHAFT in post.js
-    col += glare * seen;
+    col += (glare + vec3(1.0, 0.84, 0.62) * dust * 0.16 / (d * d * 5.0 + 0.3)) * seen;
   }
   col = clamp(col + vec3(0.75, 0.82, 1.0) * uBolt, 0.0, 1.0);   // the contrast curve below turns anything brighter than white black: the sun's glare must stop at white
   // Grade: a little more contrast, warm highlights, cool shadows.
@@ -383,7 +396,7 @@ export function createStage(canvas) {
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
     sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; cast(span); } };
-  const lensU = { uT: { value: 0 }, uDim: { value: new THREE.Vector4(0, 0.001, 0.02, 1.7) }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
+  const lensU = { uT: { value: 0 }, uDim: { value: new THREE.Vector4(0, 0.001, 0.02, 1.7) }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uDust: { value: dust() }, uFocus: { value: new THREE.Vector2() }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 

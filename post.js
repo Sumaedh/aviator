@@ -169,7 +169,8 @@ void main() {
 const SHOW = `varying vec2 vUv; uniform sampler2D tOld; uniform vec2 uOut; uniform float uDistort, uGrain, uT;
 void main() { vec2 c = vUv - 0.5, uv = 0.5 + c * (1.0 + uDistort * dot(c, c)) / (1.0 + uDistort * 0.5), d = 1.0 / uOut; vec3 e = texture2D(tOld, uv).rgb, n = texture2D(tOld, uv + vec2(0.0, d.y)).rgb, s = texture2D(tOld, uv - vec2(0.0, d.y)).rgb, l = texture2D(tOld, uv - vec2(d.x, 0.0)).rgb, r = texture2D(tOld, uv + vec2(d.x, 0.0)).rgb;
   vec3 lo = min(min(n, s), min(l, r)), hi = max(max(n, s), max(l, r)), a = min(lo, e) / (4.0 * hi + 1e-4), b = (1.0 - max(hi, e)) / (4.0 * lo - 4.0 - 1e-4), g = max(-a, b); float k = max(-0.1875, min(max(g.r, max(g.g, g.b)), 0.0)) * 0.7;   // never past black or white (AMD FidelityFX Super Resolution 1, RCAS, MIT licence)
-  gl_FragColor = vec4((e + k * (n + s + l + r)) / (1.0 + 4.0 * k) + (fract(sin(dot(gl_FragCoord.xy + uT * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain, 1.0); }`;
+  e = (e + k * (n + s + l + r)) / (1.0 + 4.0 * k); vec2 o = c * dot(c, c) * 0.0016; e.r += texture2D(tOld, uv + o).r - texture2D(tOld, uv).r; e.b += texture2D(tOld, uv - o).b - texture2D(tOld, uv).b;   // red and blue part toward the corners, by a point or two
+  gl_FragColor = vec4(e + (fract(sin(dot(gl_FragCoord.xy + uT * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain * (1.3 - dot(e, vec3(0.33))), 1.0); }`;
 
 /** air: the shared air uniforms, airGlsl: their shader text, lensFrag and lensU: the last pass, pit: the cockpit's camera and the hooks round its draw. */
 export function createPost(renderer, scene, camera, { AIR, airGlsl, lensFrag, lensU, pit }) {
