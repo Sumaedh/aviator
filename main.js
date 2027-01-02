@@ -67,7 +67,7 @@ part(4, 'the people', loadCrowd(stage.renderer).then(({ pictures }) => pictures)
 part(4, 'fire and smoke', loadBillows(stage.renderer).then(() => { window.__billows = true; }).catch(e => console.warn('fire and smoke did not load:', e)));
 part(26, 'the town', loadStock(stage.renderer).then(({ pictures }) => { world.furnish(); return pictures; }).then(() => AIR.uVol.value.made).then(() => { window.__stock = true; }));   // and the clouds' pattern
 part(1, 'the trees', loadTrees(stage.renderer).then(() => { world.forest(); window.__trees = true; }));
-part(4, 'the ground', loadGround(handed('ground')));
+part(4.5, 'the ground', loadGround(handed('ground')));
 const large = loadBombers(); part(8, 'the aircraft', loadSkins().then(() => { reskin(crafts.map(c => c.group)); flightLine(); return large; }).then(() => { for (const c of crafts) if (c.ac.spec.frame) { objects.remove(c.group); objects.add(c.group = drawn(c.ac)); } window.__bombers = true; }));
 part(2, 'the cockpit', loadPit(save.aircraft)); part(1, 'the sounds', audio.tape);
 let headYaw = 0, headPitch = 0;

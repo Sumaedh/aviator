@@ -10,5 +10,5 @@ def half(f):
     k.save(to, 'WEBP', quality=86, alpha_quality=100, method=6, exact=True); return os.path.getsize(f), os.path.getsize(to)
 if __name__ == '__main__':
     with ProcessPoolExecutor(3) as ex:
-        for s in ('shore/*', 'stock/*', 'trees/*', 'crowd/*', 'smoke/*', 'ground', 'cliff'):
+        for s in ('shore/*', 'stock/*', 'trees/*', 'crowd/*', 'smoke/*', 'ground', 'cliff', 'stones'):
             r = list(ex.map(half, sorted(glob.glob(f'{A}/{s}.webp')))); print(s, len(r), f'{sum(a for a, _ in r) / 1e6:.2f} MB, in the pocket {sum(b for _, b in r) / 1e6:.2f} MB')

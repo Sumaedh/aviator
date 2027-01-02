@@ -1,0 +1,20 @@
+// The boulders along rivers and lakes: `node tools/river_rocks.mjs`, after tools/rivers.py (which starts from the list of rocks without them, so run that first each time).
+// They go into assets/shore.bin with the coast's. Few and small where a river is slow, many and large where it falls; in heaps, as floods leave them.
+// A height there is two bytes of centimetres, 327 m at most: the two lowest bits of a rock's turn say how many times 655.36 m come on top (read() in shore.js), so every rock's are set here.
+import fs from 'node:fs';
+import '../tests/relief.mjs';
+import { terrainHeight as T, fresh, inland, RELIEF as Q } from '../terrain.js';
+const FILE = new URL('../assets/shore.bin', import.meta.url), W = { 4: 2.4, 5: 9, 6: 2.5, 7: 1.3 }, H = { 4: 1.45, 5: 1.3, 6: 1.85, 7: 0.93 }, N = Q.nx, C = Q.cell;
+let seed = 88; const R = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const old = fs.readFileSync(FILE), rocks = []; for (let i = 0; i < old.length; i += 16) { const b = old.subarray(i, i + 16), x = b.readFloatLE(0), z = b.readFloatLE(4); if (fresh(x, z) < 14 && inland(x, z) > 30) throw new Error('there are river rocks in the list already: run tools/rivers.py first'); b.writeUInt16LE(b.readUInt16LE(10) & 65532, 10); rocks.push([x, z, b]); }
+const f2 = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); }, heap = (x, z) => { const a = x / 46, b = z / 46, i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j; return (f2(i, j) * (1 - u) + f2(i + 1, j) * u) * (1 - v) + (f2(i, j + 1) * (1 - u) + f2(i + 1, j + 1) * u) * v; };
+const D = Q.fresh, before = rocks.length, big = {}; let steepest = 0;
+for (let j = 3; j < Q.nz - 3; j++) for (let i = 3; i < N - 3; i++) { const k = j * N + i; if (D[k] > 128 + 30 || Q.shore[k] < 128 + 6) continue; const x0 = Q.x0 + (i + 0.5) * C, z0 = Q.z0 + (j + 0.5) * C;
+  let least = 1e9, most = -1e9, wide = 0; for (let b = -3; b < 4; b++) for (let a = -3; a < 4; a++) if (D[k + b * N + a] < 128) { const h = T(x0 + a * C, z0 + b * C); wide++; if (Math.abs(a) < 3 && Math.abs(b) < 3) { least = Math.min(least, h); most = Math.max(most, h); } } if (most < least) continue;
+  const steep = Math.min(1, Math.max(0, (most - least) / (4 * C) - 0.012) / 0.09), lake = wide > 34; steepest = Math.max(steepest, most - least);
+  let n = (0.35 + 2.4 * Math.max(0, heap(x0, z0) - 0.45) + 3.2 * steep) * (lake ? 0.5 : 1); n = Math.floor(n) + (R() < n % 1);
+  while (n-- > 0) { const x = x0 + (R() - 0.5) * C, z = z0 + (R() - 0.5) * C, f = fresh(x, z); if (f > 9 || f < -1.5 - 14 * steep) continue; const size = (0.5 + 1.5 * R() ** 2.2) * (1 + 1.5 * steep * R()) * (f < 4 ? 1.15 : 0.9), q = R(), kind = size > 2.4 && q < 0.25 ? 5 : q < 0.5 ? 4 : q < 0.9 || size > 2 ? 6 : 7, across = kind === 5 ? size * 2.2 : size, s = across / W[kind], r = across * 0.45;
+    const g = T(x, z); let low = g; for (let a = 0; a < 6; a++) low = Math.min(low, T(x + Math.cos(a * 1.047) * r, z + Math.sin(a * 1.047) * r)); const high = (kind === 5 ? 0.17 : 0.5 + 0.3 * R()) * across, tall = high / H[kind], y = Math.max(low - 0.22 * high, g - 0.5 * high), page = Math.max(0, Math.round(y * 100 / 65536)), b = Buffer.alloc(16);
+    b.writeFloatLE(x, 0); b.writeFloatLE(z, 4); b.writeInt16LE(Math.round(y * 100) - page * 65536, 8); b.writeUInt16LE((Math.floor(R() * 65535) & 65532) + page, 10); b.writeUInt16LE(Math.round(s * 1000), 12); b.writeUInt8(Math.max(1, Math.min(255, Math.round(tall / s * 50))), 14); b.writeUInt8(kind + 8 * Math.round((0.3 + 0.4 * R()) / 0.08), 15); rocks.push([x, z, b]); big[kind] = (big[kind] || 0) + 1; } }
+const at = r => [Math.floor((r[0] - Q.x0) / 512), Math.floor((r[1] - Q.z0) / 512)]; rocks.sort((a, b) => { const p = at(a), q = at(b); return p[0] - q[0] || p[1] - q[1]; }); fs.writeFileSync(FILE, Buffer.concat(rocks.map(r => r[2])));
+console.log(`${rocks.length - before} river rocks (of each kind: ${JSON.stringify(big)}), ${rocks.length} in all`);

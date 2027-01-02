@@ -1,4 +1,4 @@
-// Rocks along the shores: eight scans (sea cliffs up to 90 m long, rubble, a ledge, boulders) and the two crags of Halcyon (tools/crag.py; assets/shore.glb and assets/shore/) set down in seventy thousand places by tools/shore.py (assets/shore.bin: 16 bytes a rock).
+// Rocks along the shores: eight scans (sea cliffs up to 90 m long, rubble, a ledge, boulders) and the two crags of Halcyon (tools/crag.py; assets/shore.glb and assets/shore/) set down in seventy-five thousand places by tools/shore.py and in thirty-five thousand more along the rivers by tools/river_rocks.mjs (assets/shore.bin: 16 bytes a rock).
 // All that are in reach are one BatchedMesh, each in the weight its distance asks for. A rock keeps its place in the batch while it is in reach, so moving on costs only the few that come and go.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -11,7 +11,7 @@ const CELL = 512, X0 = -22000, Z0 = -55000, POOL = 3000, STEP = 24, FAR = 6000, 
 export const KINDS = WIDE.length, SPAN = 16;
 /** The list, as the game and its test read it. */
 export function read(buf) { const d = new DataView(buf), n = buf.byteLength / SPAN, R = { n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), turn: new Float32Array(n), s: new Float32Array(n), tall: new Float32Array(n), deep: new Float32Array(n), kind: new Uint8Array(n), cells: new Map() };
-  for (let i = 0; i < n; i++) { const o = i * SPAN; R.x[i] = d.getFloat32(o, true); R.z[i] = d.getFloat32(o + 4, true); R.y[i] = d.getInt16(o + 8, true) / 100; R.turn[i] = d.getUint16(o + 10, true) / 65536 * Math.PI * 2; const s = d.getUint16(o + 12, true), k = d.getUint8(o + 15); R.s[i] = (s & 32767) / 1000; R.tall[i] = d.getUint8(o + 14) / 50 * R.s[i]; R.kind[i] = (k & 7) + (s >> 15) * 8; R.deep[i] = (0.5 + (k >> 3) * 0.08) * R.s[i];
+  for (let i = 0; i < n; i++) { const o = i * SPAN; R.x[i] = d.getFloat32(o, true); R.z[i] = d.getFloat32(o + 4, true); const t = d.getUint16(o + 10, true); R.y[i] = (d.getInt16(o + 8, true) + (t & 3) * 65536) / 100; R.turn[i] = t / 65536 * Math.PI * 2; const s = d.getUint16(o + 12, true), k = d.getUint8(o + 15); R.s[i] = (s & 32767) / 1000; R.tall[i] = d.getUint8(o + 14) / 50 * R.s[i]; R.kind[i] = (k & 7) + (s >> 15) * 8; R.deep[i] = (0.5 + (k >> 3) * 0.08) * R.s[i];
     const key = Math.floor((R.x[i] - X0) / CELL) * 256 + Math.floor((R.z[i] - Z0) / CELL), c = R.cells.get(key); if (c) c[1] = i + 1; else R.cells.set(key, [i, i + 1]); } return R; }
 const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e3 = new THREE.Euler(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), odd = v => (v * 57.3) % 0.8 - 0.4;
 const dip = (x, z) => 0.1 * Math.sin(x / 700 + z / 1100);   // how far the beds of a cliff lean along the coast: tools/shore.py has the same line
