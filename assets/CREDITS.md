@@ -26,6 +26,8 @@ Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is d
 
 | `fonts/b612-*.woff2` | B612 (menus, subtitles) | Airbus / Intactile / PolarSys, from `@fontsource/b612` | SIL Open Font License 1.1 |
 | `fonts/b612mono-*.woff2` | B612 Mono (clock, key caps, head-up display) | Airbus / Intactile / PolarSys, from `@fontsource/b612-mono` | SIL Open Font License 1.1 |
+| `fonts/hand-old.woff2` | La Belle Aurore (the father's handwriting), cut down to the letters used | Kimberly Geswein, from Google Fonts | SIL Open Font License 1.1 |
+| `fonts/hand-young.woff2` | Nothing You Could Do (the son's handwriting), cut down to the letters used | Kimberly Geswein, from Google Fonts | SIL Open Font License 1.1 |
 | `relief.png`, `relief_n.webp` | Erosion bake of the game's own terrain | Made with `tools/terrain.py` | Own work |
 
 ## Models from Sketchfab (all CC BY 4.0)
