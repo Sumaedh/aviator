@@ -56,7 +56,7 @@ window.Hand = class {
   // Through a gate, or at a target on the ground: he puts the cross on it, lets go when it turns red, pulls out past it and comes round again.
   mark(e, p) {
     const L = this.L, m = e.mark, jet = p.spec.jet, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), A = this.run_ ??= { out: 0, t: 0 }; let yaw = m.y + this.nx, pitch = m.p + this.ny, thr = 1, gun = false;
-    if (m.gate) { if (A.out > 0) { A.out -= L.every; yaw = e.yaw; pitch = 0.05; } else if (m.off > 1.2 && m.r < (jet ? 1800 : 700)) A.out = jet ? 5 : 4; if (m.off > 0.5 && m.r < (jet ? 3500 : 1400)) thr = -1; }   // too close to get round to it: on a little, then back
+    if (m.gate) { if (A.out > 0) { A.out -= L.every; yaw = e.yaw; pitch = 0.05; } else if (m.off > 1.2 && m.r < (jet ? 1800 : 700)) A.out = jet ? 5 : 4; if (m.off > 0.5 && m.r < (jet ? 3500 : 1400) && e.ias > p.spec.vStall * 1.8) thr = -1; }   // too close to get round to it: on a little, then back
     else { const up = jet ? 700 : 400, far = jet ? 4200 : 2200;
       if (A.out > 0) { A.out -= L.every; if (m.r > far * 1.15) A.out = 0; yaw = e.yaw; pitch = Math.max(-0.05, Math.min(0.3, (up - e.agl) / 900)); }
       else if (m.off > 1 && m.r < far * 0.6 || e.agl + e.up * 2.6 < 60) { A.out = 14; this.key('Space', false); yaw = e.yaw; pitch = 0.35; }
@@ -64,9 +64,15 @@ window.Hand = class {
       else { const has = p.stores[p.weapon] > 0 && p.weapon !== 'aam'; if (has && m.cy != null && m.off < 0.5) { yaw = e.yaw + wrap(m.y - m.cy) + this.nx; if (p.weapon === 'rocket') pitch = e.pitch + m.p - m.cp + this.ny; else pitch = Math.max(-0.25, Math.min(0, (up * 0.6 - e.agl) / 900)); } gun = m.off < 0.03 * L.shoot && m.r < 1100 && p.ammo > 0;
         if (m.red && (A.t += L.every) > L.shot * 0.5) { this.tap('Enter'); A.t = -0.5; } else if (!m.red) A.t = Math.min(A.t, 0); } 
       if ((A.pick = (A.pick || 0) + L.every) > 1.2 && (p.weapon === 'aam' || !p.stores[p.weapon]) && (p.stores.rocket > 0 || p.stores.bomb > 0)) { A.pick = 0; this.tap('KeyR'); } }
+    if (!m.gate && (A.out > 0 || m.r > (jet ? 2600 : 1500))) { const W = this.hills(e, p, yaw); if (W) { yaw = W; pitch = Math.max(pitch, 0.15); } }
     if (this.warn && this.t - this.warn > 0.3 && !m.gate) yaw = m.y + 1.2;
     if (e.agl < (jet ? 200 : 90) && e.up < 0 && (!m.gate || m.p > -0.02)) pitch = Math.max(pitch, 0.1);
     const dy = wrap(yaw - e.yaw), on = Math.abs(dy) < 0.02; this.want = { yaw, pitch, x: on ? 0 : Math.max(-1, Math.min(1, dy * 2.6)), y: Math.abs(pitch) < 0.02 ? 0 : Math.max(-1, Math.min(1, pitch / 0.95 + (Math.abs(dy) < 0.4 ? (pitch - e.pitch) * 0.8 : 0))), thr, gun };
+  }
+  // He sees a mountain eight seconds ahead of where he means to go, and goes round it on the lower side: the way, or 0.
+  hills(e, p, yaw) {
+    if (!window.__land) return 0; const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), V = Math.max(60, p.vel.length()), top = a => { let h = -1e9; for (let s = 1; s <= 8; s++) h = Math.max(h, window.__land(p.pos.x + Math.sin(a) * V * s, p.pos.z - Math.cos(a) * V * s) - V * s * 0.25); return h; };
+    if (top(e.yaw + Math.max(-0.4, Math.min(0.4, wrap(yaw - e.yaw)))) <= p.pos.y - 60) return this.hill = 0; const l = top(e.yaw - 1), r = top(e.yaw + 1); this.hill = this.hill && Math.abs(l - r) < 150 ? this.hill : l < r ? -1 : 1; return e.yaw + this.hill * 1.1;
   }
   decide(e, p, B) {
     const L = this.L, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), jet = p.spec.jet, low = __mission().run?.has('low') ? (jet ? 850 : 460) : 1e9;
@@ -83,13 +89,14 @@ window.Hand = class {
     if (this.L && !p.target?.spec?.bomber && B.aircraft.some(a => a.alive && a.team !== p.team && !a.waiting && a.spec.bomber) && (this.pickT = (this.pickT || 0) + L.every) > 1) { this.pickT = 0; this.tap('KeyT'); }   // bombers first, as he is told
     let ty = e.ty + this.nx, tp = e.tp + this.ny; if (e.r > 4000) tp = Math.max(-0.3, Math.min(0.35, tp));
     if (this.warn && this.t - this.warn > 0.3) ty = e.ty + 1.2 * (this.side ??= Math.random() < 0.5 ? 1 : -1); else this.side = null;
+    const W = e.r > (jet ? 2600 : 1500) && this.hills(e, p, ty); if (W) { ty = W; tp = Math.max(tp, 0.15); }
     const floor = jet ? 260 : 130; if (e.agl < floor * 2 && e.up < 0) tp = Math.max(tp, 0); if (e.agl < floor || e.agl + e.up * 4 < 60) tp = 0.35; if (e.agl > low) tp = Math.min(tp, -0.1);
     const shut = this.wasR != null ? (this.wasR - e.r) / Math.max(0.02, e.t - this.wasT) : 0; this.wasR = e.r; this.wasT = e.t; if (shut > (jet ? 300 : 130) && e.r < shut * 1.3 && e.off < 0.4) tp += 0.3;                                                                // about to meet him: over the top
     if (e.off > 2 && (this.spun += L.every) > 6) { this.spun = 0; this.tap('KeyT'); } if (e.off < 1) this.spun = 0;   // cannot get round to him: the next one
     const dy = wrap(ty - e.yaw), dp = tp - 0;
     const gun = e.r < 900 && e.off < (0.035 * L.shoot) && p.ammo > 0;
     if (e.lock >= 1 && e.aam > 0 && e.w === 'aam' && e.r > 500) { this.lockT += L.every; if (this.lockT > L.shot && !B.missiles.some(m => m.owner === p && m.target === p.target)) { this.tap('Enter'); this.lockT = -1.5; } } else this.lockT = 0;
-    const on = e.off < L.dead && !this.warn && tp < e.tp + 0.2;   // on keys: the nose is on him, so he lets go, as the game tells him to
+    const on = e.off < L.dead && !W && !this.warn && tp < e.tp + 0.2;   // on keys: the nose is on him, so he lets go, as the game tells him to
     this.want = { yaw: ty, pitch: tp, x: on ? 0 : Math.abs(dy) < L.dead ? dy * 4 : Math.max(-1, Math.min(1, dy * 2.6)), y: on ? 0 : Math.max(-1, Math.min(1, dp / 0.95 + (Math.abs(dy) < 0.4 ? (tp - e.pitch) * 0.8 : 0))), thr: e.off < 0.7 && e.r - Math.max(0, shut) * 4 < (p.target?.spec?.bomber ? 300 : jet ? 250 : 120) ? -1 : 1, gun };
   }
 };

@@ -10,7 +10,7 @@ export const GROUND = { // hp, hit radius (or half width, height and half depth 
   truck: { hp: 25, r: 7 }, aaa: { hp: 45, r: 8, range: 2700 }, sam: { hp: 50, r: 9, range: 9000 }, bunker: { hp: 110, r: 13, box: [11, 7, 11] },
   fuel: { hp: 40, r: 11, box: [12, 17, 12] }, radar: { hp: 40, r: 9, box: [10, 20, 10] }, hangar: { hp: 140, r: 20, box: [46, 19, 32] }, tunnel: { hp: 300, r: 15, box: [15, 15, 9], armour: true }, ship: { hp: 520, r: 42, box: [12, 18, 78] }
 };
-const WILD = 2.5;   // how much wider flak scatters around somebody flying with the phone's simple controls: he comes in straight
+const WILD = 2.5;   // how much wider flak scatters around a player in Assisted, whatever he flies with: he comes in straight
 const PLAIN = {};   // nobody in particular
 export const SKILL = { rookie: { pull: 0.6, aim: 0.035, react: 1.4, burst: 0.5 }, veteran: { pull: 0.82, aim: 0.02, react: 0.7, burst: 0.8 }, ace: { pull: 1, aim: 0.011, react: 0.3, burst: 1.2 } };
 const WEAPON = {
@@ -26,7 +26,7 @@ const hidden = (g, p) => { const n = Math.ceil(Math.hypot(p.x - g.x, p.z - g.z) 
 const rnd = (s = 1) => (Math.random() * 2 - 1) * s, ZERO = new Vector3();
 
 // Where to point so that rounds fired now meet the target: bullets keep the shooter's velocity and drop with gravity.
-const LATE = [{ n: 0.6, g: 0.52, wait: 0.9 }, { n: 0.7, g: 0.62, wait: 0.5 }, { n: 0.65, g: 0.57, wait: 0.7 }], OUT = [[null, 0.06], [null, 0.3], [0, 0.6], [0.4, 0.1], [-0.4, 0.1], [0.8, 0.15], [-0.8, 0.15], [0.5, 0.6], [-0.5, 0.6], [0, 1.1], [1.5, 0.3], [-1.5, 0.3]], upA = new Vector3();   // late(): the pull it counts on (share of what the wing can do, share of the limit), seconds until it bites; the ways out: how far round (null: the way he asks to go), how steeply
+const PAY = [110, 20], LATE = [{ n: 0.6, g: 0.52, wait: 0.9 }, { n: 0.7, g: 0.62, wait: 0.5 }, { n: 0.65, g: 0.57, wait: 0.7 }], OUT = [[null, 0.06], [null, 0.3], [0, 0.6], [0.4, 0.1], [-0.4, 0.1], [0.8, 0.15], [-0.8, 0.15], [0.5, 0.6], [-0.5, 0.6], [0, 1.1], [1.5, 0.3], [-1.5, 0.3]], upA = new Vector3();   // late(): the pull it counts on (share of what the wing can do, share of the limit), seconds until it bites; the ways out: how far round (null: the way he asks to go), how steeply
 const REACH_M = 1500, CONE = 0.2, CARRY = 1.6, DRAW = 5, LAG = 0.1, NEAR = { rocket: 50, bomb: 90 }, HELP = 0.9;   // follow(): metres; radians round the solution where it takes hold; radians a second it is carried at most; how fast it is drawn in, a second
 const REARM = 20, PAIR = 2, MORE = 0.4, ONE = 0.55;   // after his last missile a player waits this many seconds for two more, and after his last rocket and bomb for this share (MORE) of what he started with; ONE: the most a single missile takes from him (it used to be all of it, often from somebody he never saw)
 const CALM = 20;   // seconds: after one missile at a player nobody sends the next for so long, from the air or the ground. Two aces used to keep one in the air all the time
@@ -266,10 +266,10 @@ export class Battle {
   }
   /** Flies on in thought: after `delay` seconds the flight path swings toward heading h1 and climb angle g1, pulling n g. Seconds until it is less than `room` metres over the ground, 99 when it stays clear for T seconds and until it has come round. */
   trace(ac, h1, g1, n, delay, T, room) {
-    const v = ac.vel, V = Math.max(30, v.length()), swing = (n - 1) * G / V, fall = Math.min(0, ac.g * a.set(0, 1, 0).applyQuaternion(ac.quat).y - 1) * G / V, q = 0.25; let h = Math.atan2(v.x, -v.z), g = Math.asin(clamp(v.y / V, -1, 1)), { x, y, z } = ac.pos;
+    const v = ac.vel, pay = ac.spec.power ? PAY[1] : PAY[0], slow = ac.spec.vStall * 1.3; let V = Math.max(30, v.length()); const V0 = V, swing = (n - 1) * G / V, fall = Math.min(0, ac.g * a.set(0, 1, 0).applyQuaternion(ac.quat).y - 1) * G / V, q = 0.25; let h = Math.atan2(v.x, -v.z), g = Math.asin(clamp(v.y / V, -1, 1)), { x, y, z } = ac.pos;
     for (let t = q; t <= 14; t += q) {
-      const on = clamp(t - delay, 0, q), c = Math.max(0.15, Math.cos(g)), dh = Math.atan2(Math.sin(h1 - h), Math.cos(h1 - h)), dg = g1 - g, k = Math.min(1, swing * on / Math.max(1e-6, Math.hypot(dh * c, dg))); if (t > T && Math.abs(dh) < 0.05 && dg < 0.05) return 99;
-      h += dh * k; g += dg * k + fall * c * (q - on); const s = V * q; y += Math.sin(g) * s; x += Math.sin(h) * Math.cos(g) * s; z -= Math.cos(h) * Math.cos(g) * s; if (y < surface(x, z, y).h + room) return t;
+      const on = clamp(t - delay, 0, q), c = Math.max(0.15, Math.cos(g)), dh = Math.atan2(Math.sin(h1 - h), Math.cos(h1 - h)), dg = g1 - g, k = Math.min(1, swing * on / Math.max(1e-6, Math.hypot(dh * c, dg))); if (t > T && Math.abs(dh) < 0.05 && dg < 0.05 && (V === V0 || t > 12)) return 99;
+      h += dh * k; g += dg * k + fall * c * (q - on); const up = Math.sin(g), loss = up - pay / V; if (up > 0.05 && loss > 0) { V -= G * loss * q; if (V < slow) return t; } const s = V * q; y += up * s; x += Math.sin(h) * Math.cos(g) * s; z -= Math.cos(h) * Math.cos(g) * s; if (y < surface(x, z, y).h + room) return t;
     } return 99; }
   /** Assisted, wheels up: has he run out of ways to miss the ground? `want` is where he asks to point the nose (the path lies below it by the angle of attack). If that meets the ground within eight seconds, the ways out are tried one after another: the same way a little higher, straight up, a turn to either side.
    *  While one of them is still open nothing happens, however low or close to a wall he is: in a fjord there is always a wall ahead. The way he is already turning counts at once, the others only after the roll into them.
@@ -279,11 +279,12 @@ export class Battle {
     const s = ac.spec, v = ac.vel, V = Math.max(1, v.length()), nA = ((ac.ias || V) / s.vStall) ** 2, hard = clamp(0.9 * nA, 1.5, s.gMax * 0.85), h0 = Math.atan2(v.x, -v.z), g0 = Math.asin(clamp(v.y / V, -1, 1)), bank = Math.atan2(-a.set(1, 0, 0).applyQuaternion(ac.quat).y, upA.set(0, 1, 0).applyQuaternion(ac.quat).y), still = (ac.spun = Math.abs(ac.omega.z) > s.pMax * 0.6 ? (ac.spun || 0) + 1 : 0) < 42, calm = still && g0 > -0.35, L = LATE[calm ? 1 : still && Math.abs(bank) < 0.8 ? 2 : 0], easy = clamp(L.n * nA, 1.5, s.gMax * L.g), h = want ? Math.atan2(want.x, -want.z) : h0, g = want ? Math.asin(clamp(want.y, -1, 1)) - clamp(ac.alpha / Math.max(1, ac.g), 0, 0.15) : g0, room = clamp(ac.agl * 0.5, 3, 15);
     const turn = Math.atan2(Math.sin(h - h0), Math.cos(h - h0)); ac.meets = this.trace(ac, h, g, hard * 0.8, 0.35, 8, clamp(ac.agl * 0.4, 2, 12)); if (ac.meets > (ac.saving && g > -0.1 ? 7 : 8) && (!ac.saving || v.y > -1)) { ac.saving = 0; return false; }
     const his = Math.abs(turn) > 0.05 && calm && (Math.abs(bank) > 0.3 || Math.abs(ac.omega.z) > 0.5) ? Math.sign(turn) : 0, W = ac.way ??= [0, 0];
+    const gain = up => s.power && up > 0.5 ? -0.5 : up / 2;   // what a climb is worth beside a turn: a propeller fighter pays for it with the speed it needs for the next wall
     const roll = side => L.wait + Math.abs(bank - Math.sign(side || 0) * 1.3) / s.pMax * 1.2;
-    if (!ac.saving && Math.abs(bank) > 0.8 && ac.meets > 0.8 * (L.wait + Math.abs(bank) / s.pMax * 1.2 + clamp(0.5 - g0, 0.1, 2) * V / (easy - 1) / G)) return false;   // not soon enough to matter
-    if (!ac.saving || (ac.meets > 4 && g > -0.25 && ac.held++ > 30)) for (let i = -1; i < OUT.length; i++) { const k = i < 0 ? ac.open || 0 : i, [side, climb] = OUT[k], mine = his && (side == null || Math.sign(side) === his); if (this.trace(ac, side == null ? h : h0 + side, Math.max(climb, side == null ? g : 0), mine ? clamp(0.7 * nA, 1.5, s.gMax * 0.65) : easy, (mine ? 0.3 + Math.abs(bank - his * 1.3) / s.pMax : roll(side)) + (ac.saving ? 0.3 : 0), Math.abs(bank) > 0.3 && Math.abs(bank) < 2 ? 4 : 7, mine ? 10 : room) === 99) { ac.open = k; ac.saving = 0; return false; } }
-    if (!ac.saving || (ac.saving += 1) > 15) { ac.helped = this.time; if (!ac.saving) ac.held = 0; let best = ac.saving ? this.trace(ac, W[0], W[1], hard, 0.2, 6, 3) + 0.5 + W[1] / 2 : -1; ac.saving = 1;   // looked at again four times a second; a way once taken is kept unless another is clearly better
-      for (const [side, climb] of OUT) { const to = side == null ? h : h0 + side, up = Math.max(climb, 0.3), t = this.trace(ac, to, up, hard, roll(side), 6, 3) + up / 2; if (t > best) { best = t; W[0] = to; W[1] = up; } } }
+    if (!ac.saving && Math.abs(bank) > 0.8 && ac.meets > (s.power && Math.abs(bank) < 1.6 && g0 > 0 ? 1.3 : 0.8) * (L.wait + Math.abs(bank) / s.pMax * 1.2 + clamp(0.5 - g0, 0.1, 2) * V / (easy - 1) / G)) return false;   // not soon enough to matter. Turned, not diving, into a wall at 75 degrees of bank a propeller fighter needs longer than the sum says: the roll back costs the turn as well
+    if (!ac.saving || (ac.meets > (V < s.vStall * 2.6 ? 7 : 4) && g > -0.25 && ac.held++ > 30)) for (let i = -1; i < OUT.length; i++) { const k = i < 0 ? ac.open || 0 : i, [side, climb] = OUT[k], mine = his && (side == null || Math.sign(side) === his); if (this.trace(ac, side == null ? h : h0 + side, Math.max(climb, side == null ? g : 0), mine ? clamp(0.7 * nA, 1.5, s.gMax * 0.65) : easy, (mine ? 0.3 + Math.abs(bank - his * 1.3) / s.pMax : roll(side)) + (ac.saving ? 0.3 : 0), Math.abs(bank) > 0.3 && Math.abs(bank) < 2 && !s.power ? 4 : 7, mine ? 10 : room) === 99) { ac.open = k; ac.saving = 0; return false; } }
+    if (!ac.saving || (ac.saving += 1) > 15) { ac.helped = this.time; if (!ac.saving) ac.held = 0; let best = ac.saving ? this.trace(ac, W[0], W[1], hard, 0.2, 6, 3) + 0.5 + gain(W[1]) : -1; ac.saving = 1;   // looked at again four times a second; a way once taken is kept unless another is clearly better
+      for (const [side, climb] of OUT) { const to = side == null ? h : h0 + side, up = Math.max(climb, 0.3), t = this.trace(ac, to, up, hard, roll(side), 6, 3) + gain(up); if (t > best) { best = t; W[0] = to; W[1] = up; } } }
     return true;
   }
   /** The same look ahead for who flies without the help: on round the bend he is in, for the warning. */
@@ -392,7 +393,7 @@ export class Battle {
       if (!best || (g.ridge && g.seen < g.ridge)) continue;
       if (g.kind === 'aaa') { // bursts of flak with imperfect lead
         if (g.t <= 0) { g.burst = g.burst > 0 ? 0 : 2.2; g.t = g.burst ? 2.2 : 2.6; }
-        if (g.burst && (g.acc = (g.acc || 0) + 9 * dt) >= 1) { g.acc -= 1; leadDirection(g.pos, ZERO, best.pos, best.vel, 900, b); this.shoot({ team: g.team }, a.copy(g.pos).setY(g.pos.y + 3), b, { speed: 900, dmg: 6, spread: (g.spread || 0.022) * (best.ez && !this.net ? WILD : 1), life: 3.2 }, -1); this.events.push({ type: 'flak', pos: g.pos }); }
+        if (g.burst && (g.acc = (g.acc || 0) + 9 * dt) >= 1) { g.acc -= 1; leadDirection(g.pos, ZERO, best.pos, best.vel, 900, b); this.shoot({ team: g.team }, a.copy(g.pos).setY(g.pos.y + 3), b, { speed: 900, dmg: 6, spread: (g.spread || 0.022) * (best.player && best.assist && !this.net ? WILD : 1), life: 3.2 }, -1); this.events.push({ type: 'flak', pos: g.pos }); }
       } else if (g.t <= 0 && bd > 1400 && this.era === 'jet' && (g.ridge || !(best.player && best.assist && this.time < best.calm))) {
         g.t = 15; if (best.player) best.calm = this.time + CALM;
         const m = { kind: 'sam', team: g.team, owner: g, pos: g.pos.clone().setY(g.pos.y + 4), vel: b.copy(best.pos).sub(g.pos).normalize().multiplyScalar(60).setY(90).clone(), target: best, life: WEAPON.sam.life, burn: WEAPON.sam.burn, alive: true, age: 0 };
