@@ -84,7 +84,7 @@ export function createFx(scene, camera, stage) {
     ray(22, 22, 1); ray(60, 60, 0.35); ray(128, 5, 0.9); ray(5, 70, 0.6); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   const glints = Array.from({ length: 16 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; s.renderOrder = 4; scene.add(late(s, 1)); return s; });
   const glow = new THREE.PointLight(0xfff0d0, 0, 160, 1.6); glow.name = 'glow'; /* your own flares light your aircraft from below */ const flame = new THREE.PointLight(0xffa066, 0, 40, 2); for (const l of [glow, flame]) { l.layers.enableAll(); scene.add(l); }   // flame: the afterburner on the tail of your own aircraft, lent to whichever jet you fly (parts.lamp says where and how bright). Both are always there: with another number of lights every lit material is translated again
-  const bits = []; const blast = { t: 0, k: 0, pos: new THREE.Vector3() };                                          // burning pieces thrown out of a burst, each drawing its own thread of smoke; the light of the latest burst nearby
+  const bits = []; const blast = { t: 0, k: 0, span: 1, pos: new THREE.Vector3() };                                          // burning pieces thrown out of a burst, each drawing its own thread of smoke; the light of the latest burst nearby
   const fires = []; // long-burning wrecks: { pos, until, size }
 
   // Something burning on, a patch w metres across: tongues of flame, and above them smoke that rolls up and away with the wind. Called every frame; seed is a number of its own.
@@ -107,7 +107,7 @@ export function createFx(scene, camera, stage) {
       for (let i = 0; i < 4; i++) big.puff('billow', x + R(size * 0.5) + vx * 0.7, y + R(size * 0.5) + vy * 0.7, z + R(size * 0.5) + vz * 0.7, vx * 0.12 + R(2), 1.5 + R(1), vz * 0.12 + R(2), size * (1.6 + Math.random() * 0.8), { secs: 7 + Math.random() * 5, drag: 0.4, tint: SOOT, cover: 0.7, fire: 0, ease: 2, wait: 1.1 * slow, spin: R(0.1), grow: 0.4 }); }
     if (far < 9e6) for (let i = 0; i < Math.min(9, 3 + size * 0.3) && bits.length < 40; i++) { const s = 14 + size * 1.6; bits.push({ p: pos.clone(), v: new THREE.Vector3(R(s) + vx * 0.6, Math.abs(R(s)) * (ground || water ? 1.3 : 0.8) + 5 + vy * 0.6, R(s) + vz * 0.6), t: i < 4 && size > 9 && !water ? 6 + Math.random() * 5 : 1.4 + Math.random() * 1.8, k: 0.5 + Math.random() * 0.5, long: i < 4 && size > 9 && !water }); }
     if (far < 2e6 && size > 6 && !water) debris(pos, NONE, Math.min(26, 8 + size) | 0, 0.25 + size * 0.03, 'metal', 2.5);      // dark pieces of whatever it was, thrown clear of the fire
-    if (far < 4e5) { blast.pos.copy(pos).y += size * 1.6; blast.t = 0.45; blast.k = size * 45; }
+    if (far < 4e5) { blast.pos.copy(pos).y += size * 1.6; blast.t = blast.span = Math.min(2.4, 1.7 * slow); blast.k = size; }
     for (let i = 0; i < 26; i++) fire.emit(x, y, z, R(size * 5.5) + vx, Math.abs(R(size * 5.5)) + vy, R(size * 5.5) + vz, 0.5 + Math.random() * 0.9, 0.7 + Math.random() * 1.3, 14, -1, 0, 0, 0.5, 15);
   }
   // ---- what is knocked loose: rubble, splinters and plates as small solid lumps, and an aircraft in five pieces. They fly, bounce, come to rest and stay until the next mission (or until newer ones need the place).
@@ -153,7 +153,7 @@ export function createFx(scene, camera, stage) {
     }
     for (const k in rounds) { rounds[k].visible = (rounds[k].count = counts[k]) > 0; rounds[k].instanceMatrix.needsUpdate = true; }
     const gun = guns.update(dt, battle, camera, ahead, 2 * Math.tan(camera.fov * Math.PI / 360) / stage.drawn);
-    trails.update(battle.time, battle.air, col.copy(AIR.uSunCol.value).multiplyScalar(0.22).addScalar(0.62));
+    trails.update(battle.time, battle.air, col.copy(AIR.uSunCol.value).multiplyScalar(0.22).addScalar(0.25 * AIR.uHaze.value.g + 0.35 * AIR.uZenith.value.g));   // smoke is as bright as the sun and the sky of the hour: a fixed share for the sky glowed in the dark
     for (let i = bits.length - 1; i >= 0; i--) { const f = bits[i]; f.t -= dt; if (f.t <= 0 || f.p.y < 0) { bits.splice(i, 1); continue; } f.v.y -= 9.8 * dt; f.v.multiplyScalar(1 - (f.long ? 0.13 : 0.35) * dt); f.p.addScaledVector(f.v, dt); trails.add(f, f.p, f.long ? 2 + 0.6 * f.k : 1 + 0.45 * f.k, f.long ? 12 : 2.2, f.long ? 5 : 2.5); if (f.t > 0.5) fire.emit(f.p.x, f.p.y, f.p.z, f.v.x, f.v.y, f.v.z, 1.1 * f.k, 0.05, 7, 4.5, 2, 0, 0); }
     let gi = 0, lit = 0;                                                                                  // flares: each a white-hot point with a lens star, sparks, lit smoke and a rope of white smoke; it flares up, flickers and gutters out
     for (const f of battle.flares) { const on = Math.min(1, f.age / 0.12) * Math.min(1, f.life / 0.8), k = on * (0.72 + Math.random() * 0.45), x = f.pos.x, y = f.pos.y, z = f.pos.z;
@@ -162,7 +162,7 @@ export function createFx(scene, camera, stage) {
       if (f.owner && f.owner.player && k > lit && f.age < 2.5) { lit = k; glow.position.copy(f.pos); }
       if (dt > 0) { fire.emit(x, y, z, f.vel.x * 0.5 + R(10), f.vel.y * 0.5 + R(10), f.vel.z * 0.5 + R(10), 0.4, 0.3 + Math.random() * 0.45, 14, -1, 0, 0, 1.5, 12);
         const b = 0.55 + 0.9 * on; smoke.emit(x + R(0.6), y + R(0.6), z + R(0.6), f.vel.x * 0.12 + R(1.5), f.vel.y * 0.12 + 1 + R(1.5), f.vel.z * 0.12 + R(1.5), 1.6, 2.2 + Math.random() * 1.6, b, b * 0.97, b * 0.9, 3.2, 0.8, -0.4, 0.42); trails.add(f, f.pos, 1.7, 7, 5); } }
-    for (; gi < glints.length; gi++) glints[gi].visible = false; glow.intensity = lit * 900; if (gun && !lit) { glow.position.copy(gun); glow.intensity = 50 + Math.random() * 110; } else if (blast.t > 0 && !lit) { blast.t -= dt; glow.position.copy(blast.pos); glow.intensity = blast.k * 40 * Math.max(0, blast.t); }   // the muzzle flash lights the nose
+    for (; gi < glints.length; gi++) glints[gi].visible = false; glow.intensity = lit * 900; glow.color.setRGB(1, 0.87, 0.63); if (gun && !lit) { glow.position.copy(gun); glow.intensity = 50 + Math.random() * 110; } else if (blast.t > 0 && !lit) { blast.t -= dt; glow.position.copy(blast.pos); const h = Math.max(0, blast.t / blast.span); glow.color.setRGB(1, 0.2 + 0.4 * h ** 8, 0.03 + 0.22 * h ** 8); glow.intensity = blast.k * 480 * h * h * Math.min(1, 0.3 + (1 - h) * 7) * (0.85 + 0.15 * Math.sin(ticks * 37) * Math.sin(ticks * 23)); }   // the muzzle flash lights the nose
     { const own = crafts.find(c => c.group.userData.lamp)?.group, L = own?.userData.lamp; flame.intensity = own?.visible ? L.power : 0; if (flame.intensity) L.getWorldPosition(flame.position); }
     tracks.update(dt, crafts);
     // Aircraft: battle damage smoke, fire on the way down, vapour off the wingtips, contrails.

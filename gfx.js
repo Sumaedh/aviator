@@ -172,7 +172,7 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   #ifdef STANDARD
     vec3 up_ = inverseTransformDirection(normal, viewMatrix);
     if (uLamps + uBeamD.w > 0.0) {
-      if (uNight > 0.0) { float l_ = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(gl_FragColor.rgb, l_ * vec3(0.90, 1.0, 1.18), 0.72 * uNight * (1.0 - smoothstep(0.2, 0.6, l_))); }   // the moon shows no colours: here, before any lamp is added, it is known what she alone lights (the lens pass can only go by how bright a point is, and left beaches and fields orange)
+      if (uNight > 0.0) { float l_ = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(gl_FragColor.rgb, l_ * vec3(0.90, 1.0, 1.18), 0.72 * uNight * (1.0 - smoothstep(0.2, 0.6, l_)) * (1.0 - smoothstep(4.0, 9.0, gl_FragColor.r / max(gl_FragColor.b, 1e-4)))); }   // the moon shows no colours: here, before any lamp is added, it is known what she alone lights (the lens pass can only go by how bright a point is, and left beaches and fields orange)
       gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_) + flash(vFogWorld, up_)); }
     #ifdef FLOOR   // only what is a runway or a deck, or lies on one
       if (uWet > 0.0 && uReflectOn > 0.0 && uMirrorY > 0.5 && up_.y > 0.9 && abs(vFogWorld.y - uMirrorY) < 0.35 && roughnessFactor < 0.45) {   // wet tarmac or deck: what stands on it, mirrored: sharp in the puddles, drawn out toward the eye where it is only damp
