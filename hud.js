@@ -11,6 +11,7 @@ const WEAPON_NAME = { aam: 'Missile', rocket: 'Rocket', bomb: 'Bomb' };
 
 const known = ac => ac.ace || ac.bot || ac.remote;   // shown by name and not by type: aces, and whoever is met online
 export function createHud(canvas, camera, lens) {
+  const toCam = new THREE.Quaternion(), names = [], clear = (a, b) => { for (let i = 0; i < names.length; i += 2) if (Math.abs(names[i] - a) < 62 * S && Math.abs(names[i + 1] - b) < 16 * S) return false; return true; }; let aside = 1;
   const x = canvas.getContext('2d'); let W = 1, H = 1, S = 1; const msgs = []; let mark = 0, dead = 0, shown = 0;   // seconds left of the crosses that say a round has struck, and that he is done for
   function resize() { const r = Math.min(devicePixelRatio || 1, 2); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = W * r; canvas.height = H * r; x.setTransform(r, 0, 0, r, 0, 0); S = clamp(H / 900, 0.7, 1.4); for (const m of msgs) m.rows = null; }
   new ResizeObserver(resize).observe(canvas); resize();
@@ -42,6 +43,9 @@ export function createHud(canvas, camera, lens) {
     font(13); text(unit, px + side * 4 * S, cy - half - 7 * S, side < 0 ? 'right' : 'left');
   }
   const say = (t, color = '#fff', life = 5) => { msgs.unshift({ t: String(t), color, life, rows: null }); msgs.length = Math.min(msgs.length, 5); };
+  /** An arrow on a ring round the middle for something outside the picture. What lies behind is to the left or the right of you, never above or below: that is the way to turn. */
+  const away = (pos, camera, ring, k) => { v.copy(pos).sub(camera.position).applyQuaternion(toCam.copy(camera.quaternion).invert()); if (Math.abs(v.x) > v.length() * 0.12 || v.z < 0) aside = v.x < 0 ? -1 : 1; if (v.z > 0) v.x = aside * Math.hypot(v.x, v.z); const a = Math.atan2(v.x, v.y), r = Math.min(W, H) * ring, ax = W / 2 + Math.sin(a) * r, ay = H / 2 - Math.cos(a) * r;
+    x.save(); x.translate(ax, ay); x.rotate(a); x.beginPath(); x.moveTo(0, -12 * k); x.lineTo(8 * k, 8 * k); x.lineTo(-8 * k, 8 * k); x.closePath(); x.fill(); x.restore(); return [ax, ay]; };
   const wrap = (t, wide = Math.min(W - 48, 760 * S)) => { const rows = ['']; for (const word of t.split(' ')) { const long = rows.at(-1) + (rows.at(-1) && ' ') + word; if (rows.at(-1) && x.measureText(long).width > wide) rows.push(word); else rows[rows.length - 1] = long; } return rows; };
 
   function draw(dt, st) {
@@ -77,8 +81,9 @@ export function createHud(canvas, camera, lens) {
       const foe = ac.team !== p.team, s = clamp(1400 / d, 0.5, 1) * 12 * S; x.strokeStyle = x.fillStyle = foe ? red : blue; x.globalAlpha = ac === tgt ? 1 : 0.8;
       if (ac === tgt && p.weapon === 'aam' && p.lock >= 1) continue; if (foe) line(P.x - s, P.y - s, P.x + s, P.y - s, P.x + s, P.y + s, P.x - s, P.y + s, P.x - s, P.y - s - 0.8 * S); else line(P.x - s, P.y + s * 0.6, P.x, P.y - s * 0.6, P.x + s, P.y + s * 0.6);
       if (ac !== tgt) { font(12); text(foe ? (known(ac) ? ac.name + ' ' : '') + (d / 1852).toFixed(1) : ac.name, P.x, P.y + s + 16 * S, 'center'); } }
+    names.length = 0; if (tgt && !tgt.spec && project(tgt.pos, P) && P.on) names.push(P.x, P.y);   // where a name stands already: a second one over it and neither can be read
     for (const g of battle.ground) { if (!g.alive || g.team === p.team || g.parent || g.quiet) continue; const d = g.pos.distanceTo(p.pos); if (d > 16000 || !project(g.pos, P) || !P.on) continue;
-      x.strokeStyle = x.fillStyle = g.tag ? red : '#ff9a4a'; x.globalAlpha = g === tgt ? 1 : 0.75; const s = 7 * S; line(P.x, P.y - s, P.x + s, P.y, P.x, P.y + s, P.x - s, P.y, P.x, P.y - s); if (d < 9000) { font(11); text(g.kind.toUpperCase(), P.x, P.y + s + 12 * S, 'center'); } }
+      x.strokeStyle = x.fillStyle = g.tag ? red : '#ff9a4a'; x.globalAlpha = g === tgt ? 1 : 0.75; const s = 7 * S; line(P.x, P.y - s, P.x + s, P.y, P.x, P.y + s, P.x - s, P.y, P.x, P.y - s); if (d < 9000 && g !== tgt && !st.easy && clear(P.x, P.y)) { names.push(P.x, P.y); font(11); text(g.kind.toUpperCase(), P.x, P.y + s + 12 * S, 'center'); } }
     x.globalAlpha = 1;
     // Selected target: range, closing speed, where to aim the guns, missile lock.
     if (tgt && tgt.alive && p.alive) {
@@ -87,18 +92,17 @@ export function createHud(canvas, camera, lens) {
       if (project(tgt.pos, P) && P.on) { const s = 20 * S; if (!(p.weapon === 'aam' && p.lock >= 1)) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line(P.x + a * s, P.y + b * s * 0.5, P.x + a * s, P.y + b * s, P.x + a * s * 0.5, P.y + b * s);
         font(14, 700); text(`${tgt.spec ? (known(tgt) ? tgt.name : tgt.spec.name) : tgt.kind.toUpperCase()}  ${(d / 1852).toFixed(1)} nm  ${closure >= 0 ? '+' : ''}${(closure * KT).toFixed(0)} kt`, P.x, P.y - 38 * S, 'center');
         if (tgt.spec) { x.fillRect(P.x - 20 * S, P.y + 26 * S, 40 * S * clamp(tgt.hp / tgt.spec.hp, 0, 1), 3 * S); }
-        if (p.weapon === 'aam' && p.veil > 0.6 && p.lock < 1) { font(14, 700); x.fillStyle = '#ffd24a'; text('IN CLOUD: NO LOCK', P.x, P.y + 52 * S, 'center'); }
-        if (p.weapon === 'aam' && p.lock > 0) { x.strokeStyle = p.lock >= 1 ? red : '#ffd24a'; const r = 30 * S; x.beginPath(); x.arc(P.x, P.y, r, -1.57, -1.57 + 6.283 * p.lock); ink(); if (p.lock >= 1) line(P.x, P.y - r, P.x + r, P.y, P.x, P.y + r, P.x - r, P.y, P.x, P.y - r); if (p.lock >= 1) { font(18, 700); x.fillStyle = red; text('SHOOT', P.x, P.y + 52 * S, 'center'); } }
+        if (p.ez?.mute) { font(14, 700); x.fillStyle = '#ffd24a'; text('PUSH TOWARD HIM TO SHOOT', P.x, P.y + 52 * S, 'center'); } else if (p.weapon === 'aam' && p.veil > 0.6 && p.lock < 1) { font(14, 700); x.fillStyle = '#ffd24a'; text('IN CLOUD: NO LOCK', P.x, P.y + 52 * S, 'center'); }
+        if (p.weapon === 'aam' && p.lock > 0) { x.strokeStyle = p.lock >= 1 ? red : '#ffd24a'; const r = 30 * S; x.beginPath(); x.arc(P.x, P.y, r, -1.57, -1.57 + 6.283 * p.lock); ink(); if (p.lock >= 1) line(P.x, P.y - r, P.x + r, P.y, P.x, P.y + r, P.x - r, P.y, P.x, P.y - r); if (p.lock >= 1 && !battle.missiles.some(m => m.owner === p && m.target === tgt)) { font(18, 700); x.fillStyle = red; text('SHOOT', P.x, P.y + 52 * S, 'center'); } }
       } else { // off screen: an arrow on a ring round the centre
-        v.copy(tgt.pos).sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()); const a = Math.atan2(v.x, v.y), r = Math.min(W, H) * 0.36, ax = W / 2 + Math.sin(a) * r, ay = H / 2 - Math.cos(a) * r;
-        x.save(); x.translate(ax, ay); x.rotate(a); x.beginPath(); x.moveTo(0, -12 * S); x.lineTo(8 * S, 8 * S); x.lineTo(-8 * S, 8 * S); x.closePath(); x.fill(); x.restore(); font(12); text((d / 1852).toFixed(1), ax, ay + 24 * S, 'center'); }
-      if (tgt.spec && d < 1800 && project((p.aimHelp ? battle.solve(p, w) : leadDirection(p.pos, p.vel, tgt.pos, tv, p.spec.gun.speed, w)).multiplyScalar(d).add(p.pos), P) && P.on) { const on = w.sub(p.pos).angleTo(f) < (p.aimHelp || 0) + tgt.spec.radius * 0.6 / d && d < 1100; x.strokeStyle = x.fillStyle = on ? red : '#ffe14a'; x.lineWidth = (on ? 3.2 : 2.2) * S; circle(P.x, P.y, 11 * S); x.fillRect(P.x - 1.5, P.y - 1.5, 3, 3); x.lineWidth = 1.6 * S; if (on) { font(18, 700); text('FIRE', P.x, P.y + 32 * S, 'center'); } }   // red: rounds fired now strike
+        const [ax, ay] = away(tgt.pos, camera, 0.36, S); font(12); text((d / 1852).toFixed(1), ax, ay + 24 * S, 'center'); }
+      if (tgt.spec && d < 1800 && project((p.aimHelp ? battle.solve(p, w) : leadDirection(p.pos, p.vel, tgt.pos, tv, p.spec.gun.speed, w)).multiplyScalar(d).add(p.pos), P) && P.on) { const on = w.sub(p.pos).angleTo(f) < (p.aimHelp || 0) + tgt.spec.radius * 0.6 / d && d < 1100; x.strokeStyle = x.fillStyle = on ? red : '#ffe14a'; x.lineWidth = (on ? 3.2 : 2.2) * S; circle(P.x, P.y, 11 * S); x.fillRect(P.x - 1.5, P.y - 1.5, 3, 3); x.lineWidth = 1.6 * S; if (on && !st.easy) { font(18, 700); text('FIRE', P.x, P.y + 32 * S, 'center'); } }   // red: rounds fired now strike
     }
     // Next gate or landing spot.
     const mk = mission && marker(mission);
     if (mk) { v.set(mk.x, mk.y, mk.z); const d = v.distanceTo(p.pos); x.strokeStyle = x.fillStyle = '#ffe14a';
       if (project(v, P) && P.on) { const s = 12 * S; line(P.x, P.y - s, P.x + s, P.y, P.x, P.y + s, P.x - s, P.y, P.x, P.y - s); font(13); text(`${mk.label}  ${(d / 1852).toFixed(1)} nm`, P.x, P.y - 18 * S, 'center'); }
-      else { v.sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()); const a = Math.atan2(v.x, v.y), r = Math.min(W, H) * 0.3; x.save(); x.translate(W / 2 + Math.sin(a) * r, H / 2 - Math.cos(a) * r); x.rotate(a); x.beginPath(); x.moveTo(0, -10 * S); x.lineTo(7 * S, 7 * S); x.lineTo(-7 * S, 7 * S); x.closePath(); x.fill(); x.restore(); } }
+      else if (!p.onGround) away(mk, camera, 0.3, S * 0.85); }
 
     // Speed and height, on moving scales either side of the aim, where your eyes already are.
     x.strokeStyle = x.fillStyle = col; const lift = st.lift || 0, slim = W < 600, E = lift ? 0 : Math.max(0, (W - H * 16 / 9) / 2), L = 28 * S + E, Rr = W - 28 * S - E, Bm = H - 30 * S - H * (st.easy && !slim ? 0 : lift);   // lift: the share of the screen the on-screen controls take at the bottom, so the instruments sit above them, not under the thumbs; E: on a screen wider than 16 to 9 the corners come in to where they would be on one, so nothing sits out at the edge of a very wide screen
@@ -133,9 +137,10 @@ export function createHud(canvas, camera, lens) {
     x.fillStyle = col; x.beginPath(); x.moveTo(rx, ry - 5 * S); x.lineTo(rx + 4 * S, ry + 4 * S); x.lineTo(rx - 4 * S, ry + 4 * S); x.fill();
     // Objectives, top left.
     if (mission && !st.more) { x.save(); if (slim) x.translate(-12 * S, 66 * S); else if (lift) x.translate(0, st.easy ? 74 - 34 * S : 38); font(17, 700); x.fillStyle = '#fff'; text(mission.def.title, L, 34 * S); font(15);
-      mission.objectives.forEach((o, i) => { x.fillStyle = o.done ? col : i === mission.current ? '#fff' : 'rgba(255,255,255,0.62)'; text(`${o.done ? '✓' : o.missed ? '✗' : i === mission.current ? '▸' : '·'} ${o.text}`, L, (56 + i * 20) * S); });
-      let foes = 0, wing = 0; for (const a of battle.aircraft) if (a.alive) { if (a.team !== p.team) foes++; else if (a.ai.leader === p) wing++; } x.fillStyle = 'rgba(255,255,255,0.75)'; text(`Kills ${p.kills + (p.groundKills || 0)}${foes ? '   Bandits ' + foes : ''}${wing && !lift ? `   Wingmen ${wing}${{ attack: ': on your target', cover: ': covering you' }[p.order] || ''}` : ''}`, L, (60 + mission.objectives.length * 20) * S);
-      const Q = st.score; if (Q && !mission.def.story) { const at = (88 + mission.objectives.length * 20) * S; font(23, 700); x.fillStyle = '#fff'; const told = Math.round(shown += (Q.points - shown) * Math.min(1, dt * 7)).toLocaleString('en'); text(told, L, at);   // the figure runs up to what you have
+      let rows = 0; const room = slim ? W - L * 2 - 120 * S : lift ? W / 2 - D - 74 * S - L : 1e9;   // no longer than up to the speed scale, or the radar on an upright phone
+      mission.objectives.forEach((o, i) => { x.fillStyle = o.done ? col : i === mission.current ? '#fff' : 'rgba(255,255,255,0.62)'; for (const t of wrap(`${o.done ? '✓' : o.missed ? '✗' : i === mission.current ? '▸' : '·'} ${o.text}`, room)) text(t, L, (56 + rows++ * 20) * S); });
+      let foes = 0, wing = 0; for (const a of battle.aircraft) if (a.alive) { if (a.team !== p.team) foes++; else if (a.ai.leader === p) wing++; } x.fillStyle = 'rgba(255,255,255,0.75)'; text(`Kills ${p.kills + (p.groundKills || 0)}${foes ? '   Bandits ' + foes : ''}${wing && !lift ? `   Wingmen ${wing}${{ attack: ': on your target', cover: ': covering you' }[p.order] || ''}` : ''}`, L, (60 + rows * 20) * S);
+      const Q = st.score; if (Q && !mission.def.story) { const at = (88 + rows * 20) * S; font(23, 700); x.fillStyle = '#fff'; const told = Math.round(shown += (Q.points - shown) * Math.min(1, dt * 7)).toLocaleString('en'); text(told, L, at);   // the figure runs up to what you have
         if (Q.left > 0 && Q.chain > 1) { const px = L + x.measureText(told).width + 12 * S; x.fillStyle = x.strokeStyle = '#ffc24a'; font(17, 700); text('×' + +Q.chain.toFixed(1), px, at); gauge(L, at + 8 * S, 150 * S, 4 * S, Q.left / Q.span, 15); x.strokeStyle = col; } }
       x.restore(); }
     // Warnings, centre.
@@ -147,9 +152,9 @@ export function createHud(canvas, camera, lens) {
     font(16, 600); let my = slim ? (st.score && !mission?.def.story ? 206 : 178) * S + 20 * S * (mission?.objectives.length || 0) : Math.max(H * 0.16, 74 + 12 * S);
     const strip = rows => { for (const t of rows) { const w4 = x.measureText(t).width + 24 * S; glass(W / 2 - w4 / 2, my - 16 * S, w4, 22.5 * S, 0.45); text(t, W / 2, my, 'center'); my += 22 * S; } my += 5 * S; };
     const wide = lift && !slim ? W * 0.41 : undefined;   // between the two scales
-    if (!st.wait) for (const m of msgs) { m.life -= dt; x.globalAlpha = clamp(m.life, 0, 1); x.fillStyle = m.color; strip(m.rows ||= wrap(m.t, wide)); } x.globalAlpha = 1;
+    if (!st.wait) for (const [i, m] of msgs.entries()) { if (i && st.easy) { if (m.life < 7) m.life -= dt; continue; } m.life -= dt; if (m.life <= 0) continue; x.globalAlpha = clamp(m.life, 0, 1); x.fillStyle = m.color; strip(m.rows ||= wrap(m.t, wide)); } x.globalAlpha = 1;
     // What you have just done, in the open sky above the gunsight and under the messages: the newest line large, what came with it smaller.
-    if (st.score?.pops.length) { let py = Math.max(H * 0.27, my + 12 * S); st.score.pops.forEach((q, i) => { if (i && (lift || slim)) return; const k = i ? 0 : Math.max(0, 1 - q.age * 7); x.globalAlpha = clamp((3 - q.age) * 2, 0, 1) * (i ? 0.7 : 1); x.fillStyle = x.strokeStyle = i ? '#fff' : q.big ? '#ffe14a' : '#fff'; font((i ? 15 : q.big ? 27 : 20) + k * 9, 700); text(mission?.def.story ? q.name : `${q.name}  +${q.n.toLocaleString('en')}`, W / 2, py, 'center'); py += (i ? 20 : 25) * S;
+    if (st.score?.pops.length) { let py = Math.max(H * 0.27, my + 12 * S, st.wait ? st.wait + 22 * S : 0); st.score.pops.forEach((q, i) => { if (i && (lift || slim)) return; const k = i ? 0 : Math.max(0, 1 - q.age * 7); x.globalAlpha = clamp((3 - q.age) * 2, 0, 1) * (i ? 0.7 : 1); x.fillStyle = x.strokeStyle = i ? '#fff' : q.big ? '#ffe14a' : '#fff'; font((i ? 15 : q.big ? 27 : 20) + k * 9, 700); text(mission?.def.story ? q.name : `${q.name}  +${q.n.toLocaleString('en')}`, W / 2, py, 'center'); py += (i ? 20 : 25) * S;
         if (q.extra.length && !i) { font(15); x.fillStyle = '#fff'; const e = q.extra.join(' · '); text(e[0].toUpperCase() + e.slice(1), W / 2, py - 3 * S, 'center'); py += 20 * S; } }); x.globalAlpha = 1; my = py; }
     if (st.hint && !st.wait) { x.fillStyle = '#fff'; if (!lift) { font(18); my = H * 0.8; } strip(wrap(st.hint, wide)); }   // what to do next: low down, or under the messages where thumbs do not cover it
     while (msgs.length && msgs[msgs.length - 1].life <= 0) msgs.pop();
