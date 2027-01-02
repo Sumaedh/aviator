@@ -13,7 +13,7 @@ const SHOTS = {
     each() { spot(K.c, K.l, T ? 52 : 50); } },
   pass: { frames: 20, go: { land: 'temperate', time: 'golden', aircraft: 'peregrine', enemies: 1 },
     set() { P.place(0, 900, -9000, 0.9, 230); calm(P, 50); F[0].place(9000, 3000, 9000, 0, 200); },   // he overtakes the camera, sun on the near side
-    each(i) { const k = i / 20; spot(at(P, T ? -14 : -11, -2.5 - k, 15 - 36 * k), at(P, 0, 0, 2 - 2 * k), T ? 66 : 54); } },
+    each(i) { const k = i / 20; spot(at(P, T ? -14 : -11, -2.5 - k, (T ? 30 : 15) - 36 * k), at(P, 0, 0, 2 - 2 * k), T ? 66 : 54); } },
   hunt: { frames: 28, go: { land: 'winter', time: 'golden', aircraft: 'condor', enemies: 2 },
     set() { P.place(-2500, 620, -9000, 0.9, 225); calm(P, 25); const e = F[0]; e.place(0, 0, 0, 0.9, 222); e.pos.copy(at(P, 3, 13, 75)); calm(e, 45); F[1].place(-9000, 3000, 9000, 0, 200); },
     each(i) { spot(at(P, T ? -4 : -8, 4, T ? -24 : -17), at(P, 3, 6, 70), T ? 58 : 46); } },
@@ -47,7 +47,7 @@ const SHOTS = {
   p.setDefaultTimeout(600000); p.on('pageerror', e => console.log('PAGE ERROR', e.stack));
   await p.route('https://cdn.jsdelivr.net/npm/three@0.181.0/**', r => r.fulfill({ path: path.join(process.cwd(), 'node_modules/three', new URL(r.request().url()).pathname.split('three@0.181.0/')[1]), contentType: 'text/javascript' }));
   await p.addInitScript(() => { let s = 7; window.__seed = n => { s = n; }; Math.random = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; });   // the same fight each time it is filmed
-  await p.goto(`http://127.0.0.1:${srv.address().port}/index.html?test=1&quality=${process.env.Q || (LOOK ? 0 : 3)}`); await p.waitForFunction('window.__ready === true');
+  await p.goto(`http://127.0.0.1:${srv.address().port}/index.html?test=1&quality=${process.env.Q || (LOOK ? 0 : 3)}`); await p.waitForFunction('window.__ready === true && window.__stock && window.__trees && window.__bombers');   // the town's pictures come last: without them its houses are bare
   await p.evaluate(async tall => { const M = (await import('./terrain.js' + [...document.querySelectorAll('script[type=importmap]')].map(s => (JSON.parse(s.textContent).imports['./terrain.js'] || '').match(/\?.*/)?.[0] || '')[0])); window.__town = M.TOWN; window.T = tall; window.K = {};
     window.off = (a, r, u, f) => { const V = a.pos.constructor, h = a.heading; return new V(Math.cos(h) * r + Math.sin(h) * f, u, Math.sin(h) * r - Math.cos(h) * f); };   // metres to his right, up and ahead
     window.at = (a, r, u, f) => off(a, r, u, f).add(a.pos); window.on = (a, r, u, f) => new a.pos.constructor(r, u, -f).applyQuaternion(a.quat).add(a.pos).addScaledVector(a.vel, 1 / 30);   // a place on the aircraft itself, where it will be when this frame is drawn

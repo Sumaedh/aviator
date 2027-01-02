@@ -8,6 +8,8 @@ SIZE = {'tall': (1080, 1920), 'wide': (1920, 804)}
 SHOTS = [(1.5, 2, .30, 'THE'), (8.5, 2, .50, 'SKY'), (24.8, 2, .50, 'IS'), (20.5, 1, .50, ''), ('wheel', 1, 0, ''), (17.2, 2, .50, 'OURS'), ('pass', 1, 0, ''), ('hunt', 2, 0, ''), ('kill', 1, 0, ''), ('strike', 1, 0, ''), ('night', 1, 0, ''),
   (33.8, 2, .62, ''), (35.6, 1, .68, ''), ('ice', 1, 0, ''), ('visor', 1, 0, ''), ('pit', 1, 0, ''), ('burst', 1, 0, ''), (11.0, 2, .55, ''), (18.5, 2, .5, ''), (None, 4, 0, 'AVIATOR')]
 LOOK = "eq=contrast=1.18:brightness=-0.06:saturation=0.8,colorbalance=bs=0.06:rs=-0.03:rh=0.05:bh=-0.04,vignette=PI/4.5"
+# the game at golden hour is warm already, and its nights are dark already
+GAME = "eq=contrast=1.1:brightness={}:saturation=0.86,colorbalance=bs=0.05:rs=-0.02:gh=-0.02:bh=0.04,vignette=PI/5"
 
 def run(*a): subprocess.run(['ffmpeg', '-v', 'error', '-y', *map(str, a)], check=True)
 y, sr = librosa.load(MUSIC, sr=22050); beats = librosa.beat.beat_track(y=y, sr=sr, units='time')[1]; beats = beats[beats >= MUSIC_START]; zero = beats[0]
@@ -20,8 +22,8 @@ for shape in sys.argv[3:] or SIZE:
             if game: assert len(os.listdir(f'{SHOT}/{src}_{shape}')) >= n, f'{src}: {n} frames wanted'
             inp = ['-framerate', FPS, '-i', f'{SHOT}/{src}_{shape}/%04d.jpg'] if game else ['-ss', src, '-i', OPEN] if film else ['-f', 'lavfi', '-i', f'color=black:s={W}x{H}:r={FPS}']
             f = f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}:(iw-{W})*{x if film else .5}:(ih-{H})/2,setsar=1"
-            if film or game: f += f",scale=w='2*trunc({W}*(1.02+0.10*exp(-9*t))/2)':h=-2:eval=frame,crop={W}:{H},{LOOK}"   # a quick punch in on each cut
-            if word: f += f",drawtext=fontfile={FONT}:text='{word}':fontsize={round((170 if src is None else 150 if W < H else 210) * big)}:fontcolor=white:x=(w-tw)/2:y=(h-th)/2:shadowcolor=black@0.6:shadowx=4:shadowy=4:alpha='min(1,t/0.08)'"
+            if film or game: f += f",scale=w='2*trunc({W}*(1.02+0.10*exp(-9*t))/2)':h=-2:eval=frame,crop={W}:{H},{LOOK if film else GAME.format(0.02 if src == 'night' else -0.03)}"   # a quick punch in on each cut
+            if word: f += f",drawtext=fontfile={FONT}:text='{word}':fontsize={round((170 if W < H and src is None else 150 if W < H else 260 if src is None else 210) * big)}:fontcolor=white:x=(w-tw)/2:y=(h-th)/2:shadowcolor=black@0.6:shadowx=4:shadowy=4:alpha='min(1,t/0.08)'"
             if i == DROP: f += ",fade=t=in:d=0.2:color=white"
             if src is None: f += f",fade=t=out:st={d - .5}:d=0.5"
             run(*inp, '-vf', f, '-frames:v', n, '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', 12, '-pix_fmt', 'yuv420p', f'{tmp}/p{i:02}.mp4')
