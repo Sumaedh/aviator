@@ -480,7 +480,7 @@ const trail = { v: new THREE.Vector3(), o: new THREE.Vector3(), step(p, dt) { if
 const focus = (m, f) => lens.uFocus.value.set(m, m > 0 && !(stage.lite || POCKET) ? Math.min(0.01, (0.012 / Math.tan(camera.fov * Math.PI / 360)) ** 2 / (f * m * 0.024)) : 0);   // a real lens: metres it is set to, and its f-number; what it smears at the horizon, in shares of the picture's height
 function updateCamera(dt) {
   const p = player, entry = crafts.find(x => x.ac === p), len = (entry?.group.userData.len ?? 12) * (p.spec.scale || 1), speed = p.vel.length();
-  rp.copy(p.pos); p.forward(a);
+  rp.copy(p.pos); p.forward(a); lens.uFocus.value.y = 0;   // sharp, unless the view below sets a focus: a view that returns early once kept the room's
   if (window.__spot) { const s = window.__spot; camera.position.set(s[0], s[1], s[2]); camera.up.copy(UP); camera.lookAt(s[3], s[4], s[5]); camera.fov = s[6] || 50; camera.near = 0.5; camera.updateProjectionMatrix(); return; }   // tests only: a camera anywhere
   if (act?.on) { camera.up.copy(UP); home.lead(camera, home.site.y); camera.near = 2; camera.clearViewOffset(); camera.updateProjectionMatrix(); focus(home.focus || 0, 2.8); return; }   // indoors: the world is seen from where the room's camera stands
   if (cine?.show?.on) { const S = cine.show; for (const c of crafts) if (!c.ac.show) c.group.visible = false; showCam(S, camera, paused ? 0 : dt); if (!net) SKY.late = S.t - SKY.t - dt; camera.clearViewOffset(); camera.updateProjectionMatrix(); stage.pit.enabled = false; lens.uBlur.value = save.blur ?? 1; lens.uHeat.value = lens.uG.value = lens.uRed.value = 0; return; }   // the show: only its two are seen, from its own camera, under the clouds of the moment it was flown in (gfx.js adds dt to SKY.t before it draws)
