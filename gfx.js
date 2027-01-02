@@ -8,7 +8,7 @@ import { createPost, cloudVolume, MOVERS } from './post.js';
 import { SKY, cloudAt } from './cloud.js'; import { POCKET } from './pocket.js';
 import { terrainHeight, RELIEF, HOME, ENEMY_BASE, CARRIER, BRIDGE, TOWN, TOWN_GLSL, LAMP, built } from './terrain.js';
 import { POSTS } from './isles.js'; import { FIRES, X as HX, Z as HZ } from './halcyon.js';
-import { createWeather } from './weather.js'; import { OPEN_GLSL, ACROSS, DOWN, LAYERS } from './skylight.js';
+import { createWeather } from './weather.js'; import { createStorm } from './storm.js'; import { OPEN_GLSL, ACROSS, DOWN, LAYERS } from './skylight.js';
 
 // Uniforms every material shares: where the sun is and what the air looks like.
 export const BEHIND = { uBehind: { value: null }, uBehindOn: { value: 0 }, uBehindM: { value: new THREE.Matrix4() } };   // what the cockpit's mirrors show: the picture, whether there is one, and the way from the cabin's axes into it
@@ -18,7 +18,7 @@ export const AIR = {
   uShade: { value: null }, uShadeBox: { value: new THREE.Vector4() },
   uFar: { value: null }, uFarM: { value: new THREE.Matrix4() }, uFarAt: { value: new THREE.Vector4(1e9, 1e9, 1, 1) }, uFarNear: { value: new THREE.Vector4(0, 0, 0, 1) }, uFarLift: { value: new THREE.Vector3(1, 1, 1) },   // the far shadows (shade.js): the picture, world to picture, its middle (x, z) with reach and a margin in depth; the middle of the sun's own shadow map and how far that reaches, as a share of 70 m; a texel and a half in metres, each way
   uReflect: { value: null }, uReflectM: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uMirrorY: { value: 0 },   // the mirror picture of land, ships and aircraft, and the height of the water it was made for: the sea, or a wet runway
-  uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
+  uWet: { value: 0 }, uRainOn: { value: 0 }, uFlakes: { value: 0 }, uLamps: { value: 0 }, uNight: { value: 0 }, uStrike: { value: new THREE.Vector4(0, 1500, 0, 0) }, uCap: { value: new THREE.Vector4() }, uDrift: { value: new THREE.Vector2() },   // what lies on roofs, and which stretch of the cloud pattern is overhead
   uNear: { value: null }, uNearAt: { value: new THREE.Vector4() },   // what stands round an aircraft on the ground, as its paint mirrors it: the picture, where it was taken and how much of it to show
   uSky9: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },   // the light of the whole sky and ground on a surface, by the way it faces
   uRows: { value: Array.from({ length: TOWN.nz }, (_, r) => Array.from({ length: TOWN.nx }, (_, c) => built(c, r) << c).reduce((a, b) => a | b)) }, uPosts: { value: [...POSTS.map(([x, y, z, a, b]) => new THREE.Vector3(x + a * 0.65, y + 5.9, z + b * 0.65)), ...FIRES.map(([u, v, h]) => new THREE.Vector3(HX + u, h + 2, HZ + v))] }, uPostsN: { value: POSTS.length + FIRES.length },   // the town's outline, a bit for each block of a row; the lamps on the bridge's islands and the fires on Halcyon. Handed over and not written into the shader: Direct3D's translator unrolls every loop and table it knows the length of, in every material, and that was half of a first start
@@ -69,7 +69,7 @@ function castShadows(dir) { if (coming) return;
   const out = shadeTex.image.data; for (let i = 0; i < n; i++) out[i] = THREE.DataUtils.toHalfFloat(Math.max(-1e4, hs[i])); shadeTex.needsUpdate = true;
 }
 export const AIR_GLSL = `
-uniform vec3 uSunDir, uSunCol, uHaze, uGlow, uZenith; uniform float uHazeK, uTime, uCover; uniform sampler2D uNoise, uShade, uReflect; uniform sampler3D uVol; uniform vec4 uShadeBox; uniform mat4 uReflectM; uniform float uReflectOn, uMirrorY, uWet, uRainOn, uFlakes, uLamps, uNight; uniform vec3 uBeamP; uniform vec4 uBeamD, uCap; uniform vec2 uDrift;
+uniform vec3 uSunDir, uSunCol, uHaze, uGlow, uZenith; uniform float uHazeK, uTime, uCover; uniform sampler2D uNoise, uShade, uReflect; uniform sampler3D uVol; uniform vec4 uStrike; uniform vec4 uShadeBox; uniform mat4 uReflectM; uniform float uReflectOn, uMirrorY, uWet, uRainOn, uFlakes, uLamps, uNight; uniform vec3 uBeamP; uniform vec4 uBeamD, uCap; uniform vec2 uDrift;
 // 1 in sunlight, 0 where a mountain stands between this point and the sun.
 float sunlit(vec3 wp) { return smoothstep(-14.0, 30.0, wp.y - textureLod(uShade, (wp.xz - uShadeBox.xy) * uShadeBox.zw, 0.0).r); }
 // 1 in sunlight, 0 in the shadow of a building or a tree up to a kilometre off (shade.js). n: which way the surface faces. Near the aircraft the sun's own, finer shadow map does the work.
@@ -123,6 +123,8 @@ vec3 lamplight(vec3 wp, vec3 n) {
   if (max(abs(wp.x + 7010.0) - 200.0, abs(wp.z + 7350.0) - 130.0) < 0.0 || max(abs(wp.x + 2860.0) - 80.0, abs(wp.z + 8020.0) - 120.0) < 0.0 || max(abs(wp.x - ${HX + 130}.0) - 190.0, abs(wp.z - ${HZ + 20}.0) - 110.0) < 0.0) for (int i = 0; i < uPostsN; i++) { vec3 d = uPosts[i] - wp; float r2 = dot(d, d); if (r2 < 2500.0) L += vec3(1.0, 0.68, 0.34) * 26.0 * max(dot(n, d) / sqrt(r2), 0.0) / (r2 + 6.0) * smoothstep(2500.0, 1200.0, r2); }   // the village on the west island, the hamlet on the east one, the temple hill
   vec3 c = vec3(${CARRIER.x + 14}.0, ${CARRIER.deck + 24}.0, ${CARRIER.z + 92}.0) - wp; float c2 = dot(c, c); if (c2 < 40000.0) L += vec3(1.0, 0.8, 0.58) * 1500.0 * max(dot(n, c / sqrt(c2)), 0.0) / (c2 + 900.0);                                                                                        // the carrier's island
   return L * uLamps; }
+// A stroke of lightning (storm.js): uStrike is where it is brightest and how bright.
+vec3 flash(vec3 wp, vec3 n) { vec3 d = uStrike.xyz - wp; float r2 = dot(d, d); return vec3(0.72, 0.82, 1.0) * uStrike.w * (0.3 + 0.7 * max(dot(n, d) / sqrt(r2), 0.0)) * 3.0 / (1.0 + r2 / 2.0e7); }
 // The landing light, a cone out of the nose.
 vec3 beam(vec3 wp, vec3 n) { vec3 d = wp - uBeamP; float r = length(d); d /= r; return vec3(1.0, 0.95, 0.85) * uBeamD.w * smoothstep(0.955, 0.995, dot(d, uBeamD.xyz)) * max(-dot(n, d) + 0.05, 0.0) / (r * r + 40.0) * smoothstep(6.0, 12.0, r); }   // the lamp hangs inside the nose: it must not light the nose itself
 // Aerial perspective: haze is thick near the sea and thins with height, and glows toward the sun.
@@ -132,7 +134,7 @@ vec3 applyAir(vec3 col, vec3 wp) {
   float t = exp(-uHazeK * d * exp(-max(cameraPosition.y, 0.0) / 1700.0) * k);
   float s = max(dot(v, uSunDir), 0.0);
   float g = pow(s, 5.0) * 0.5 + pow(s, 48.0) * 0.8; if (g > 0.01) g *= 0.25 * sunlit(cameraPosition) + 0.5 * sunlit(mix(cameraPosition, wp, 0.5)) + 0.25 * sunlit(wp);   // air in a mountain's shadow does not glow
-  return mix(uHaze + uGlow * g, col, t);
+  vec3 hz = uHaze + uGlow * g; if (uStrike.w > 0.0) hz += flash(mix(cameraPosition, wp, 0.7), vec3(0.0)) * 0.22; return mix(hz, col, t);
 }`;
 // Land, sea and grass lie all round the camera, and two thirds of that is behind it. They are kept in order of bearing, the whole round twice over, so that what the camera faces is one unbroken run of them.
 export const SECTORS = 64; const TURN = Math.PI * 2, ray = new THREE.Vector3(), slice = { from: 0, n: SECTORS };
@@ -169,7 +171,9 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   #endif
   #ifdef STANDARD
     vec3 up_ = inverseTransformDirection(normal, viewMatrix);
-    if (uLamps + uBeamD.w > 0.0) gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_));
+    if (uLamps + uBeamD.w > 0.0) {
+      if (uNight > 0.0) { float l_ = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(gl_FragColor.rgb, l_ * vec3(0.90, 1.0, 1.18), 0.72 * uNight * (1.0 - smoothstep(0.2, 0.6, l_))); }   // the moon shows no colours: here, before any lamp is added, it is known what she alone lights (the lens pass can only go by how bright a point is, and left beaches and fields orange)
+      gl_FragColor.rgb += diffuseColor.rgb * (lamplight(vFogWorld, up_) + beam(vFogWorld, up_) + flash(vFogWorld, up_)); }
     #ifdef FLOOR   // only what is a runway or a deck, or lies on one
       if (uWet > 0.0 && uReflectOn > 0.0 && uMirrorY > 0.5 && up_.y > 0.9 && abs(vFogWorld.y - uMirrorY) < 0.35 && roughnessFactor < 0.45) {   // wet tarmac or deck: what stands on it, mirrored: sharp in the puddles, drawn out toward the eye where it is only damp
         vec3 e_ = cameraPosition - vFogWorld; float far_ = length(e_), pud_ = puddle(vFogWorld.xz), f_ = 0.02 + 0.98 * pow(1.0 - max(e_.y / far_, 0.0), 5.0); vec2 rp_ = far_ < 45.0 && uRainOn > 0.0 ? rings(vFogWorld.xz) * uRainOn * (1.0 - far_ / 45.0) * mix(0.3, 1.0, pud_) : vec2(0.0);
@@ -240,7 +244,7 @@ export const TIMES = { // sun elevation and azimuth in degrees, haze, cloud cove
   golden: { elev: 8, az: 318, turbidity: 8, rayleigh: 3, haze: 0.000028, cover: 0.4, exposure: 0.52, sun: 12, warm: 0.42, mie: 0.005 },
   day: { elev: 42, az: 200, turbidity: 3, rayleigh: 1.1, haze: 0.000014, cover: 0.36, exposure: 0.31, sun: 12 },
   dusk: { elev: 3, az: 300, turbidity: 10, rayleigh: 3.4, haze: 0.000034, cover: 0.46, exposure: 0.74, sun: 12, warm: 0.38, mie: 0.006, lamps: 0.6 },
-  storm: { elev: 24, az: 160, turbidity: 14, rayleigh: 0.7, haze: 0.00007, cover: 0.66, exposure: 0.45, sun: 1.8, lamps: 0.7, bolts: true, grey: 0.6 },
+  storm: { elev: 24, az: 160, turbidity: 14, rayleigh: 0.7, haze: 0.00007, cover: 0.8, exposure: 0.56, sun: 1.3, lamps: 0.7, bolts: 1, grey: 0.92 },
   night: { elev: 34, az: 215, turbidity: 3, rayleigh: 1, haze: 0.000016, cover: 0.34, exposure: 1.7, sun: 0.42, moon: true, lamps: 1 }
 };
 // Weather on top of the hour: cloud closes in, the sun goes, the air thickens. A storm brings its own rain, or snow where the land is winter.
@@ -250,8 +254,15 @@ const GROUND = { temperate: [0.1, 0.13, 0.1], autumn: [0.18, 0.12, 0.06], winter
 // The air of each season and place, laid over the hour: how high the sun climbs, haze and its tint, cloud, warmth, and what lies on roofs and boughs.
 const PLACE = { autumn: { sun: 0.7, haze: 2.4, tint: [1.08, 1, 0.88], cover: 0.05, warm: 0.22 }, winter: { sun: 0.42, haze: 1.6, tint: [0.94, 0.99, 1.06], cover: 0.02, cap: [0.8, 0.84, 0.9, 0.95] }, spring: { sun: 0.95, haze: 0.8, tint: [0.97, 1, 1.02], cover: 0.03 },
   desert: { sun: 1.3, haze: 2.6, tint: [1.2, 1, 0.76], cover: -0.2, warm: 0.12, cap: [0.42, 0.3, 0.17, 0.45] }, tropic: { sun: 1.4, haze: 1.5, tint: [0.96, 1.02, 1.03], cover: 0.06 } };
+/** What lies on the front glass of a camera that has been out in the field: specks, a few fibres, and where a thumb has wiped it. Out of focus, so a small picture is enough. */
+function dust() { const c = Object.assign(document.createElement('canvas'), { width: 512, height: 256 }), x = c.getContext('2d'); let n = 7; const r = () => (n = n * 16807 % 2147483647) / 2147483647; x.fillStyle = '#000'; x.fillRect(0, 0, 512, 256); x.globalCompositeOperation = 'lighter';
+  const spot = (px, py, rad, k, edge) => { const g = x.createRadialGradient(px, py, 0, px, py, rad); g.addColorStop(0, `rgba(255,255,255,${k * (1 - edge)})`); g.addColorStop(0.75, `rgba(255,255,255,${k})`); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.beginPath(); x.arc(px, py, rad, 0, 7); x.fill(); };
+  for (let i = 0; i < 260; i++) spot(r() * 512, r() * 256, 0.7 + 3.2 * r() ** 4, 0.1 + 0.5 * r() ** 2, 0); for (let i = 0; i < 34; i++) spot(r() * 512, r() * 256, 4 + 11 * r() ** 2, 0.03 + 0.07 * r(), 0.45);
+  for (let i = 0; i < 7; i++) { const px = r() * 512, py = r() * 256, a = r() * 6.3, l = 8 + 22 * r(); x.strokeStyle = `rgba(255,255,255,${0.12 + 0.16 * r()})`; x.lineWidth = 0.7; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + l * Math.cos(a), py + l * Math.sin(a), px + l * 1.5 * Math.cos(a + 0.9), py + l * 1.5 * Math.sin(a + 0.9)); x.stroke(); }
+  for (let k = 0; k < 3; k++) { const px = 70 + 370 * r(), py = 40 + 170 * r(), R = 40 + 50 * r(), a = r() * 6.3; for (let i = 0; i < 26; i++) { x.strokeStyle = `rgba(255,255,255,${0.012 + 0.03 * r()})`; x.lineWidth = 1 + 2 * r(); x.beginPath(); x.arc(px, py, R + (i - 13) * 1.7, a + 0.3 * r(), a + 1.1 + 0.5 * r()); x.stroke(); } }
+  return new THREE.CanvasTexture(c); }
 const LENS_FRAG = `
-layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uFlow, uIce, uBolt, uOwn, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; uniform vec4 uDim; uniform sampler2D uFrost; varying vec2 vUv;
+layout(location = 1) out vec4 oGo; uniform sampler2D tDiffuse; uniform float uT, uVig, uBlur, uShutter, uG, uRed, uFlash, uWarm, uSunVis, uAspect, uDrops, uFlow, uIce, uBolt, uOwn, uHeat, uHeatR, uExposure; uniform vec2 uSunUv, uHeatA, uHeatB; uniform vec4 uDim; uniform vec2 uFocus; uniform sampler2D uFrost, uDust; varying vec2 vUv;
 //DEPTH
 #include <tonemapping_pars_fragment>
 vec3 film(vec3 c) { c = clamp(AgXToneMapping(c * 1.35), 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -262,6 +273,7 @@ vec2 gone(vec2 uv, ivec2 p) {   // how far what is seen at p has moved across th
   for (int i = 0; i < ${MOVERS}; i++) if (distance(v, uMov[i].xyz) < uMov[i].w && dot(uMovG[i].xyz, v) + uMovG[i].w > 0.0) { was = uMovM[i] * vec4(v, 1.0); break; }
   return was.w > 1e-3 ? uv - uJit - (was.xy / was.w * 0.5 + 0.5) : vec2(0.0); }
 vec2 own(float a) { int k = int(packHalf2x16(vec2(a, 0.0)) & 65535u) - 16384; ivec2 q = ivec2(k / 89, k % 89); vec2 n = vec2((q + 1) / 2) / vec2(85.0, 44.0); return (1.0 - 2.0 * vec2(q & 1)) * n * n * ${SPAN}; }   // see strays()
+float soft(float z) { return uFocus.y * abs(z - uFocus.x) / max(z, 0.1); }   // how wide a point that far away is smeared by a lens set to uFocus.x metres, in shares of the picture's height
 vec2 went(vec2 uv, ivec2 p) { float a = texelFetch(tDiffuse, clamp(p, ivec2(0), ivec2(uSize) - 1), 0).a; return gone(uv, p) + (uOwn > 0.0 && a >= 2.0 ? own(a) : vec2(0.0)); }
 void main() {
   vec2 c = vUv - 0.5; float r2 = dot(c, c);
@@ -286,14 +298,19 @@ void main() {
     if (zAt(ivec2((0.5 + c) * uSize)) < 1.0) c = c0; }   // never a picture of the cockpit's own frame
   vec2 uv = 0.5 + c; ivec2 P = ivec2(gl_FragCoord.xy), B = P; float z = zAt(ivec2(uv * uSize)), nearest = raw(P); vec4 all_ = texture2D(tDiffuse, uv); vec3 col = all_.rgb; vec2 move = went(vUv, P);
   for (int i = 0; i < 8; i++) { ivec2 o = ivec2(i & 1, i >> 1 & 1) * 2 - 1, q = P + (i < 4 ? o : o.x == o.y ? o * ivec2(2, 1) : o * ivec2(1, 2)); float d = raw(q); if (d < nearest) { nearest = d; B = q; } } vec2 with = move; if (B != P) with = went(vUv + vec2(B - P) / uSize, B); float self = texelFetch(tDiffuse, clamp(B, ivec2(0), ivec2(uSize) - 1), 0).a; oGo = vec4(with, length((with - move) * uSize), uOwn > 0.0 && self >= 2.0 ? step(0.4, length(own(self) * uSize)) : 0.0);   // along an outline the nearer thing's movement counts, or its smoothed edge is left behind; third: how fast what lies behind it slips past
-  if (uBlur * uShutter > 0.0 && !(uPit > 0.0 && z < 1.0)) { // motion blur: the light a point left on its way while the shutter was open
+  float wide = uFocus.y > 0.0 ? min(soft(z), 0.012) : 0.0;
+  if (wide * uSize.y > 0.5) { // out of focus: each point gathers what its own disc of light overlaps. Whatever is sharp keeps to itself, so nothing bleeds off the one who is looked at
+    float a = ign(gl_FragCoord.xy) * 6.2832 + uT * 37.0, W = 1.0; vec2 go = move * uShutter * uBlur; go *= min(1.0, 0.045 / max(length(go * vec2(uAspect, 1.0)), 1e-5)); col = min(col, 8.0);
+    for (int i = 0; i < 12; i++) { float r = sqrt((float(i) + 0.5) / 12.0) * wide; a += 2.39996; vec2 p = uv + vec2(cos(a) / uAspect, sin(a)) * r + go * (fract(a * 1.7) - 0.5); float zp = zAt(ivec2(p * uSize)), w = zp > z * 0.9 || soft(zp) > r ? 1.0 : 0.0; col += min(texture2D(tDiffuse, p).rgb, 8.0) * w; W += w; }
+    col /= W; }
+  else if (uBlur * uShutter > 0.0 && !(uPit > 0.0 && z < 1.0)) { // motion blur: the light a point left on its way while the shutter was open
     vec2 go = move * uShutter * uBlur; float far = length(go * vec2(uAspect, 1.0)); go *= min(1.0, 0.045 / max(far, 1e-5));
     if (far * uSize.y > 1.0) { float j = fract(ign(gl_FragCoord.xy) + uT * 37.0), W = 1.0;
       for (int i = 0; i < 7; i++) { vec2 p = uv + go * ((float(i) + j) / 7.0 - 0.5); float zp = zAt(ivec2(p * uSize)), w = zp < z * 0.8 ? 0.0 : 1.0; col += texture2D(tDiffuse, p).rgb * w; W += w; }   // something nearer than this point does not smear over it
       col /= W; } }
   col *= 1.0 - 0.45 * clamp(rim, -1.0, 1.0) + 0.7 * min(glint, 1.0);
   if (ice > 0.0) { vec3 b = vec3(0.0); for (int i = 0; i < 6; i++) { float w = float(i) * 1.047 + crys * 3.0; b += min(texture2D(tDiffuse, clamp(uv + vec2(cos(w), sin(w)) * vec2(1.0 / uAspect, 1.0) * 0.03, 0.0, 1.0)).rgb, 4.0); } b /= 6.0; col = mix(col, mix(b, vec3(dot(b, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.96, 1.0, 1.05), 0.6) * (1.05 + 0.9 * crys) + dot(b, vec3(0.1)), ice * clamp(0.62 + 0.55 * crys, 0.0, 1.0)); }   // ice scatters: what is behind it is a glow
-  col += texture2D(tBloom, uv).rgb * 0.05; if (uDim.x > 0.0) { float L = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, L * uDim.w * vec3(0.72, 1.0, 1.75), uDim.x * (1.0 - smoothstep(uDim.y, uDim.z, col.r))); }   // after dark an eye sees shapes and no colour: what only the moon lights turns grey and blue, what a lamp lights keeps its own
+  float dust = texture2D(uDust, vUv).r; col += texture2D(tBloom, uv).rgb * (0.05 + 0.1 * dust); if (uDim.x > 0.0) { float L = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, L * uDim.w * vec3(0.9, 1.0, 1.22), uDim.x * (1.0 - smoothstep(uDim.y, uDim.z, col.r))); }   // dust and finger marks on the front glass show where light falls on them. After dark an eye sees shapes and no colour: what only the moon lights turns grey and blue, what a lamp lights keeps its own
   col = film(col);
   // The sun in the lens: a glow, a streak across the frame and faint reflections inside the glass. It dims when something covers the sun.
   if (uSunVis > 0.0) {
@@ -302,7 +319,7 @@ void main() {
     vec3 glare = vec3(1.0, 0.82, 0.58) * 0.022 / (d * d * 9.0 + 0.012) + vec3(1.0, 0.66, 0.36) * pow(max(1.0 - abs(sd.y) * 26.0, 0.0), 3.0) * 0.06 / (abs(sd.x) * 2.5 + 0.25);
     for (int i = 0; i < 3; i++) { float k = 0.45 + float(i) * 0.42; vec2 g = (vUv - (0.5 + (0.5 - uSunUv) * k)) * vec2(uAspect, 1.0); float rr = 0.035 + float(i) * 0.03; glare += vec3(0.5, 0.8, 1.0 - float(i) * 0.3) * 0.045 * smoothstep(rr, rr * 0.82, length(g)) * smoothstep(rr * 0.45, rr * 0.8, length(g)); }
     col += texture2D(tBeam, vUv).rgb * vec3(1.0, 0.86, 0.66) * 1.9 * uSunVis * smoothstep(1.1, 0.15, d);   // sun shafts: see SHAFT in post.js
-    col += glare * seen;
+    col += (glare + vec3(1.0, 0.84, 0.62) * dust * 0.16 / (d * d * 5.0 + 0.3)) * seen;
   }
   col = clamp(col + vec3(0.75, 0.82, 1.0) * uBolt, 0.0, 1.0);   // the contrast curve below turns anything brighter than white black: the sun's glare must stop at white
   // Grade: a little more contrast, warm highlights, cool shadows.
@@ -352,20 +369,20 @@ export function createStage(canvas) {
 
   const sky = new Sky(); sky.scale.setScalar(150000); sky.renderOrder = 9; sky.geometry = new THREE.SphereGeometry(0.5, 32, 16);
   sky.material.fragmentShader = sky.material.fragmentShader.replace('void main() {', 'uniform float uNight, uGrey;\nvoid main() {').replace(/}\s*$/, `
-    if (uGrey > 0.0) { float l = dot(gl_FragColor.rgb, vec3(0.25, 0.6, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.92, 0.98, 1.06) * min(l, 0.9) * 0.62, uGrey); }   // bad weather: what shows between the clouds is more cloud, higher up
+    if (uGrey > 0.0) { gl_FragColor.rgb = min(gl_FragColor.rgb, 1.5); float l = dot(gl_FragColor.rgb, vec3(0.25, 0.6, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.92, 0.98, 1.06) * 0.3 * (1.0 - exp(-l / 0.45)), uGrey); }   // bad weather: what shows between the clouds is more cloud, higher up, too thick for the sun's disc
     if (uNight > 0.0) {   // after dark: deep blue over a paler horizon, stars, the band of the galaxy, and the moon with its halo
       vec3 d = direction; float y = max(d.y, 0.0), m = dot(d, vSunDirection); vec3 c = mix(vec3(0.021, 0.03, 0.046), vec3(0.0036, 0.0062, 0.0145), pow(y, 0.45)), q = d * 170.0, id = floor(q), h = fract(sin(vec3(dot(id, vec3(12.99, 78.23, 37.7)), dot(id, vec3(39.35, 11.13, 83.15)), dot(id, vec3(73.16, 52.24, 9.15)))) * 43758.5453);
       float band = exp(-pow(dot(d, normalize(vec3(0.62, 0.35, 0.7))) * 3.6, 2.0)), px = max(length(fwidth(q)), 0.001), r = max(0.13, px), star = step(0.982 - 0.02 * band, h.x) * smoothstep(r, 0.0, length(fract(q) - 0.5 - (h - 0.5) * 0.4)) * h.y * h.y * min(1.0, 0.02 / (px * px)) * smoothstep(0.0, 0.18, d.y);
       c += vec3(0.007, 0.0075, 0.0105) * band * smoothstep(0.0, 0.4, d.y) + mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.65), h.z) * star * 0.9;
       float disc = smoothstep(0.99990, 0.99993, m); vec2 s = vec2(dot(d, normalize(cross(vec3(0.0, 1.0, 0.0), vSunDirection))), d.y - vSunDirection.y) * 90.0; c += vec3(0.35, 0.42, 0.55) * (pow(max(m, 0.0), 900.0) * 0.16 + pow(max(m, 0.0), 40.0) * 0.02) + disc * vec3(1.0, 0.97, 0.9) * (1.15 - 0.45 * smoothstep(0.2, 0.7, sin(s.x * 5.0 + 1.0) * sin(s.y * 6.0 + s.x * 2.0) * 0.5 + 0.5));
-      c = mix(c, vec3(0.010, 0.0125, 0.017), min(1.0, uGrey * 1.25)); gl_FragColor.rgb = mix(gl_FragColor.rgb, c, uNight); }
+      c = mix(c, vec3(0.022, 0.028, 0.040), min(1.0, uGrey * 1.25)); gl_FragColor.rgb = mix(gl_FragColor.rgb, c, uNight); }
     gl_FragColor.a = 0.0; }`); sky.material.uniforms.uNight = AIR.uNight; const grey = sky.material.uniforms.uGrey = { value: 0 }; scene.add(sky);   // last of the solid things: only where nothing covers it
   let lift = 0.08, span = 70; const sun = new THREE.DirectionalLight(0xffffff, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 700 }); sun.shadow.bias = -0.0005;
   scene.add(sun, sun.target);
   const pmrem = new THREE.PMREMGenerator(renderer), probe = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType }), probeCam = new THREE.PerspectiveCamera(20, 1, 1, 400000), px = new Float32Array(64);
   const skyScene = new THREE.Scene(), floor = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 12, 0, 6.2832, 1.63, 1.52), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false })), veil = new THREE.Mesh(new THREE.SphereGeometry(1100, 24, 12), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, transparent: true }));   // veil: the clouds' share of the skylight, which is white, not blue; floor: the land and sea as the sky's lower half, so light comes up off the ground onto bellies and under wings
-  let envRT = null, time = TIMES.golden, falling = 'clear'; const weather = createWeather(scene);
+  let envRT = null, time = TIMES.golden, falling = 'clear'; const weather = createWeather(scene), storm = createStorm(scene, weather.width);
 
   const noise = new Uint8Array(256 * 256 * 4);
   for (let i = 0; i < 65536; i++) noise[i * 4] = Math.random() * 256;
@@ -381,7 +398,7 @@ export function createStage(canvas) {
     pitCam.position.copy(camera.position); pitCam.quaternion.copy(camera.quaternion); pitCam.fov = camera.fov; pitCam.aspect = camera.aspect; pitCam.near = 0.05; pitCam.far = 80; pitCam.updateProjectionMatrix();
     for (const i of [2, 6, 10, 14]) e[i] = e[i] * 0.02 - e[i + 1] * 0.98; pitCam.projectionMatrixInverse.copy(pitCam.projectionMatrix).invert();
     sc.left = sc.bottom = -9; sc.right = sc.top = 9; sc.updateProjectionMatrix(); sh.normalBias = 0.012; if (glow ??= scene.getObjectByName('glow')) { lit = glow.intensity; glow.intensity *= 0.03; } }, after() { if (glow) glow.intensity = lit; cast(span); } };
-  const lensU = { uT: { value: 0 }, uDim: { value: new THREE.Vector4(0, 0.001, 0.02, 1.7) }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
+  const lensU = { uT: { value: 0 }, uDim: { value: new THREE.Vector4(0, 0, 0.045, 1.7) }, uDistort: { value: 0.16 }, uGrain: { value: 0.018 }, uFringe: { value: 0.0016 }, uVig: { value: 0.2 }, uBlur: { value: 1 }, uOwn: { value: 1 }, uShutter: { value: 0 }, uExposure: { value: 1 }, uG: { value: 0 }, uRed: { value: 0 }, uFlash: { value: 0 }, uWarm: { value: 0 }, uSunVis: { value: 0 }, uAspect: { value: 1.6 }, uDrops: { value: 0 }, uFlow: { value: 0 }, uIce: { value: 0 }, uFrost: { value: new THREE.TextureLoader().load('./assets/frost.webp') }, uDust: { value: dust() }, uFocus: { value: new THREE.Vector2() }, uBolt: { value: 0 }, uHeat: { value: 0 }, uHeatR: { value: 0.05 }, uHeatA: { value: new THREE.Vector2() }, uHeatB: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } };
   lensU.toneMappingExposure = lensU.uExposure;
   const post = createPost(renderer, scene, camera, { AIR, airGlsl: AIR_GLSL, lensFrag: LENS_FRAG, lensU, pit }); post.cloudU.uMist = MIST;
 
@@ -394,7 +411,7 @@ export function createStage(canvas) {
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = devicePixelRatio || 1, full = Math.min(dpr, POCKET ? 2 : 1.25), share = [0.55, 0.75, 1, 1][quality] * scale; fine = share > (fine ? 0.3 : 0.36);   // a phone's points are a third the size of a monitor's and it is held closer: it gets a canvas of two to a CSS pixel, unless its chip is so slow that enlarging to that would be most of the work
     const out = quality > 2 ? Math.min(Math.max(dpr, 1.5), 2) : fine ? full : Math.min(full, 1.25), k = quality > 2 ? share : Math.min(1, share * full / out);
     if (w !== ms.w || h !== ms.h || out !== ms.out) { Object.assign(ms, { w, h, out }); renderer.setPixelRatio(out); renderer.setSize(w, h, false); }   /* the canvas is made anew each time it is given a size, the same one too */ renderer.getDrawingBufferSize(ms); drawnH = ms.y * k; post.setSize(Math.max(8, Math.round(ms.x * k)), Math.max(8, Math.round(ms.y * k)), ms.x, ms.y, quality, lite);
-    camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { maps[sun.shadow.mapSize.x] = sun.shadow.map; sun.shadow.mapSize.set(px, px); sun.shadow.map = maps[px] || null; } lift = quality ? 0.08 : 0.2; cast(span);   // the coarser the map, the further off the ground it is read, or level ground shades itself in ripples
+    lensU.uFringe.value = quality && !POCKET ? 0.0016 : 0; camera.aspect = w / h; camera.updateProjectionMatrix(); const px = quality ? 2048 : 1024; if (sun.shadow.mapSize.x !== px) { maps[sun.shadow.mapSize.x] = sun.shadow.map; sun.shadow.mapSize.set(px, px); sun.shadow.map = maps[px] || null; } lift = quality ? 0.08 : 0.2; cast(span);   // the coarser the map, the further off the ground it is read, or level ground shades itself in ripples
   }
   new ResizeObserver(resize).observe(canvas); resize();
 
@@ -408,12 +425,11 @@ export function createStage(canvas) {
     for (let i = 0; i < 512; i++) { const y = ((i >> 5) + 0.5) / 8 - 1, a = ((i & 31) + 0.5) * Math.PI / 16, q = Math.sqrt(1 - y * y), x = q * Math.cos(a), z = q * Math.sin(a), k = [1, 3 * x, 3 * y, 3 * z, 15 * x * y, 15 * y * z, 15 * x * z, 1.25 * (3 * y * y - 1), 3.75 * (x * x - z * z)];
       AIR.uSky9.value.forEach((c, j) => { c.x += petals[i * 4] * k[j] / 512; c.y += petals[i * 4 + 1] * k[j] / 512; c.z += petals[i * 4 + 2] * k[j] / 512; }); } }
   function setTime(name, land = 'temperate', weather = 'clear', sunAt) {   // sunAt { az, elev }: the sun somewhere else than the hour puts it
-    time = { ...(TIMES[name] || TIMES.golden), ...sunAt }; if (time.bolts) weather = land === 'winter' ? 'snow' : 'rain'; else if (WEATHER[weather]) { const W = WEATHER[weather]; time.cover = W.cover; time.sun *= W.sun; time.haze *= W.haze; time.warm = (time.warm || 0) * W.warm; time.lamps = Math.max(time.lamps || 0, W.lamps); time.exposure *= time.elev > 12 && !time.moon ? 1.5 : 1.15;   /* the hour's own exposure counts on the sun */ time.grey = W.grey; } grey.value = time.grey || 0;
+    time = { ...(TIMES[name] || TIMES.golden), ...sunAt }; if (time.bolts) weather = land === 'winter' ? 'snow' : 'rain'; else if (WEATHER[weather]) { const W = WEATHER[weather]; time.cover = W.cover; time.sun *= time.moon ? 0.26 : W.sun;   /* a moon behind rain cloud still lights the night, far more evenly than a sun does the day */ time.haze *= W.haze; time.warm = (time.warm || 0) * W.warm; time.lamps = Math.max(time.lamps || 0, W.lamps); time.exposure *= time.elev > 12 && !time.moon ? 1.5 : 1.15;   /* the hour's own exposure counts on the sun */ time.grey = W.grey; } if (weather === 'rain' && time.moon) time.bolts = 0.7; grey.value = time.grey || 0;
     const P = PLACE[land] || {}, cap = P.cap || (weather === 'snow' ? [0.8, 0.84, 0.9, 0.6] : [0, 0, 0, 0]); time.haze *= P.haze || 1; if (time.elev > 12) time.elev *= P.sun || 1; if (weather === 'clear') { time.cover += P.cover || 0; time.warm = (time.warm || 0) + (P.warm || 0) * (time.moon ? 0 : 1); } AIR.uCap.value.fromArray(cap); { const k = Object.keys(GROUND).indexOf(land) * 5 + Object.keys(TIMES).indexOf(name); SKY.x = (k * 17300) % 47000; SKY.z = (k * 29900) % 53000; SKY.cold = { winter: 1.6, desert: 0.7, tropic: 0.6 }[land] || 1; }   // no two skies the same
     falling = weather; AIR.uWet.value = weather === 'rain' ? 1 : 0; AIR.uFlakes.value = weather === 'snow' ? 1 : 0; AIR.uLamps.value = time.lamps || 0; AIR.uNight.value = time.moon ? 1 : 0;
     const el = time.elev * Math.PI / 180, az = time.az * Math.PI / 180, dir = AIR.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)); castShadows(dir);
     const u = sky.material.uniforms; u.turbidity.value = time.turbidity; u.rayleigh.value = time.rayleigh; u.mieCoefficient.value = time.mie || 0.005; lensU.uWarm.value = time.warm || 0; u.mieDirectionalG.value = 0.82; u.sunPosition.value.copy(dir);
-    { const d = lensU.uDim.value, sand = land === 'desert'; d.y = sand ? 0.004 : 0.001; d.z = sand ? 0.03 : 0.02; d.w = sand ? 1.6 : 1.7; }   // sand sends back some red by moonlight too: at the threshold of green lands it came out in brown and blue patches
     lensU.uExposure.value = time.exposure;
     // Light the world with the sky itself, and read the haze colours off its horizon.
     skyScene.add(sky);
@@ -482,11 +498,11 @@ export function createStage(canvas) {
     camera.updateMatrixWorld(); sunScreen.copy(camera.position).addScaledVector(AIR.uSunDir.value, 1e5).project(camera); lens.uAspect.value = camera.aspect; // matrices first: the camera has just been moved
     const inFront = sunScreen.z < 1 && Math.abs(sunScreen.x) < 1.4 && Math.abs(sunScreen.y) < 1.4;
     lens.uSunVis.value += ((inFront ? Math.min(1, time.sun / 5) * (1 - 0.6 * Math.max(0, time.cover - 0.45) / 0.25) : 0) - lens.uSunVis.value) * (dt ? Math.min(1, dt * 6) : 1); if (inFront) lens.uSunUv.value.set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5); // a still frame (dt 0) shows the glare a moving one would have settled to
-    const mist = cloudAt(camera.position.x, camera.position.y, camera.position.z), damp = Math.max(falling === 'rain' && camera.position.y < 1900 ? 1 : 0, Math.min(1, mist * 1.6)) * (pit.on ? 1 : 0.6), was = lens.uDrops.value; lens.uDrops.value = Math.max(0, was + Math.min(Math.max(damp - was, dt ? -dt * 0.4 : -1), dt ? dt * 1.6 : 1));
+    const mist = cloudAt(camera.position.x, camera.position.y, camera.position.z), damp = Math.max(falling === 'rain' && camera.position.y < 1900 ? 1 : 0, Math.min(1, mist * 1.6), stage.spray || 0) * (pit.on ? 1 : 0.6), was = lens.uDrops.value; lens.uDrops.value = Math.max(0, was + Math.min(Math.max(damp - was, dt ? -dt * 0.4 : -1), dt ? dt * 1.6 : 1));
     weather.update(dt, camera, falling, drawnH, mist); lens.uFlow.value = (lens.uFlow.value + dt * Math.min(1.8, weather.speed / 130)) % 4096; lens.uIce.value = stage.ice;
-    lens.uBolt.value = Math.max(0, lens.uBolt.value - dt * 3); if (time.bolts && dt > 0 && Math.random() < dt / 11) { lens.uBolt.value = 0.5 + Math.random() * 0.4; stage.onThunder?.(); }   // lightning now and then
+    lens.uBolt.value = storm.tick(dt, camera, time.bolts || 0, time.exposure, stage.onThunder);
     cast(reach(focus, movers)); sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(AIR.uSunDir.value, 300); AIR.uFarNear.value.x = focus.x; AIR.uFarNear.value.y = focus.y; AIR.uFarNear.value.z = focus.z;
-    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = lens.uIce.value = 0; lens.uDim.value.x = room?.on ? 0 : AIR.uNight.value * 0.8; const shut = !open; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); behind(all); } post.render(dt, movers, room, undo.length > 0); }); if (shut) open = false; for (const f of undo) f(); pace(dt);
+    const room = stage.room; if (room?.on) lens.uSunVis.value = lens.uDrops.value = lens.uIce.value = 0; lens.uDim.value.x = room?.on ? 0 : AIR.uNight.value * 0.7; const shut = !open; open = stage.eager; const undo = stage.whole ? bare(room?.on ? room.scene : scene) : []; stage.whole = false; timed(() => { if (!room?.on || room.sees()) { const all = undo.length > 0; reflect(all); around(all); behind(all); } post.render(dt, movers, room, undo.length > 0); }); if (shut) open = false; for (const f of undo) f(); pace(dt);
   }
   // Auto quality: the size of the picture the world is drawn at follows how long frames take, down when they run late and back up when the graphics have time to spare.
   // Where the browser can time the graphics chip, a slow processor is not mistaken for slow graphics.
@@ -499,6 +515,6 @@ export function createStage(canvas) {
     if (stage.lockQuality || dt <= 0) return; const was = SHARE[quality] * scale, want = judge(dt, gpu, was); if (want === was) return;
     quality = want > 0.87 ? 2 : want > 0.62 ? 1 : 0; scale = want / SHARE[quality]; lite = want < (lite ? 0.48 : 0.38); gpu = 0; resize(); stage.onPace?.(quality, scale, lite);
   }
-  const stage = { ice: 0, weather, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, feed, /** Draws without waiting for programs: whatever has none yet is left out. */ draft(draw) { open = true; try { draw(); } finally { open = false; } }, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
+  const stage = { ice: 0, weather, storm, renderer, scene, camera, sun, lens, pit, render, setTime, resize, eager: false, whole: false, feed, /** Draws without waiting for programs: whatever has none yet is left out. */ draft(draw) { open = true; try { draw(); } finally { open = false; } }, warm(...what) { post.warm(); warm(...(what.length ? what : [scene])); }, /** How many programs the driver is still working on. */ get pending() { let n = 0; for (const p of programs) if (!p.isReady()) n++; return n; }, get time() { return time; }, get drawn() { return drawnH; }, get quality() { return quality; }, set quality(q) { quality = q; scale = 1; resize(); }, get scale() { return scale; }, set scale(s) { scale = s; resize(); }, get lite() { return lite; }, set lite(v) { lite = v; resize(); }, get gpu() { return gpu; }, lockQuality: false };
   return stage;
 }
