@@ -24,3 +24,14 @@ export function film(src, size) {
   document.body.append(box);
   return { video: v, ready, done, play() { went = true; box.classList.add('on'); v.play().catch(() => finish(false)); }, stop: () => finish(false) };
 }
+
+// The trailer behind "Watch the trailer" in the menu (made by tools/film/trailer.py). Fetched only when asked for: the wide one, or the tall one where the screen stands upright. Settles when it is over or has been closed.
+export function trailer(stamp, sound) {
+  const box = document.createElement('dialog'), v = document.createElement('video'), note = document.createElement('p'), shut = document.createElement('button');
+  box.id = 'trailer'; box.setAttribute('aria-label', 'Trailer'); note.setAttribute('role', 'status'); note.textContent = 'Loading the trailer'; shut.className = 'btn'; shut.type = 'button'; shut.textContent = 'Close';
+  v.playsInline = true; v.volume = sound.volume; v.muted = sound.muted; v.src = `assets/film/trailer_${innerHeight > innerWidth ? 'tall' : 'wide'}.mp4${stamp}`; box.append(v, note, shut); document.body.append(box); box.showModal();
+  const play = () => v.play().catch(e => { if (e.name === 'NotAllowedError') { v.controls = true; note.textContent = ''; } }), away = () => document.hidden ? v.pause() : play();
+  v.onplaying = () => { note.textContent = ''; }; v.onwaiting = () => { note.textContent = 'Loading the trailer'; }; v.onerror = () => { note.textContent = 'The trailer did not load. Check your connection and try again.'; };
+  v.onended = shut.onclick = () => box.close(); box.onclick = e => { if (e.target === box) box.close(); }; box.onkeydown = e => e.stopPropagation(); document.addEventListener('visibilitychange', away); play();   // the keys are the trailer's while it is up: Esc closes it, and 1 to 7 must not turn the page behind it
+  return new Promise(ok => { box.onclose = () => { document.removeEventListener('visibilitychange', away); v.onerror = v.onwaiting = null; v.removeAttribute('src'); v.load(); box.remove(); ok(); }; });
+}

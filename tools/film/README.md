@@ -12,3 +12,12 @@ Everything works in a folder of its own, `FILM` (default `~/film`; the raw mater
 6. `cut.py <out.mp4>`: colour, bloom, title, cuts, sound: first a nearly lossless copy (`out/_mid.mkv`, 200 MB), then two passes of x264 to a file of `MB` megabytes (9.6); `enc` does only the second step again, and a missing frame is replaced by the nearest. Needs OpenCV, Pillow and OpenEXR.
 
 What went wrong once: haze belongs in the shaders (`air.py`), laid on afterwards it is wrong at every edge and in every blur; soft pictures of snow and flame one behind another need `transparent_max_bounces` of 400; a mountain lost in the haze can still bite a piece out of the sun; look at a frame of each second before starting the queue; film grain (`GRAIN=.017`) made the file more than 30 MB at the same sharpness, and at 10 MB the encoder smears it anyway, so there is none; the film curve gave not-a-number for pure black (`post.py`, fixed).
+
+# The trailer
+
+`assets/film/trailer_wide.mp4` (1920 by 804) and `trailer_tall.mp4` (1080 by 1920), 13 s each: the owner's own beat edit, cut again with gameplay filmed on Ultra. `trailer()` in `film.js` plays it from "Watch the trailer" in the menu.
+
+1. `trailer_shots.cjs <folder> <wide|tall|look|looktall> [shot ...]` films ten moments of the running game one drawn frame at a time, so a slow machine only takes longer. Run it from a folder with Playwright and three.js in `node_modules`; `look` and `looktall` are small and rough and take seconds a shot: get the framing right there first. Three at a time at most (2 GB each and more).
+2. `python trailer.py <folder> <Anton.ttf> [tall|wide]` cuts it: each shot lasts a number of beats of `assets/home/score_fight.mp3`. It measures its own file afterwards: every cut there, none more than 60 ms from a beat.
+
+What went wrong once: an enemy given more strength than his `spec.hp` is pushed by his own damage and crashes; a kill in slow motion ruins the count of frames (`killcam: 'off'`); a camera beside an aircraft that banks has to hang on the aircraft (`on()`), one that watches it from outside on the world (`at()`); an explosion needs a third of a second before it reads, so it starts before the cut.
