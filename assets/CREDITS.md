@@ -134,6 +134,11 @@ Everything else in the game (land shape, sea, sky, clouds, effects, bridge) is d
 - Lettering: Cinzel by Natanael Gama, SIL Open Font License 1.1
 - Music and sounds: written and made for this game (`tools/film/sound.py`), played on the piano and cello named below
 
+### The trailer (`film/trailer_wide.mp4`, `film/trailer_tall.mp4`)
+
+- Words, order and beats: Sumaedh's own edit. Pictures: the opening film above and the game itself (`tools/film/trailer_shots.cjs`, `tools/film/trailer.py`). Music: the game's fight music, see below
+- Lettering: Anton by Vernon Adams, https://fonts.google.com/specimen/Anton, SIL Open Font License 1.1 (only its letters are in the picture, the font file is not in the repository)
+
 ### The home and its people
 
 - Everyone in the story scenes, and how they move: Microsoft Rocketbox Avatar Library, https://github.com/microsoft/Microsoft-Rocketbox, MIT licence, copyright (c) Microsoft Corporation. Changed: resized textures, lighter copies for a distance, clothes and hair recoloured, movements converted (`tools/people.py`, `tools/people.mjs`)
